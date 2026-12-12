@@ -11,12 +11,13 @@ mod memory;
 mod runtime;
 mod scheduler;
 mod shell;
+mod usermode;
 mod vfs;
 
 use core::fmt::Write;
 use core::panic::PanicInfo;
 use fb::FbConsole;
-use hal::x86_64::{serial::SerialPort, timer};
+use hal::x86_64::{gdt, serial::SerialPort, timer};
 use heap::KernelHeap;
 use memory::AdaptiveMemoryManager;
 use vfs::Vfs;
@@ -35,6 +36,9 @@ pub extern "C" fn _start() -> ! {
     let mut serial = SerialPort;
     let mut fb = FbConsole::init();
 
+    gdt::init();
+    usermode::init_syscalls();
+
     let profile = discovery::probe_hardware();
     let mut mem = AdaptiveMemoryManager::init(&profile);
     let heap_kib = HEAP.init(&profile, &mut mem);
@@ -47,12 +51,13 @@ pub extern "C" fn _start() -> ! {
     let _ = writeln!(serial, "[TSOS-MODE] Active Policy  : {}", profile.boot_mode.as_str());
     let _ = writeln!(serial, "[TSOS-MEM]  Heap / Frames  : {} KiB heap | {} / {} free", heap_kib, free_frames, total_frames);
     let _ = writeln!(serial, "[TSOS-DISK] ATA Storage    : {} ({} file(s) loaded)", if vfs.disk_backed { "ONLINE (TSFS)" } else { "NONE" }, vfs.loaded_from_disk);
+    let _ = writeln!(serial, "[TSOS-SEC]  Ring 3 & SYSCALL/SYSRET initialized.");
 
     if let Some(ref mut f) = fb {
         let _ = writeln!(f, "VERSION : {} - ARCH: X86_64", VERSION);
         let _ = writeln!(f, "POLICY  : {}", profile.boot_mode.as_str());
         let _ = writeln!(f, "HARDWARE: {} MIB RAM - {} CPU CORE(S)", profile.usable_ram_mib, profile.cpu_count);
-        let _ = writeln!(f, "STORAGE : {} ({} DISK FILES)", if vfs.disk_backed { "ATA TSFS ONLINE" } else { "RAM ONLY" }, vfs.loaded_from_disk);
+        let _ = writeln!(f, "SECURITY: RING 3 + SYSCALL/SYSRET READY");
     }
 
     scheduler::start_scheduler(&profile);
