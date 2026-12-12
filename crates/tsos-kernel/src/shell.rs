@@ -1,4 +1,3 @@
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::arch::x86_64::_rdtsc;
 use core::fmt::Write;
@@ -32,9 +31,9 @@ pub fn run_shell(
     boot_tsc: u64,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v0.3 Shell ready (VFS + App Runner). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v0.5 Shell ready (Persistent TSFS). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V0.3 READY (VFS + APP RUNNER). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V0.5 READY (PERSISTENT DISK). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -120,9 +119,10 @@ pub fn run_shell(
             "write" => {
                 if let Some((path, text)) = arg.split_once(' ') {
                     match vfs.write(path.trim(), text.as_bytes()) {
-                        Ok(()) => {
-                            let _ = writeln!(serial, "Wrote {} bytes to {}", text.len(), path.trim());
-                            if let Some(ref mut f) = fb { let _ = writeln!(f, "SAVED {}", path.trim()); }
+                        Ok(synced) => {
+                            let tag = if synced { "saved to disk" } else { "RAM only" };
+                            let _ = writeln!(serial, "Wrote {} bytes to {} ({})", text.len(), path.trim(), tag);
+                            if let Some(ref mut f) = fb { let _ = writeln!(f, "SAVED {} ({})", path.trim(), tag); }
                         }
                         Err(e) => {
                             let _ = writeln!(serial, "Error: {}", e);
@@ -135,7 +135,7 @@ pub fn run_shell(
             }
             "rm" => {
                 match vfs.remove(arg) {
-                    Ok(()) => {
+                    Ok(_) => {
                         let _ = writeln!(serial, "Removed {}", arg);
                         if let Some(ref mut f) = fb { let _ = writeln!(f, "REMOVED {}", arg); }
                     }
@@ -196,6 +196,7 @@ pub fn run_shell(
                 let _ = writeln!(serial, "Shutting down {}...", ATTRIBUTION_BANNER);
                 unsafe {
                     core::arch::asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nomem, nostack));
+                    core::arch::asm!("out dx, ax", in("dx") 0xB004u16, in("ax") 0x2000u16, options(nomem, nostack));
                 }
                 loop {
                     unsafe { core::arch::asm!("cli; hlt", options(nomem, nostack)) }

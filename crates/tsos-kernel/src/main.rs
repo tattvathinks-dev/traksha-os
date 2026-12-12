@@ -48,13 +48,13 @@ pub extern "C" fn _start() -> ! {
     let _ = writeln!(serial, "[TSOS-BOOT] Kernel Version : {}", VERSION);
     let _ = writeln!(serial, "[TSOS-MODE] Active Policy  : {}", profile.boot_mode.as_str());
     let _ = writeln!(serial, "[TSOS-MEM]  Heap / Frames  : {} KiB heap | {} / {} free", heap_kib, free_frames, total_frames);
-    let _ = writeln!(serial, "[TSOS-VFS]  Ramdisk Mounted: /etc/identity, /etc/policy, /apps/sysinfo.tsos");
+    let _ = writeln!(serial, "[TSOS-DISK] ATA Storage    : {} ({} file(s) loaded)", if vfs.disk_backed { "ONLINE (TSFS)" } else { "NONE" }, vfs.loaded_from_disk);
 
     if let Some(ref mut f) = fb {
         let _ = writeln!(f, "VERSION : {} - ARCH: X86_64", VERSION);
         let _ = writeln!(f, "POLICY  : {}", profile.boot_mode.as_str());
         let _ = writeln!(f, "HARDWARE: {} MIB RAM - {} CPU CORE(S)", profile.usable_ram_mib, profile.cpu_count);
-        let _ = writeln!(f, "VFS     : MOUNTED (/ETC/IDENTITY, /APPS/SYSINFO.TSOS)");
+        let _ = writeln!(f, "STORAGE : {} ({} DISK FILES)", if vfs.disk_backed { "ATA TSFS ONLINE" } else { "RAM ONLY" }, vfs.loaded_from_disk);
     }
 
     scheduler::start_scheduler(&profile);

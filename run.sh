@@ -3,7 +3,11 @@ set -e
 
 MODE="${1:-embedded}"
 
-cargo build --release
+if [ ! -f tsos-disk.img ]; then
+  truncate -s 4M tsos-disk.img
+fi
+
+cargo build --release -p tsos-kernel
 cp target/x86_64-unknown-none/release/tsos-kernel iso_root/boot/
 
 xorriso -as mkisofs -b boot/limine/limine-bios-cd.bin \
@@ -15,9 +19,9 @@ xorriso -as mkisofs -b boot/limine/limine-bios-cd.bin \
 ./limine/limine bios-install tsos.iso >/dev/null 2>&1
 
 if [ "$MODE" = "compute" ]; then
-  echo ">>> Booting TSOS in QEMU Profile B (8G RAM, 4 Cores)..."
-  qemu-system-x86_64 -M q35 -m 2G -smp 4 -cdrom tsos.iso -serial stdio -no-reboot
+  echo ">>> Booting TSOS in QEMU Profile B (2G RAM, 4 Cores, 4M Disk)..."
+  qemu-system-x86_64 -M pc -m 2G -smp 4 -cdrom tsos.iso -drive file=tsos-disk.img,format=raw,index=0,media=disk -serial stdio -no-reboot
 else
-  echo ">>> Booting TSOS in QEMU Profile A (128M RAM, 1 Core)..."
-  qemu-system-x86_64 -M q35 -m 128M -smp 1 -cdrom tsos.iso -serial stdio -no-reboot
+  echo ">>> Booting TSOS in QEMU Profile A (128M RAM, 1 Core, 4M Disk)..."
+  qemu-system-x86_64 -M pc -m 128M -smp 1 -cdrom tsos.iso -drive file=tsos-disk.img,format=raw,index=0,media=disk -serial stdio -no-reboot
 fi

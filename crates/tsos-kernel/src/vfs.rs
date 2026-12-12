@@ -5,10 +5,16 @@ use alloc::vec::Vec;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 
 use crate::discovery::{BootMode, HardwareProfile};
+use crate::hal::x86_64::ata;
+
+const TSFS_MAGIC: &[u8; 8] = b"TSFS0001";
+const MAX_DISK_FILES: usize = 32;
 
 pub struct Vfs {
     files: BTreeMap<String, Vec<u8>>,
     max_files: usize,
+    pub disk_backed: bool,
+    pub loaded_from_disk: usize,
 }
 
 impl Vfs {
@@ -19,12 +25,10 @@ impl Vfs {
         };
 
         let mut files = BTreeMap::new();
-
         files.insert(
             "/etc/identity".to_string(),
             format!("{}\nVersion: {}\nArch: x86_64\n", ATTRIBUTION_BANNER, VERSION).into_bytes(),
         );
-
         files.insert(
             "/etc/policy".to_string(),
             format!(
@@ -35,11 +39,67 @@ impl Vfs {
             )
             .into_bytes(),
         );
-
-        // Portable TSOS Universal App bytecode: [QuerySysInfo(0x01), PrintIdentity(0x02), Halt(0xFF)]
         files.insert("/apps/sysinfo.tsos".to_string(), alloc::vec![0x01, 0x02, 0xFF]);
 
-        Self { files, max_files }
+        let disk_backed = ata::disk_present();
+        let mut loaded_from_disk = 0;
+
+        if disk_backed {
+            let mut sb = [0u8; 512];
+            if ata::read_sector(0, &mut sb) && &sb[0..8] == TSFS_MAGIC {
+                let count = u32::from_le_bytes([sb[8], sb[9], sb[10], sb[11]]) as usize;
+                for idx in 0..core::cmp::min(count, MAX_DISK_FILES) {
+                    let mut sec = [0u8; 512];
+                    if ata::read_sector((idx + 1) as u32, &mut sec) {
+                        let name_end = sec[0..64].iter().position(|&b| b == 0).unwrap_or(64);
+                        if let Ok(name) = core::str::from_utf8(&sec[0..name_end]) {
+                            let len = u32::from_le_bytes([sec[64], sec[65], sec[66], sec[67]]) as usize;
+                            let data_len = core::cmp::min(len, 444);
+                            if !name.is_empty() && name != "/etc/identity" {
+                                files.insert(name.to_string(), sec[68..68 + data_len].to_vec());
+                                loaded_from_disk += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Self {
+            files,
+            max_files,
+            disk_backed,
+            loaded_from_disk,
+        }
+    }
+
+    pub fn sync_disk(&self) -> bool {
+        if !self.disk_backed {
+            return false;
+        }
+        let mut count: usize = 0;
+        for (path, data) in &self.files {
+            if path == "/etc/identity" || path == "/etc/policy" || path == "/apps/sysinfo.tsos" {
+                continue;
+            }
+            if count >= MAX_DISK_FILES {
+                break;
+            }
+            let mut sec = [0u8; 512];
+            let name_bytes = path.as_bytes();
+            let nlen = core::cmp::min(name_bytes.len(), 63);
+            sec[0..nlen].copy_from_slice(&name_bytes[0..nlen]);
+            let dlen = core::cmp::min(data.len(), 444);
+            sec[64..68].copy_from_slice(&(dlen as u32).to_le_bytes());
+            sec[68..68 + dlen].copy_from_slice(&data[0..dlen]);
+            ata::write_sector((count + 1) as u32, &sec);
+            count += 1;
+        }
+
+        let mut sb = [0u8; 512];
+        sb[0..8].copy_from_slice(TSFS_MAGIC);
+        sb[8..12].copy_from_slice(&(count as u32).to_le_bytes());
+        ata::write_sector(0, &sb)
     }
 
     pub fn list(&self) -> impl Iterator<Item = (&String, &Vec<u8>)> {
@@ -50,7 +110,7 @@ impl Vfs {
         self.files.get(path).map(|v| v.as_slice())
     }
 
-    pub fn write(&mut self, path: &str, data: &[u8]) -> Result<(), &'static str> {
+    pub fn write(&mut self, path: &str, data: &[u8]) -> Result<bool, &'static str> {
         if path == "/etc/identity" {
             return Err("Permission denied: /etc/identity is immutable");
         }
@@ -58,15 +118,15 @@ impl Vfs {
             return Err("VFS limit reached for active BootMode");
         }
         self.files.insert(path.to_string(), data.to_vec());
-        Ok(())
+        Ok(self.sync_disk())
     }
 
-    pub fn remove(&mut self, path: &str) -> Result<(), &'static str> {
+    pub fn remove(&mut self, path: &str) -> Result<bool, &'static str> {
         if path == "/etc/identity" {
             return Err("Permission denied: /etc/identity is immutable");
         }
         if self.files.remove(path).is_some() {
-            Ok(())
+            Ok(self.sync_disk())
         } else {
             Err("File not found")
         }
