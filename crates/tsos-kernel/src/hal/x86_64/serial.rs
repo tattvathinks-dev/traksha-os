@@ -37,12 +37,13 @@ impl SerialPort {
         }
     }
 
-    pub fn read_byte() -> u8 {
+    pub fn try_read_byte() -> Option<u8> {
         unsafe {
-            while (inb(COM1 + 5) & 0x01) == 0 {
-                core::hint::spin_loop();
+            if (inb(COM1 + 5) & 0x01) != 0 {
+                Some(inb(COM1))
+            } else {
+                None
             }
-            inb(COM1)
         }
     }
 }

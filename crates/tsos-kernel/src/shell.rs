@@ -1,16 +1,32 @@
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::arch::x86_64::_rdtsc;
 use core::fmt::Write;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 
 use crate::discovery::HardwareProfile;
 use crate::fb::FbConsole;
-use crate::hal::x86_64::serial::SerialPort;
+use crate::hal::x86_64::{ps2, serial::SerialPort};
 use crate::memory::AdaptiveMemoryManager;
+use crate::HEAP;
 
-pub fn run_shell(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager, mut fb: Option<&mut FbConsole>) -> ! {
+fn read_input_byte() -> u8 {
+    loop {
+        if let Some(b) = SerialPort::try_read_byte() {
+            return b;
+        }
+        if let Some(b) = ps2::try_read_byte() {
+            return b;
+        }
+        core::hint::spin_loop();
+    }
+}
+
+pub fn run_shell(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager, mut fb: Option<&mut FbConsole>, boot_tsc: u64) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   Interactive Shell ready. Type 'help' for commands.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   Interactive Shell ready (Serial + QEMU Keyboard). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] INTERACTIVE SHELL READY. TYPE 'HELP' IN TERMINAL.");
+        let _ = writeln!(f, "\n[TSOS-SH] READY (TYPE HERE OR IN TERMINAL). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -23,7 +39,7 @@ pub fn run_shell(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager, mut
         let mut len: usize = 0;
 
         loop {
-            let b = SerialPort::read_byte();
+            let b = read_input_byte();
             match b {
                 b'\r' | b'\n' => {
                     let _ = writeln!(serial);
@@ -62,7 +78,7 @@ pub fn run_shell(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager, mut
 
         match cmd {
             "help" => {
-                let msg = "Commands: sysinfo | mem | alloc | cores | clear | shutdown";
+                let msg = "Commands: sysinfo - mem - alloc - heap-test - cores - uptime - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
             }
@@ -70,17 +86,18 @@ pub fn run_shell(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager, mut
                 let _ = writeln!(serial, "Identity   : {}", ATTRIBUTION_BANNER);
                 let _ = writeln!(serial, "Version    : {} | Arch: x86_64", VERSION);
                 let _ = writeln!(serial, "Policy     : {}", profile.boot_mode.as_str());
-                let _ = writeln!(serial, "Hardware   : {} MiB RAM | {} Core(s) | {}", profile.usable_ram_mib, profile.cpu_count, profile.power_state);
+                let _ = writeln!(serial, "Hardware   : {} MiB RAM | {} Core(s)", profile.usable_ram_mib, profile.cpu_count);
                 if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "IDENTITY : {}", ATTRIBUTION_BANNER);
-                    let _ = writeln!(f, "POLICY   : {} ({} MIB, {} CORES)", profile.boot_mode.as_str(), profile.usable_ram_mib, profile.cpu_count);
+                    let _ = writeln!(f, "IDENTITY: {}", ATTRIBUTION_BANNER);
+                    let _ = writeln!(f, "POLICY  : {} ({} MIB, {} CORES)", profile.boot_mode.as_str(), profile.usable_ram_mib, profile.cpu_count);
                 }
             }
             "mem" => {
                 let (free, total) = mem.stats();
-                let _ = writeln!(serial, "Allocator  : {} ({} / {} frames free)", mem.allocator_name(), free, total);
+                let _ = writeln!(serial, "Physical   : {} ({} / {} frames free)", mem.allocator_name(), free, total);
+                let _ = writeln!(serial, "KernelHeap : {} / {} bytes used", HEAP.used_bytes(), HEAP.total_bytes());
                 if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "MEM: {} ({} MIB FREE)", mem.allocator_name(), (free * 4) / 1024);
+                    let _ = writeln!(f, "PHYS: {} MIB FREE - HEAP: {} / {} B", (free * 4) / 1024, HEAP.used_bytes(), HEAP.total_bytes());
                 }
             }
             "alloc" => {
@@ -88,14 +105,32 @@ pub fn run_shell(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager, mut
                     let (free, _) = mem.stats();
                     let _ = writeln!(serial, "Allocated 4 KiB frame at {:#x} (free: {})", addr, free);
                     if let Some(ref mut f) = fb {
-                        let _ = writeln!(f, "ALLOC 4K FRAME: {:#X} (FREE: {})", addr, free);
+                        let _ = writeln!(f, "ALLOC 4K: {:#X} (FREE: {})", addr, free);
                     }
+                }
+            }
+            "heap-test" => {
+                let mut v: Vec<u64> = Vec::new();
+                v.push(10);
+                v.push(20);
+                v.push(30);
+                let label = String::from("TSOS-ALLOC-OK");
+                let _ = writeln!(serial, "Heap Vec={:?} Tag={} (used={} B)", v, label, HEAP.used_bytes());
+                if let Some(ref mut f) = fb {
+                    let _ = writeln!(f, "HEAP TEST: {} (USED {} B)", label, HEAP.used_bytes());
                 }
             }
             "cores" => {
                 let _ = writeln!(serial, "CPU Cores  : {} active ({})", profile.cpu_count, profile.boot_mode.as_str());
                 if let Some(ref mut f) = fb {
                     let _ = writeln!(f, "CORES: {} ONLINE", profile.cpu_count);
+                }
+            }
+            "uptime" => {
+                let delta_cycles = unsafe { _rdtsc() }.saturating_sub(boot_tsc);
+                let _ = writeln!(serial, "CPU Cycles since boot: {} M cycles", delta_cycles / 1_000_000);
+                if let Some(ref mut f) = fb {
+                    let _ = writeln!(f, "UPTIME: {} M CPU CYCLES", delta_cycles / 1_000_000);
                 }
             }
             "clear" => {
