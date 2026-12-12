@@ -1,0 +1,217 @@
+use core::arch::x86_64::__cpuid;
+use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+
+#[repr(C)]
+struct MemmapRequest {
+    id: [u64; 4],
+    revision: u64,
+    response: AtomicPtr<MemmapResponse>,
+}
+
+#[repr(C)]
+struct MemmapResponse {
+    revision: u64,
+    entry_count: u64,
+    entries: *const *const MemmapEntry,
+}
+
+#[repr(C)]
+struct MemmapEntry {
+    base: u64,
+    length: u64,
+    entry_type: u64,
+}
+
+#[repr(C)]
+pub struct MpInfo {
+    pub processor_id: u32,
+    pub lapic_id: u32,
+    pub reserved: u64,
+    pub goto_address: AtomicU64,
+    pub extra_argument: u64,
+}
+
+#[repr(C)]
+struct MpRequest {
+    id: [u64; 4],
+    revision: u64,
+    response: AtomicPtr<MpResponse>,
+    flags: u64,
+}
+
+#[repr(C)]
+pub struct MpResponse {
+    pub revision: u64,
+    pub flags: u32,
+    pub bsp_lapic_id: u32,
+    pub cpu_count: u64,
+    pub cpus: *const *const MpInfo,
+}
+
+#[repr(C)]
+struct HhdmRequest {
+    id: [u64; 4],
+    revision: u64,
+    response: AtomicPtr<HhdmResponse>,
+}
+
+#[repr(C)]
+struct HhdmResponse {
+    revision: u64,
+    offset: u64,
+}
+
+#[used]
+#[link_section = ".requests"]
+static MEMMAP_REQUEST: MemmapRequest = MemmapRequest {
+    id: [
+        0xc7b1dd30df4c8b88,
+        0x0a82e883a194f07b,
+        0x67cf3d9d378a806f,
+        0xe304acdfc50c3c62,
+    ],
+    revision: 0,
+    response: AtomicPtr::new(core::ptr::null_mut()),
+};
+
+#[used]
+#[link_section = ".requests"]
+static MP_REQUEST: MpRequest = MpRequest {
+    id: [
+        0xc7b1dd30df4c8b88,
+        0x0a82e883a194f07b,
+        0x95a67b819a1b857e,
+        0xa0b61b723b6a73e0,
+    ],
+    revision: 0,
+    response: AtomicPtr::new(core::ptr::null_mut()),
+    flags: 0,
+};
+
+#[used]
+#[link_section = ".requests"]
+static HHDM_REQUEST: HhdmRequest = HhdmRequest {
+    id: [
+        0xc7b1dd30df4c8b88,
+        0x0a82e883a194f07b,
+        0x48dcf1cb8ad2b852,
+        0x63984e959a98244b,
+    ],
+    revision: 0,
+    response: AtomicPtr::new(core::ptr::null_mut()),
+};
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BootMode {
+    Embedded,
+    ComputeStandard,
+    ComputeFullParallel,
+}
+
+impl BootMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BootMode::Embedded => "EMBEDDED MODE (Low-Resource / Single-Core)",
+            BootMode::ComputeStandard => "COMPUTE MODE (Standard SMP)",
+            BootMode::ComputeFullParallel => "COMPUTE MODE (Full Parallel 8G+ Tier)",
+        }
+    }
+}
+
+#[derive(Copy, Clone)]
+pub struct MemoryRegion {
+    pub base: u64,
+    pub length: u64,
+}
+
+pub const MAX_USABLE_REGIONS: usize = 32;
+
+pub struct HardwareProfile {
+    pub usable_ram_mib: u64,
+    pub total_regions: u64,
+    pub usable_regions: [MemoryRegion; MAX_USABLE_REGIONS],
+    pub usable_region_count: usize,
+    pub hhdm_offset: u64,
+    pub cpu_count: u64,
+    pub mp_response: *const MpResponse,
+    pub is_hypervisor: bool,
+    pub power_state: &'static str,
+    pub boot_mode: BootMode,
+}
+
+pub fn probe_hardware() -> HardwareProfile {
+    let mut usable_bytes: u64 = 0;
+    let mut total_regions: u64 = 0;
+    let mut usable_regions = [MemoryRegion { base: 0, length: 0 }; MAX_USABLE_REGIONS];
+    let mut usable_region_count: usize = 0;
+
+    let memmap_ptr = MEMMAP_REQUEST.response.load(Ordering::Acquire);
+    if !memmap_ptr.is_null() {
+        unsafe {
+            let resp = &*memmap_ptr;
+            total_regions = resp.entry_count;
+            let entries = core::slice::from_raw_parts(resp.entries, resp.entry_count as usize);
+            for &entry_ptr in entries {
+                if !entry_ptr.is_null() {
+                    let entry = &*entry_ptr;
+                    if entry.entry_type == 0 {
+                        usable_bytes = usable_bytes.saturating_add(entry.length);
+                        if usable_region_count < MAX_USABLE_REGIONS {
+                            usable_regions[usable_region_count] = MemoryRegion {
+                                base: entry.base,
+                                length: entry.length,
+                            };
+                            usable_region_count += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut hhdm_offset: u64 = 0;
+    let hhdm_ptr = HHDM_REQUEST.response.load(Ordering::Acquire);
+    if !hhdm_ptr.is_null() {
+        unsafe {
+            hhdm_offset = (*hhdm_ptr).offset;
+        }
+    }
+
+    let mut cpu_count: u64 = 1;
+    let mp_ptr = MP_REQUEST.response.load(Ordering::Acquire) as *const MpResponse;
+    if !mp_ptr.is_null() {
+        unsafe {
+            let resp = &*mp_ptr;
+            if resp.cpu_count > 0 {
+                cpu_count = resp.cpu_count;
+            }
+        }
+    }
+
+    let cpuid_leaf1 = __cpuid(1);
+    let is_hypervisor = ((cpuid_leaf1.ecx >> 31) & 1) == 1;
+    let power_state = if is_hypervisor { "AC_Mains (VM)" } else { "AC_Mains" };
+
+    let usable_ram_mib = usable_bytes / (1024 * 1024);
+
+    let boot_mode = if usable_ram_mib < 512 || cpu_count == 1 {
+        BootMode::Embedded
+    } else if usable_ram_mib >= 7680 {
+        BootMode::ComputeFullParallel
+    } else {
+        BootMode::ComputeStandard
+    };
+
+    HardwareProfile {
+        usable_ram_mib,
+        total_regions,
+        usable_regions,
+        usable_region_count,
+        hhdm_offset,
+        cpu_count,
+        mp_response: mp_ptr,
+        is_hypervisor,
+        power_state,
+        boot_mode,
+    }
+}
