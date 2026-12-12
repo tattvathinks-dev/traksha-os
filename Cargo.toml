@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/tsos-identity",
     "crates/tsos-kernel",
+    "crates/tsos-riscv64",
 ]
 
 [profile.dev]

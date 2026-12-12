@@ -1,0 +1,7 @@
+[package]
+name = "tsos-riscv64"
+version = "0.3.0"
+edition = "2021"
+
+[dependencies]
+tsos-identity = { path = "../tsos-identity" }

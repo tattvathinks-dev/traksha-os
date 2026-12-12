@@ -12,3 +12,10 @@ version = "0.1.0"
 dependencies = [
  "tsos-identity",
 ]
+
+[[package]]
+name = "tsos-riscv64"
+version = "0.3.0"
+dependencies = [
+ "tsos-identity",
+]
