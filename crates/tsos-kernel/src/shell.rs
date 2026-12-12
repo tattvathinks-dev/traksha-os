@@ -1,11 +1,10 @@
 use alloc::vec::Vec;
-use core::arch::x86_64::_rdtsc;
 use core::fmt::Write;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 
 use crate::discovery::HardwareProfile;
 use crate::fb::FbConsole;
-use crate::hal::x86_64::{ps2, serial::SerialPort};
+use crate::hal::x86_64::{ps2, serial::SerialPort, timer};
 use crate::memory::AdaptiveMemoryManager;
 use crate::runtime::{run_sandboxed_app, Op, UniversalApp, CAP_LOG, CAP_SYSINFO};
 use crate::vfs::Vfs;
@@ -19,7 +18,7 @@ fn read_input_byte() -> u8 {
         if let Some(b) = ps2::try_read_byte() {
             return b;
         }
-        core::hint::spin_loop();
+        unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
     }
 }
 
@@ -28,12 +27,11 @@ pub fn run_shell(
     mem: &mut AdaptiveMemoryManager,
     vfs: &mut Vfs,
     mut fb: Option<&mut FbConsole>,
-    boot_tsc: u64,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v0.5 Shell ready (Persistent TSFS). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v0.6 Shell ready (100 Hz Timer + TSFS). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V0.5 READY (PERSISTENT DISK). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V0.6 READY (100HZ TIMER + DISK). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -90,7 +88,7 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: ls - cat <f> - write <f> <txt> - rm <f> - run <app> - sysinfo - mem - uptime - clear - shutdown";
+                let msg = "Commands: ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
             }
@@ -170,6 +168,25 @@ pub fn run_shell(
                     if let Some(ref mut f) = fb { let _ = writeln!(f, "APP NOT FOUND: {}", arg); }
                 }
             }
+            "uptime" => {
+                let t = timer::ticks();
+                let secs = t / 100;
+                let ms = (t % 100) * 10;
+                let _ = writeln!(serial, "Uptime: {}.{:02} s ({} PIT ticks @ 100 Hz)", secs, ms / 10, t);
+                if let Some(ref mut f) = fb {
+                    let _ = writeln!(f, "UPTIME: {}.{:02} S ({} TICKS)", secs, ms / 10, t);
+                }
+            }
+            "tasks" => {
+                let t = timer::ticks();
+                let _ = writeln!(serial, "Kernel Tasks ({}):", profile.boot_mode.as_str());
+                let _ = writeln!(serial, "  [0] Timer-IRQ0-Heartbeat  : {} ticks", t);
+                let _ = writeln!(serial, "  [1] TSFS-Disk-Watchdog    : {} ({} files)", if vfs.disk_backed { "ACTIVE" } else { "IDLE" }, vfs.loaded_from_disk);
+                let _ = writeln!(serial, "  [2] SMP-Core-Pool         : {} core(s) online", profile.cpu_count);
+                if let Some(ref mut f) = fb {
+                    let _ = writeln!(f, "TASKS: IRQ0={} TICKS - CORES={}", t, profile.cpu_count);
+                }
+            }
             "sysinfo" => {
                 let _ = writeln!(serial, "{} | v{} | {} | {} MiB | {} Cores", ATTRIBUTION_BANNER, VERSION, profile.boot_mode.as_str(), profile.usable_ram_mib, profile.cpu_count);
                 if let Some(ref mut f) = fb {
@@ -183,11 +200,6 @@ pub fn run_shell(
                     let _ = writeln!(f, "PHYS: {} MIB FREE - HEAP: {} B", (free * 4) / 1024, HEAP.used_bytes());
                 }
             }
-            "uptime" => {
-                let delta_cycles = unsafe { _rdtsc() }.saturating_sub(boot_tsc);
-                let _ = writeln!(serial, "CPU Cycles: {} M", delta_cycles / 1_000_000);
-                if let Some(ref mut f) = fb { let _ = writeln!(f, "UPTIME: {} M CYCLES", delta_cycles / 1_000_000); }
-            }
             "clear" => {
                 let _ = write!(serial, "\x1b[2J\x1b[H");
                 if let Some(ref mut f) = fb { f.clear(); }
@@ -195,6 +207,7 @@ pub fn run_shell(
             "shutdown" | "exit" => {
                 let _ = writeln!(serial, "Shutting down {}...", ATTRIBUTION_BANNER);
                 unsafe {
+                    core::arch::asm!("cli", options(nomem, nostack));
                     core::arch::asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nomem, nostack));
                     core::arch::asm!("out dx, ax", in("dx") 0xB004u16, in("ax") 0x2000u16, options(nomem, nostack));
                 }

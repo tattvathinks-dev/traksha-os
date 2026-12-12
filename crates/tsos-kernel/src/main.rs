@@ -13,11 +13,10 @@ mod scheduler;
 mod shell;
 mod vfs;
 
-use core::arch::x86_64::_rdtsc;
 use core::fmt::Write;
 use core::panic::PanicInfo;
 use fb::FbConsole;
-use hal::x86_64::serial::SerialPort;
+use hal::x86_64::{serial::SerialPort, timer};
 use heap::KernelHeap;
 use memory::AdaptiveMemoryManager;
 use vfs::Vfs;
@@ -32,7 +31,6 @@ static BASE_REVISION: [u64; 3] = [0xf9562b2d5c95a6c8, 0x6a7b384944536bdc, 2];
 
 #[no_mangle]
 pub extern "C" fn _start() -> ! {
-    let boot_tsc = unsafe { _rdtsc() };
     SerialPort::init();
     let mut serial = SerialPort;
     let mut fb = FbConsole::init();
@@ -58,9 +56,11 @@ pub extern "C" fn _start() -> ! {
     }
 
     scheduler::start_scheduler(&profile);
+    timer::init();
+    let _ = writeln!(serial, "[TSOS-IRQ]  100 Hz PIT Timer & 64-bit IDT online.");
     let _ = writeln!(serial, "============================================================");
 
-    shell::run_shell(&profile, &mut mem, &mut vfs, fb.as_mut(), boot_tsc);
+    shell::run_shell(&profile, &mut mem, &mut vfs, fb.as_mut());
 }
 
 #[panic_handler]
