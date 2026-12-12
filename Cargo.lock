@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "tsos-aarch64"
+version = "0.4.0"
+dependencies = [
+ "tsos-identity",
+]
+
+[[package]]
 name = "tsos-identity"
 version = "0.1.0"
 
