@@ -36,6 +36,15 @@ impl SerialPort {
             outb(COM1, byte);
         }
     }
+
+    pub fn read_byte() -> u8 {
+        unsafe {
+            while (inb(COM1 + 5) & 0x01) == 0 {
+                core::hint::spin_loop();
+            }
+            inb(COM1)
+        }
+    }
 }
 
 impl fmt::Write for SerialPort {

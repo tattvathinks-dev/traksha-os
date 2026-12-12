@@ -2,13 +2,16 @@
 #![no_main]
 
 mod discovery;
+mod fb;
 mod hal;
 mod memory;
 mod runtime;
 mod scheduler;
+mod shell;
 
 use core::fmt::Write;
 use core::panic::PanicInfo;
+use fb::FbConsole;
 use hal::x86_64::serial::SerialPort;
 use memory::AdaptiveMemoryManager;
 use runtime::{Op, UniversalApp, CAP_LOG, CAP_SYSINFO};
@@ -22,9 +25,10 @@ static BASE_REVISION: [u64; 3] = [0xf9562b2d5c95a6c8, 0x6a7b384944536bdc, 2];
 pub extern "C" fn _start() -> ! {
     SerialPort::init();
     let mut serial = SerialPort;
+    let mut fb = FbConsole::init();
 
     let profile = discovery::probe_hardware();
-    let mem = AdaptiveMemoryManager::init(&profile);
+    let mut mem = AdaptiveMemoryManager::init(&profile);
     let (free_frames, total_frames) = mem.stats();
 
     let _ = writeln!(serial, "============================================================");
@@ -36,6 +40,13 @@ pub extern "C" fn _start() -> ! {
     let _ = writeln!(serial, "[TSOS-MEM]  Allocator      : {}", mem.allocator_name());
     let _ = writeln!(serial, "[TSOS-MEM]  Frames Ready   : {} / {} ({} MiB)", free_frames, total_frames, (free_frames * 4) / 1024);
 
+    if let Some(ref mut f) = fb {
+        let _ = writeln!(f, "VERSION : {} | ARCH: X86_64", VERSION);
+        let _ = writeln!(f, "POLICY  : {}", profile.boot_mode.as_str());
+        let _ = writeln!(f, "HARDWARE: {} MIB RAM | {} CPU CORE(S)", profile.usable_ram_mib, profile.cpu_count);
+        let _ = writeln!(f, "MEMORY  : {} ({} MIB FREE)", mem.allocator_name(), (free_frames * 4) / 1024);
+    }
+
     scheduler::start_scheduler(&profile);
 
     let sysinfo_app = UniversalApp {
@@ -45,21 +56,16 @@ pub extern "C" fn _start() -> ! {
     };
     runtime::run_sandboxed_app(&sysinfo_app, &profile);
 
-    let _ = writeln!(serial, "[TSOS-BOOT] Traksha OS v0.1 Ready. System Halted.");
     let _ = writeln!(serial, "============================================================");
 
-    halt_loop();
-}
-
-fn halt_loop() -> ! {
-    loop {
-        unsafe { core::arch::asm!("cli; hlt", options(nomem, nostack)) }
-    }
+    shell::run_shell(&profile, &mut mem, fb.as_mut());
 }
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
     let mut serial = SerialPort;
     let _ = writeln!(serial, "\n[TSOS-PANIC] {} — {}", ATTRIBUTION_BANNER, info);
-    halt_loop();
+    loop {
+        unsafe { core::arch::asm!("cli; hlt", options(nomem, nostack)) }
+    }
 }
