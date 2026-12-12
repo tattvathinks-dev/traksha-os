@@ -19,9 +19,9 @@ xorriso -as mkisofs -b boot/limine/limine-bios-cd.bin \
 ./limine/limine bios-install tsos.iso >/dev/null 2>&1
 
 if [ "$MODE" = "compute" ]; then
-  echo ">>> Booting TSOS in QEMU Profile B (2G RAM, 4 Cores, 4M Disk)..."
-  qemu-system-x86_64 -M pc -m 2G -smp 4 -cdrom tsos.iso -drive file=tsos-disk.img,format=raw,index=0,media=disk -serial stdio -no-reboot
+  echo ">>> Booting TSOS in QEMU Profile B (2G RAM, 4 Cores, 4M Disk, VirtIO-Net)..."
+  qemu-system-x86_64 -M pc -m 2G -smp 4 -cdrom tsos.iso -drive file=tsos-disk.img,format=raw,index=0,media=disk -netdev user,id=n0 -device virtio-net-pci,netdev=n0 -serial stdio -no-reboot
 else
-  echo ">>> Booting TSOS in QEMU Profile A (128M RAM, 1 Core, 4M Disk)..."
+  echo ">>> Booting TSOS in QEMU Profile A (128M RAM, 1 Core, 4M Disk, No NIC)..."
   qemu-system-x86_64 -M pc -m 128M -smp 1 -cdrom tsos.iso -drive file=tsos-disk.img,format=raw,index=0,media=disk -serial stdio -no-reboot
 fi

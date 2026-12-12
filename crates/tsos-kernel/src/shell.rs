@@ -2,9 +2,9 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 
-use crate::discovery::HardwareProfile;
+use crate::discovery::{BootMode, HardwareProfile};
 use crate::fb::FbConsole;
-use crate::hal::x86_64::{ps2, serial::SerialPort, timer};
+use crate::hal::x86_64::{pci, ps2, serial::SerialPort, timer};
 use crate::memory::AdaptiveMemoryManager;
 use crate::runtime::{run_sandboxed_app, Op, UniversalApp, CAP_LOG, CAP_SYSINFO};
 use crate::usermode;
@@ -27,12 +27,14 @@ pub fn run_shell(
     profile: &HardwareProfile,
     mem: &mut AdaptiveMemoryManager,
     vfs: &mut Vfs,
+    pci_devs: &[pci::PciDevice],
+    net_mac: Option<[u8; 6]>,
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v0.7 Shell ready (Ring 3 Isolation). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v0.8 Shell ready (PCI + VirtIO-Net + Ring 3). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V0.7 READY (RING 3 + SYSCALL). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V0.8 READY (PCI + NET + RING3). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -89,17 +91,37 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
+                let msg = "Commands: lspci - net - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
+            }
+            "lspci" => {
+                for d in pci_devs {
+                    let _ = writeln!(serial, "  00:{:02x}.0 [{:04x}:{:04x}] {}", d.slot, d.vendor_id, d.device_id, d.label());
+                    if let Some(ref mut f) = fb {
+                        let _ = writeln!(f, "  00:{:02X} [{:04X}:{:04X}] {}", d.slot, d.vendor_id, d.device_id, d.label());
+                    }
+                }
+            }
+            "net" => {
+                if profile.boot_mode == BootMode::Embedded {
+                    let _ = writeln!(serial, "[TSOS-NET]  Disabled in Embedded Mode (power/RAM policy).");
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: DISABLED (EMBEDDED MODE)"); }
+                } else if let Some(m) = net_mac {
+                    let _ = writeln!(serial, "[TSOS-NET]  VirtIO-Net UP | MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", m[0], m[1], m[2], m[3], m[4], m[5]);
+                    if let Some(ref mut f) = fb {
+                        let _ = writeln!(f, "VIRTIO-NET UP - MAC {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", m[0], m[1], m[2], m[3], m[4], m[5]);
+                    }
+                } else {
+                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net adapter found.");
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: NO ADAPTER FOUND"); }
+                }
             }
             "ring3" => {
                 let _ = writeln!(serial, "[TSOS-RING3] Dropping to CPL=3 User-Space...");
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "[RING3] ENTERING CPL=3 USER-SPACE..."); }
                 let ok = usermode::run_ring3_test(profile, mem);
-                if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "[RING3] SYSCALL + SYS_EXIT OK={}", ok);
-                }
+                if let Some(ref mut f) = fb { let _ = writeln!(f, "[RING3] SYSCALL + SYS_EXIT OK={}", ok); }
             }
             "ls" => {
                 for (path, data) in vfs.list() {
@@ -126,9 +148,7 @@ pub fn run_shell(
                             let _ = writeln!(serial, "Wrote {} bytes to {} ({})", text.len(), path.trim(), tag);
                             if let Some(ref mut f) = fb { let _ = writeln!(f, "SAVED {} ({})", path.trim(), tag); }
                         }
-                        Err(e) => {
-                            let _ = writeln!(serial, "Error: {}", e);
-                        }
+                        Err(e) => { let _ = writeln!(serial, "Error: {}", e); }
                     }
                 } else {
                     let _ = writeln!(serial, "Usage: write <path> <text>");

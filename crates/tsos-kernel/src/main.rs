@@ -16,8 +16,9 @@ mod vfs;
 
 use core::fmt::Write;
 use core::panic::PanicInfo;
+use discovery::BootMode;
 use fb::FbConsole;
-use hal::x86_64::{gdt, serial::SerialPort, timer};
+use hal::x86_64::{gdt, pci, serial::SerialPort, timer};
 use heap::KernelHeap;
 use memory::AdaptiveMemoryManager;
 use vfs::Vfs;
@@ -45,27 +46,42 @@ pub extern "C" fn _start() -> ! {
     let mut vfs = Vfs::init(&profile);
     let (free_frames, total_frames) = mem.stats();
 
+    let mut pci_buf = [pci::PciDevice {
+        bus: 0, slot: 0, vendor_id: 0, device_id: 0, class_id: 0, subclass_id: 0, bar0: 0,
+    }; 16];
+    let pci_count = pci::scan_bus0(&mut pci_buf);
+    let pci_devs = &pci_buf[..pci_count];
+    let net_mac = if profile.boot_mode != BootMode::Embedded {
+        pci::probe_virtio_net_mac(pci_devs)
+    } else {
+        None
+    };
+
     let _ = writeln!(serial, "============================================================");
     let _ = writeln!(serial, "{}", ATTRIBUTION_BANNER);
     let _ = writeln!(serial, "[TSOS-BOOT] Kernel Version : {}", VERSION);
     let _ = writeln!(serial, "[TSOS-MODE] Active Policy  : {}", profile.boot_mode.as_str());
     let _ = writeln!(serial, "[TSOS-MEM]  Heap / Frames  : {} KiB heap | {} / {} free", heap_kib, free_frames, total_frames);
     let _ = writeln!(serial, "[TSOS-DISK] ATA Storage    : {} ({} file(s) loaded)", if vfs.disk_backed { "ONLINE (TSFS)" } else { "NONE" }, vfs.loaded_from_disk);
-    let _ = writeln!(serial, "[TSOS-SEC]  Ring 3 & SYSCALL/SYSRET initialized.");
+    let _ = writeln!(serial, "[TSOS-PCI]  Bus 0 Scan     : {} device(s) detected", pci_count);
+    if let Some(m) = net_mac {
+        let _ = writeln!(serial, "[TSOS-NET]  VirtIO-Net MAC : {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", m[0], m[1], m[2], m[3], m[4], m[5]);
+    }
 
     if let Some(ref mut f) = fb {
         let _ = writeln!(f, "VERSION : {} - ARCH: X86_64", VERSION);
         let _ = writeln!(f, "POLICY  : {}", profile.boot_mode.as_str());
-        let _ = writeln!(f, "HARDWARE: {} MIB RAM - {} CPU CORE(S)", profile.usable_ram_mib, profile.cpu_count);
-        let _ = writeln!(f, "SECURITY: RING 3 + SYSCALL/SYSRET READY");
+        let _ = writeln!(f, "PCI BUS : {} DEVICES DETECTED", pci_count);
+        if let Some(m) = net_mac {
+            let _ = writeln!(f, "NET MAC : {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", m[0], m[1], m[2], m[3], m[4], m[5]);
+        }
     }
 
     scheduler::start_scheduler(&profile);
     timer::init();
-    let _ = writeln!(serial, "[TSOS-IRQ]  100 Hz PIT Timer & 64-bit IDT online.");
     let _ = writeln!(serial, "============================================================");
 
-    shell::run_shell(&profile, &mut mem, &mut vfs, fb.as_mut());
+    shell::run_shell(&profile, &mut mem, &mut vfs, pci_devs, net_mac, fb.as_mut());
 }
 
 #[panic_handler]
