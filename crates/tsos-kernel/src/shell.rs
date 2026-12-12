@@ -8,6 +8,8 @@ use crate::discovery::HardwareProfile;
 use crate::fb::FbConsole;
 use crate::hal::x86_64::{ps2, serial::SerialPort};
 use crate::memory::AdaptiveMemoryManager;
+use crate::runtime::{run_sandboxed_app, Op, UniversalApp, CAP_LOG, CAP_SYSINFO};
+use crate::vfs::Vfs;
 use crate::HEAP;
 
 fn read_input_byte() -> u8 {
@@ -22,11 +24,17 @@ fn read_input_byte() -> u8 {
     }
 }
 
-pub fn run_shell(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager, mut fb: Option<&mut FbConsole>, boot_tsc: u64) -> ! {
+pub fn run_shell(
+    profile: &HardwareProfile,
+    mem: &mut AdaptiveMemoryManager,
+    vfs: &mut Vfs,
+    mut fb: Option<&mut FbConsole>,
+    boot_tsc: u64,
+) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   Interactive Shell ready (Serial + QEMU Keyboard). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v0.3 Shell ready (VFS + App Runner). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] READY (TYPE HERE OR IN TERMINAL). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V0.3 READY (VFS + APP RUNNER). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -71,73 +79,118 @@ pub fn run_shell(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager, mut
             }
         }
 
-        let cmd = core::str::from_utf8(&buf[..len]).unwrap_or("").trim();
-        if cmd.is_empty() {
+        let line = core::str::from_utf8(&buf[..len]).unwrap_or("").trim();
+        if line.is_empty() {
             continue;
         }
 
+        let (cmd, arg) = match line.split_once(' ') {
+            Some((c, a)) => (c, a.trim()),
+            None => (line, ""),
+        };
+
         match cmd {
             "help" => {
-                let msg = "Commands: sysinfo - mem - alloc - heap-test - cores - uptime - clear - shutdown";
+                let msg = "Commands: ls - cat <f> - write <f> <txt> - rm <f> - run <app> - sysinfo - mem - uptime - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
             }
+            "ls" => {
+                for (path, data) in vfs.list() {
+                    let _ = writeln!(serial, "  {} ({} bytes)", path, data.len());
+                    if let Some(ref mut f) = fb {
+                        let _ = writeln!(f, "  {} ({} B)", path, data.len());
+                    }
+                }
+            }
+            "cat" => {
+                if arg.is_empty() {
+                    let _ = writeln!(serial, "Usage: cat <path>");
+                } else if let Some(data) = vfs.read(arg) {
+                    let text = core::str::from_utf8(data).unwrap_or("<binary>");
+                    let _ = writeln!(serial, "{}", text.trim_end());
+                    if let Some(ref mut f) = fb {
+                        let _ = writeln!(f, "{}", text.trim_end());
+                    }
+                } else {
+                    let _ = writeln!(serial, "File not found: {}", arg);
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "NOT FOUND: {}", arg); }
+                }
+            }
+            "write" => {
+                if let Some((path, text)) = arg.split_once(' ') {
+                    match vfs.write(path.trim(), text.as_bytes()) {
+                        Ok(()) => {
+                            let _ = writeln!(serial, "Wrote {} bytes to {}", text.len(), path.trim());
+                            if let Some(ref mut f) = fb { let _ = writeln!(f, "SAVED {}", path.trim()); }
+                        }
+                        Err(e) => {
+                            let _ = writeln!(serial, "Error: {}", e);
+                            if let Some(ref mut f) = fb { let _ = writeln!(f, "ERR: {}", e); }
+                        }
+                    }
+                } else {
+                    let _ = writeln!(serial, "Usage: write <path> <text>");
+                }
+            }
+            "rm" => {
+                match vfs.remove(arg) {
+                    Ok(()) => {
+                        let _ = writeln!(serial, "Removed {}", arg);
+                        if let Some(ref mut f) = fb { let _ = writeln!(f, "REMOVED {}", arg); }
+                    }
+                    Err(e) => {
+                        let _ = writeln!(serial, "Error: {}", e);
+                        if let Some(ref mut f) = fb { let _ = writeln!(f, "ERR: {}", e); }
+                    }
+                }
+            }
+            "run" => {
+                if let Some(bytes) = vfs.read(arg) {
+                    let mut ops: Vec<Op> = Vec::new();
+                    for &b in bytes {
+                        match b {
+                            0x01 => ops.push(Op::QuerySysInfo),
+                            0x02 => ops.push(Op::PrintIdentity),
+                            0xFF => ops.push(Op::Halt),
+                            _ => {}
+                        }
+                    }
+                    let app = UniversalApp {
+                        name: arg,
+                        capabilities: CAP_SYSINFO | CAP_LOG,
+                        bytecode: &ops,
+                    };
+                    run_sandboxed_app(&app, profile);
+                    if let Some(ref mut f) = fb {
+                        let _ = writeln!(f, "APP '{}' EXECUTED OK", arg);
+                    }
+                } else {
+                    let _ = writeln!(serial, "App not found: {}", arg);
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "APP NOT FOUND: {}", arg); }
+                }
+            }
             "sysinfo" => {
-                let _ = writeln!(serial, "Identity   : {}", ATTRIBUTION_BANNER);
-                let _ = writeln!(serial, "Version    : {} | Arch: x86_64", VERSION);
-                let _ = writeln!(serial, "Policy     : {}", profile.boot_mode.as_str());
-                let _ = writeln!(serial, "Hardware   : {} MiB RAM | {} Core(s)", profile.usable_ram_mib, profile.cpu_count);
+                let _ = writeln!(serial, "{} | v{} | {} | {} MiB | {} Cores", ATTRIBUTION_BANNER, VERSION, profile.boot_mode.as_str(), profile.usable_ram_mib, profile.cpu_count);
                 if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "IDENTITY: {}", ATTRIBUTION_BANNER);
-                    let _ = writeln!(f, "POLICY  : {} ({} MIB, {} CORES)", profile.boot_mode.as_str(), profile.usable_ram_mib, profile.cpu_count);
+                    let _ = writeln!(f, "{} - V{}", ATTRIBUTION_BANNER, VERSION);
                 }
             }
             "mem" => {
                 let (free, total) = mem.stats();
-                let _ = writeln!(serial, "Physical   : {} ({} / {} frames free)", mem.allocator_name(), free, total);
-                let _ = writeln!(serial, "KernelHeap : {} / {} bytes used", HEAP.used_bytes(), HEAP.total_bytes());
+                let _ = writeln!(serial, "Phys: {} / {} frames free | Heap: {} / {} B", free, total, HEAP.used_bytes(), HEAP.total_bytes());
                 if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "PHYS: {} MIB FREE - HEAP: {} / {} B", (free * 4) / 1024, HEAP.used_bytes(), HEAP.total_bytes());
-                }
-            }
-            "alloc" => {
-                if let Some(addr) = mem.alloc_frame() {
-                    let (free, _) = mem.stats();
-                    let _ = writeln!(serial, "Allocated 4 KiB frame at {:#x} (free: {})", addr, free);
-                    if let Some(ref mut f) = fb {
-                        let _ = writeln!(f, "ALLOC 4K: {:#X} (FREE: {})", addr, free);
-                    }
-                }
-            }
-            "heap-test" => {
-                let mut v: Vec<u64> = Vec::new();
-                v.push(10);
-                v.push(20);
-                v.push(30);
-                let label = String::from("TSOS-ALLOC-OK");
-                let _ = writeln!(serial, "Heap Vec={:?} Tag={} (used={} B)", v, label, HEAP.used_bytes());
-                if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "HEAP TEST: {} (USED {} B)", label, HEAP.used_bytes());
-                }
-            }
-            "cores" => {
-                let _ = writeln!(serial, "CPU Cores  : {} active ({})", profile.cpu_count, profile.boot_mode.as_str());
-                if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "CORES: {} ONLINE", profile.cpu_count);
+                    let _ = writeln!(f, "PHYS: {} MIB FREE - HEAP: {} B", (free * 4) / 1024, HEAP.used_bytes());
                 }
             }
             "uptime" => {
                 let delta_cycles = unsafe { _rdtsc() }.saturating_sub(boot_tsc);
-                let _ = writeln!(serial, "CPU Cycles since boot: {} M cycles", delta_cycles / 1_000_000);
-                if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "UPTIME: {} M CPU CYCLES", delta_cycles / 1_000_000);
-                }
+                let _ = writeln!(serial, "CPU Cycles: {} M", delta_cycles / 1_000_000);
+                if let Some(ref mut f) = fb { let _ = writeln!(f, "UPTIME: {} M CYCLES", delta_cycles / 1_000_000); }
             }
             "clear" => {
                 let _ = write!(serial, "\x1b[2J\x1b[H");
-                if let Some(ref mut f) = fb {
-                    f.clear();
-                }
+                if let Some(ref mut f) = fb { f.clear(); }
             }
             "shutdown" | "exit" => {
                 let _ = writeln!(serial, "Shutting down {}...", ATTRIBUTION_BANNER);
@@ -150,9 +203,7 @@ pub fn run_shell(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager, mut
             }
             _ => {
                 let _ = writeln!(serial, "Unknown command '{}'. Type 'help'.", cmd);
-                if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "UNKNOWN COMMAND '{}'. TYPE 'HELP'.", cmd);
-                }
+                if let Some(ref mut f) = fb { let _ = writeln!(f, "UNKNOWN '{}'", cmd); }
             }
         }
     }

@@ -11,6 +11,7 @@ mod memory;
 mod runtime;
 mod scheduler;
 mod shell;
+mod vfs;
 
 use core::arch::x86_64::_rdtsc;
 use core::fmt::Write;
@@ -19,7 +20,7 @@ use fb::FbConsole;
 use hal::x86_64::serial::SerialPort;
 use heap::KernelHeap;
 use memory::AdaptiveMemoryManager;
-use runtime::{Op, UniversalApp, CAP_LOG, CAP_SYSINFO};
+use vfs::Vfs;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 
 #[global_allocator]
@@ -39,36 +40,27 @@ pub extern "C" fn _start() -> ! {
     let profile = discovery::probe_hardware();
     let mut mem = AdaptiveMemoryManager::init(&profile);
     let heap_kib = HEAP.init(&profile, &mut mem);
+    let mut vfs = Vfs::init(&profile);
     let (free_frames, total_frames) = mem.stats();
 
     let _ = writeln!(serial, "============================================================");
     let _ = writeln!(serial, "{}", ATTRIBUTION_BANNER);
     let _ = writeln!(serial, "[TSOS-BOOT] Kernel Version : {}", VERSION);
-    let _ = writeln!(serial, "[TSOS-BOOT] Architecture   : x86_64 (HHDM: {:#x})", profile.hhdm_offset);
-    let _ = writeln!(serial, "[TSOS-HW]   Usable RAM     : {} MiB | Cores: {}", profile.usable_ram_mib, profile.cpu_count);
     let _ = writeln!(serial, "[TSOS-MODE] Active Policy  : {}", profile.boot_mode.as_str());
-    let _ = writeln!(serial, "[TSOS-MEM]  Allocator      : {}", mem.allocator_name());
-    let _ = writeln!(serial, "[TSOS-MEM]  Kernel Heap    : {} KiB ready | Free Frames: {} / {}", heap_kib, free_frames, total_frames);
+    let _ = writeln!(serial, "[TSOS-MEM]  Heap / Frames  : {} KiB heap | {} / {} free", heap_kib, free_frames, total_frames);
+    let _ = writeln!(serial, "[TSOS-VFS]  Ramdisk Mounted: /etc/identity, /etc/policy, /apps/sysinfo.tsos");
 
     if let Some(ref mut f) = fb {
         let _ = writeln!(f, "VERSION : {} - ARCH: X86_64", VERSION);
         let _ = writeln!(f, "POLICY  : {}", profile.boot_mode.as_str());
         let _ = writeln!(f, "HARDWARE: {} MIB RAM - {} CPU CORE(S)", profile.usable_ram_mib, profile.cpu_count);
-        let _ = writeln!(f, "MEMORY  : {} ({} KIB HEAP)", mem.allocator_name(), heap_kib);
+        let _ = writeln!(f, "VFS     : MOUNTED (/ETC/IDENTITY, /APPS/SYSINFO.TSOS)");
     }
 
     scheduler::start_scheduler(&profile);
-
-    let sysinfo_app = UniversalApp {
-        name: "tsos-sysinfo-probe",
-        capabilities: CAP_SYSINFO | CAP_LOG,
-        bytecode: &[Op::QuerySysInfo, Op::PrintIdentity, Op::Halt],
-    };
-    runtime::run_sandboxed_app(&sysinfo_app, &profile);
-
     let _ = writeln!(serial, "============================================================");
 
-    shell::run_shell(&profile, &mut mem, fb.as_mut(), boot_tsc);
+    shell::run_shell(&profile, &mut mem, &mut vfs, fb.as_mut(), boot_tsc);
 }
 
 #[panic_handler]
