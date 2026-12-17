@@ -252,3 +252,190 @@ pub fn dns_resolve(nic: &mut VirtioNet, domain: &str) -> Result<([u8; 4], u64), 
 
     Err("DNS timeout (check internet/QEMU user-net)")
 }
+
+fn tcp_checksum(src_ip: [u8; 4], dst_ip: [u8; 4], tcp: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    sum += u16::from_be_bytes([src_ip[0], src_ip[1]]) as u32;
+    sum += u16::from_be_bytes([src_ip[2], src_ip[3]]) as u32;
+    sum += u16::from_be_bytes([dst_ip[0], dst_ip[1]]) as u32;
+    sum += u16::from_be_bytes([dst_ip[2], dst_ip[3]]) as u32;
+    sum += 6u32; // TCP protocol
+    sum += tcp.len() as u32;
+
+    let mut i = 0;
+    while i + 1 < tcp.len() {
+        sum += u16::from_be_bytes([tcp[i], tcp[i + 1]]) as u32;
+        i += 2;
+    }
+    if i < tcp.len() {
+        sum += (tcp[i] as u32) << 8;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+fn send_tcp_packet(
+    nic: &mut VirtioNet,
+    dst_mac: [u8; 6],
+    dst_ip: [u8; 4],
+    src_port: u16,
+    dst_port: u16,
+    seq: u32,
+    ack: u32,
+    flags: u8,
+    payload: &[u8],
+) -> bool {
+    let mut pkt = [0u8; 1024];
+    let tcp_len = 20 + payload.len();
+    let ip_len = 20 + tcp_len;
+    let total = 14 + ip_len;
+    if total > pkt.len() {
+        return false;
+    }
+
+    // Ethernet
+    pkt[0..6].copy_from_slice(&dst_mac);
+    pkt[6..12].copy_from_slice(&nic.mac);
+    pkt[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+
+    // IPv4
+    pkt[14] = 0x45;
+    pkt[16..18].copy_from_slice(&(ip_len as u16).to_be_bytes());
+    pkt[18..20].copy_from_slice(&(seq as u16).to_be_bytes());
+    pkt[22] = 64;
+    pkt[23] = 6; // TCP
+    pkt[26..30].copy_from_slice(&GUEST_IP);
+    pkt[30..34].copy_from_slice(&dst_ip);
+    let ip_csum = internet_checksum(&pkt[14..34]);
+    pkt[24..26].copy_from_slice(&ip_csum.to_be_bytes());
+
+    // TCP Header (20 bytes)
+    let t = 34;
+    pkt[t..t + 2].copy_from_slice(&src_port.to_be_bytes());
+    pkt[t + 2..t + 4].copy_from_slice(&dst_port.to_be_bytes());
+    pkt[t + 4..t + 8].copy_from_slice(&seq.to_be_bytes());
+    pkt[t + 8..t + 12].copy_from_slice(&ack.to_be_bytes());
+    pkt[t + 12] = 0x50; // data offset = 5 (20 bytes)
+    pkt[t + 13] = flags;
+    pkt[t + 14..t + 16].copy_from_slice(&4096u16.to_be_bytes()); // window
+    if !payload.is_empty() {
+        pkt[t + 20..t + 20 + payload.len()].copy_from_slice(payload);
+    }
+    let csum = tcp_checksum(GUEST_IP, dst_ip, &pkt[t..t + tcp_len]);
+    pkt[t + 16..t + 18].copy_from_slice(&csum.to_be_bytes());
+
+    nic.send_frame(&pkt[..total])
+}
+
+/// Clean-room TCP 3-way handshake + HTTP/1.0 GET fetch over port 80
+pub fn http_get(
+    nic: &mut VirtioNet,
+    host: &str,
+    dst_ip: [u8; 4],
+    out: &mut [u8],
+) -> Result<usize, &'static str> {
+    let gw_mac = arp_resolve(nic, DEFAULT_GW_IP)?;
+    let src_port: u16 = 49200 + ((timer::ticks() & 0xFF) as u16);
+    let mut seq: u32 = 0x1000_0001 + (timer::ticks() as u32);
+    let dst_port: u16 = 80;
+
+    // 1. Send SYN
+    if !send_tcp_packet(nic, gw_mac, dst_ip, src_port, dst_port, seq, 0, 0x02, &[]) {
+        return Err("TX failed for TCP SYN");
+    }
+
+    // 2. Wait for SYN-ACK
+    let mut rx_buf = [0u8; 1518];
+    let t0 = timer::ticks();
+    let mut server_ack: Option<u32> = None;
+
+    while timer::ticks().saturating_sub(t0) < 400 {
+        if let Some(len) = nic.poll_frame(&mut rx_buf) {
+            if len >= 54
+                && &rx_buf[12..14] == &[0x08, 0x00]
+                && rx_buf[23] == 6
+                && rx_buf[26..30] == dst_ip
+                && u16::from_be_bytes([rx_buf[36], rx_buf[37]]) == src_port
+            {
+                let flags = rx_buf[47];
+                if (flags & 0x12) == 0x12 {
+                    let s_seq = u32::from_be_bytes([rx_buf[38], rx_buf[39], rx_buf[40], rx_buf[41]]);
+                    server_ack = Some(s_seq.wrapping_add(1));
+                    break;
+                }
+            }
+        }
+        unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
+    }
+
+    let mut ack = server_ack.ok_or("TCP SYN-ACK timeout")?;
+    seq = seq.wrapping_add(1);
+
+    // 3. Send ACK
+    let _ = send_tcp_packet(nic, gw_mac, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+
+    // 4. Send HTTP/1.0 GET
+    let mut req = [0u8; 160];
+    let mut p = 0;
+    for chunk in [
+        "GET / HTTP/1.0\r\nHost: ",
+        host,
+        "\r\nUser-Agent: TrakshaOS-TSOS/1.4\r\nConnection: close\r\n\r\n",
+    ] {
+        let b = chunk.as_bytes();
+        if p + b.len() > req.len() {
+            return Err("Hostname too long");
+        }
+        req[p..p + b.len()].copy_from_slice(b);
+        p += b.len();
+    }
+    let _ = send_tcp_packet(nic, gw_mac, dst_ip, src_port, dst_port, seq, ack, 0x18, &req[..p]);
+    seq = seq.wrapping_add(p as u32);
+
+    // 5. Collect HTTP response bytes
+    let mut written = 0usize;
+    let t1 = timer::ticks();
+    while timer::ticks().saturating_sub(t1) < 500 && written < out.len() {
+        if let Some(len) = nic.poll_frame(&mut rx_buf) {
+            if len >= 54
+                && &rx_buf[12..14] == &[0x08, 0x00]
+                && rx_buf[23] == 6
+                && rx_buf[26..30] == dst_ip
+                && u16::from_be_bytes([rx_buf[36], rx_buf[37]]) == src_port
+            {
+                let ip_hdr_len = ((rx_buf[14] & 0x0F) as usize) * 4;
+                let ip_total = u16::from_be_bytes([rx_buf[16], rx_buf[17]]) as usize;
+                let tcp_start = 14 + ip_hdr_len;
+                if tcp_start + 20 > len {
+                    continue;
+                }
+                let tcp_hdr_len = ((rx_buf[tcp_start + 12] >> 4) as usize) * 4;
+                let flags = rx_buf[tcp_start + 13];
+                let payload_start = tcp_start + tcp_hdr_len;
+                let pkt_end = core::cmp::min(14 + ip_total, len);
+
+                if payload_start < pkt_end {
+                    let data = &rx_buf[payload_start..pkt_end];
+                    let take = core::cmp::min(data.len(), out.len() - written);
+                    out[written..written + take].copy_from_slice(&data[..take]);
+                    written += take;
+                    ack = ack.wrapping_add(data.len() as u32);
+                    let _ = send_tcp_packet(nic, gw_mac, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+                }
+                if (flags & 0x01) != 0 || (flags & 0x04) != 0 {
+                    // FIN or RST
+                    if (flags & 0x01) != 0 {
+                        ack = ack.wrapping_add(1);
+                        let _ = send_tcp_packet(nic, gw_mac, dst_ip, src_port, dst_port, seq, ack, 0x11, &[]);
+                    }
+                    break;
+                }
+            }
+        }
+        unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
+    }
+
+    Ok(written)
+}

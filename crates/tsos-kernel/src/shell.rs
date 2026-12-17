@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v1.3.0 Ready (DNS/UDP + TSVM + RTC + Net). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v1.4.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V1.3.0 READY (DNS + TSVM). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V1.4.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -91,9 +91,44 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: dns <host> - ping [ip] - date - sched-demo - ps - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
+                let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
+            }
+            "http" => {
+                if profile.boot_mode == BootMode::Embedded {
+                    let _ = writeln!(serial, "[TSOS-NET]  Disabled in Embedded Mode.");
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: DISABLED (EMBEDDED)"); }
+                } else if let Some(ref mut dev) = nic {
+                    let host = if arg.is_empty() { "example.com" } else { arg };
+                    let _ = writeln!(serial, "[TSOS-HTTP] Resolving '{}'...", host);
+                    match net::dns_resolve(dev, host) {
+                        Ok((ip, _)) => {
+                            let _ = writeln!(serial, "[TSOS-HTTP] TCP connect {}.{}.{}.{}:80...", ip[0], ip[1], ip[2], ip[3]);
+                            let mut resp = [0u8; 512];
+                            match net::http_get(dev, host, ip, &mut resp) {
+                                Ok(n) => {
+                                    let text = core::str::from_utf8(&resp[..n]).unwrap_or("<binary>");
+                                    let first_line = text.lines().next().unwrap_or("");
+                                    let _ = writeln!(serial, "[TSOS-HTTP] Received {} bytes:", n);
+                                    let _ = writeln!(serial, "{}", text);
+                                    if let Some(ref mut f) = fb {
+                                        let _ = writeln!(f, "HTTP {} B: {}", n, first_line);
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = writeln!(serial, "HTTP failed: {}", e);
+                                    if let Some(ref mut f) = fb { let _ = writeln!(f, "HTTP ERR: {}", e); }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            let _ = writeln!(serial, "DNS failed: {}", e);
+                        }
+                    }
+                } else {
+                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net adapter initialized.");
+                }
             }
             "dns" => {
                 if profile.boot_mode == BootMode::Embedded {

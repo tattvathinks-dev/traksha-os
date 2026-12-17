@@ -52,7 +52,8 @@ impl Write for Uart {
 #[no_mangle]
 pub extern "C" fn rust_main(dtb_ptr: usize) -> ! {
     let mut uart = Uart;
-    let (ram_mib, cpus) = parse_dtb(dtb_ptr);
+    let effective_dtb = if dtb_ptr != 0 { dtb_ptr } else { 0x4000_0000 };
+    let (ram_mib, cpus) = parse_dtb(effective_dtb);
     let info = DeviceInfo {
         arch: "aarch64",
         firmware: "PL011 / FDT",
@@ -62,7 +63,7 @@ pub extern "C" fn rust_main(dtb_ptr: usize) -> ! {
     };
 
     print_boot_banner(&mut uart, &info);
-    let _ = writeln!(uart, "[TSOS-ARM]  DTB {:#x}", dtb_ptr);
+    let _ = writeln!(uart, "[TSOS-ARM]  DTB {:#x} (raw {:#x})", effective_dtb, dtb_ptr);
 
     run_universal_shell(
         &mut uart,

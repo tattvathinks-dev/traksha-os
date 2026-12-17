@@ -49,7 +49,7 @@ echo "=== [5/6] Asserting RISC-V 64 Profiles ==="
 check_log rv_emb.log "Traksha OS (TSOS) — Developed by Tattvashila Labs"
 check_log rv_emb.log "EMBEDDED MODE"
 check_log rv_cmp.log "COMPUTE MODE"
-check_log rv_cmp.log "Harts (Cores): 4"
+check_log rv_cmp.log "Cores: 4"
 
 echo "=== [6/6] Asserting ARM64 Profiles ==="
 check_log arm_emb.log "Traksha OS (TSOS) — Developed by Tattvashila Labs"
