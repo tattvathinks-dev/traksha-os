@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v1.8.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v1.9.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V1.8.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V1.9.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -275,6 +275,38 @@ pub fn run_shell(
                         let base = if d.subclass_id == 0x06 {
                             let abar = d.read_bar(5) & !0xF;
                             let _ = writeln!(serial, "  [STORAGE] 00:{:02x}.{} [{:04x}:{:04x}] {} | ABAR(BAR5)={:#x} IRQ={}", d.slot, d.func, d.vendor_id, d.device_id, kind, abar, d.irq_line());
+                            if abar != 0 {
+                                let mmio = (abar as u64 + profile.hhdm_offset) as *const u32;
+                                unsafe {
+                                    let cap = mmio.byte_add(0x00).read_volatile();
+                                    let pi  = mmio.byte_add(0x0C).read_volatile();
+                                    let vs  = mmio.byte_add(0x10).read_volatile();
+                                    let ports = (cap & 0x1F) + 1;
+                                    let slots = ((cap >> 8) & 0x1F) + 1;
+                                    let dma64 = (cap >> 31) & 1;
+                                    let maj = (vs >> 16) & 0xFFFF;
+                                    let min = vs & 0xFFFF;
+                                    let _ = writeln!(serial, "    [AHCI]  v{}.{:02x} | ports={} slots={} dma64={} PI={:#x}", maj, min, ports, slots, dma64, pi);
+                                    for port in 0..32u32 {
+                                        if (pi & (1 << port)) != 0 {
+                                            let pbase = mmio.byte_add((0x100 + port * 0x80) as usize);
+                                            let ssts = pbase.byte_add(0x28).read_volatile();
+                                            let det = ssts & 0x0F;
+                                            if det == 3 {
+                                                let sig = pbase.byte_add(0x24).read_volatile();
+                                                let dtype = match sig {
+                                                    0x0000_0101 => "SATA Drive",
+                                                    0xEB14_0101 => "SATAPI (CD/DVD)",
+                                                    0xC33C_0101 => "Enclosure (SEMB)",
+                                                    0x9669_0101 => "Port Multiplier",
+                                                    _ => "Unknown Device",
+                                                };
+                                                let _ = writeln!(serial, "    [PORT {}] ONLINE -> {} (SIG={:#010x})", port, dtype, sig);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             abar
                         } else {
                             let b0 = d.read_bar(0) & !0xF;
