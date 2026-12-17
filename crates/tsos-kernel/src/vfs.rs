@@ -3,6 +3,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
+use tsos_vm::{APP_ADAPT, APP_CALC, APP_SYSINFO};
 
 use crate::discovery::{BootMode, HardwareProfile};
 use crate::hal::x86_64::ata;
@@ -39,7 +40,10 @@ impl Vfs {
             )
             .into_bytes(),
         );
-        files.insert("/apps/sysinfo.tsos".to_string(), alloc::vec![0x01, 0x02, 0xFF]);
+        // Universal TSVM apps (same binary runs on x86_64, RISC-V 64, and ARM64)
+        files.insert("/apps/sysinfo.tsos".to_string(), APP_SYSINFO.to_vec());
+        files.insert("/apps/calc.tsvm".to_string(), APP_CALC[..19].to_vec());
+        files.insert("/apps/adapt.tsvm".to_string(), APP_ADAPT.to_vec());
 
         let disk_backed = ata::disk_present();
         let mut loaded_from_disk = 0;
@@ -79,7 +83,7 @@ impl Vfs {
         }
         let mut count: usize = 0;
         for (path, data) in &self.files {
-            if path == "/etc/identity" || path == "/etc/policy" || path == "/apps/sysinfo.tsos" {
+            if path.starts_with("/etc/") || path.starts_with("/apps/") {
                 continue;
             }
             if count >= MAX_DISK_FILES {

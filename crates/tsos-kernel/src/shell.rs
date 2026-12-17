@@ -1,4 +1,3 @@
-use alloc::vec::Vec;
 use core::fmt::Write;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 
@@ -7,7 +6,6 @@ use crate::fb::FbConsole;
 use crate::hal::x86_64::{pci, ps2, serial::SerialPort, timer, virtio_net::VirtioNet};
 use crate::memory::AdaptiveMemoryManager;
 use crate::net;
-use crate::runtime::{run_sandboxed_app, Op, UniversalApp, CAP_LOG, CAP_SYSINFO};
 use crate::task;
 use crate::usermode;
 use crate::vfs::Vfs;
@@ -218,25 +216,23 @@ pub fn run_shell(
                 }
             }
             "run" => {
-                if let Some(bytes) = vfs.read(arg) {
-                    let mut ops: Vec<Op> = Vec::new();
-                    for &b in bytes {
-                        match b {
-                            0x01 => ops.push(Op::QuerySysInfo),
-                            0x02 => ops.push(Op::PrintIdentity),
-                            0xFF => ops.push(Op::Halt),
-                            _ => {}
-                        }
-                    }
-                    let app = UniversalApp {
-                        name: arg,
-                        capabilities: CAP_SYSINFO | CAP_LOG,
-                        bytecode: &ops,
+                let target = if arg.is_empty() { "/apps/calc.tsvm" } else { arg };
+                if let Some(bytes) = vfs.read(target) {
+                    let ctx = tsos_vm::VmContext {
+                        arch: "x86_64",
+                        mode_str: profile.boot_mode.as_str(),
+                        is_compute: profile.boot_mode != BootMode::Embedded,
+                        usable_ram_mib: profile.usable_ram_mib,
+                        cpu_count: profile.cpu_count,
+                        caps: tsos_vm::CAP_SYSINFO | tsos_vm::CAP_LOG | tsos_vm::CAP_MATH,
                     };
-                    run_sandboxed_app(&app, profile);
-                    if let Some(ref mut f) = fb { let _ = writeln!(f, "APP '{}' EXECUTED OK", arg); }
+                    let status = tsos_vm::execute(target, bytes, &ctx, &mut serial);
+                    let _ = writeln!(serial, "[TSVM-DONE] {:?}", status);
+                    if let Some(ref mut f) = fb {
+                        let _ = writeln!(f, "TSVM '{}' -> {:?}", target, status);
+                    }
                 } else {
-                    let _ = writeln!(serial, "App not found: {}", arg);
+                    let _ = writeln!(serial, "App not found: {}", target);
                 }
             }
             "uptime" => {
