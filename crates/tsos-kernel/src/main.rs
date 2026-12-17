@@ -12,6 +12,7 @@ mod net;
 mod runtime;
 mod scheduler;
 mod shell;
+mod task;
 mod usermode;
 mod vfs;
 

@@ -8,6 +8,7 @@ use crate::hal::x86_64::{pci, ps2, serial::SerialPort, timer, virtio_net::Virtio
 use crate::memory::AdaptiveMemoryManager;
 use crate::net;
 use crate::runtime::{run_sandboxed_app, Op, UniversalApp, CAP_LOG, CAP_SYSINFO};
+use crate::task;
 use crate::usermode;
 use crate::vfs::Vfs;
 use crate::HEAP;
@@ -33,9 +34,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v0.9 Shell ready (VirtIO-Net Tx/Rx + ICMP Ping). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v1.0-beta Ready (Context-Switching + Net + Disk). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V0.9 READY (VIRTIO-NET + PING). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V1.0-BETA READY. TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -92,9 +93,23 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: ping [ip] - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
+                let msg = "Commands: sched-demo - ps - ping [ip] - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
+            }
+            "sched-demo" => {
+                let _ = writeln!(serial, "[TSOS-SCHED] Running 3-task context-switch demo...");
+                let sw = task::run_scheduler_demo();
+                let _ = writeln!(serial, "[TSOS-SCHED] Completed {} live context switches.", sw);
+                if let Some(ref mut f) = fb {
+                    let _ = writeln!(f, "SCHED-DEMO: {} CONTEXT SWITCHES OK", sw);
+                }
+            }
+            "ps" => {
+                task::list_tasks(&mut serial);
+                if let Some(ref mut f) = fb {
+                    task::list_tasks(*f);
+                }
             }
             "ping" => {
                 if profile.boot_mode == BootMode::Embedded {
