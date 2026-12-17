@@ -20,7 +20,7 @@ use core::fmt::Write;
 use core::panic::PanicInfo;
 use discovery::BootMode;
 use fb::FbConsole;
-use hal::x86_64::{gdt, pci, serial::SerialPort, timer, virtio_net::VirtioNet};
+use hal::x86_64::{gdt, pci, rtc, serial::SerialPort, timer, virtio_net::VirtioNet};
 use heap::KernelHeap;
 use memory::AdaptiveMemoryManager;
 use vfs::Vfs;
@@ -62,7 +62,9 @@ pub extern "C" fn _start() -> ! {
 
     let _ = writeln!(serial, "============================================================");
     let _ = writeln!(serial, "{}", ATTRIBUTION_BANNER);
+    let dt = rtc::now_utc();
     let _ = writeln!(serial, "[TSOS-BOOT] Kernel Version : {}", VERSION);
+    let _ = writeln!(serial, "[TSOS-RTC]  Boot Time (UTC): {:04}-{:02}-{:02} {:02}:{:02}:{:02}", dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second);
     let _ = writeln!(serial, "[TSOS-MODE] Active Policy  : {}", profile.boot_mode.as_str());
     let _ = writeln!(serial, "[TSOS-MEM]  Heap / Frames  : {} KiB heap | {} / {} free", heap_kib, free_frames, total_frames);
     let _ = writeln!(serial, "[TSOS-DISK] ATA Storage    : {} ({} file(s) loaded)", if vfs.disk_backed { "ONLINE (TSFS)" } else { "NONE" }, vfs.loaded_from_disk);

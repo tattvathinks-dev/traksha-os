@@ -3,7 +3,7 @@ use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 
 use crate::discovery::{BootMode, HardwareProfile};
 use crate::fb::FbConsole;
-use crate::hal::x86_64::{pci, ps2, serial::SerialPort, timer, virtio_net::VirtioNet};
+use crate::hal::x86_64::{pci, ps2, rtc, serial::SerialPort, timer, virtio_net::VirtioNet};
 use crate::memory::AdaptiveMemoryManager;
 use crate::net;
 use crate::task;
@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v1.0-beta Ready (Context-Switching + Net + Disk). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v1.2.0 Ready (TSVM + RTC + Net + Disk). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V1.0-BETA READY. TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V1.2.0 READY. TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -91,9 +91,16 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: sched-demo - ps - ping [ip] - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
+                let msg = "Commands: date - sched-demo - ps - ping [ip] - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
+            }
+            "date" => {
+                let dt = rtc::now_utc();
+                let _ = writeln!(serial, "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC (CMOS RTC)", dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second);
+                if let Some(ref mut f) = fb {
+                    let _ = writeln!(f, "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second);
+                }
             }
             "sched-demo" => {
                 let _ = writeln!(serial, "[TSOS-SCHED] Running 3-task context-switch demo...");

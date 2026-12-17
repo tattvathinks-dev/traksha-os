@@ -66,10 +66,16 @@ impl PciDevice {
             (0x1AF4, 0x1000) | (0x1AF4, 0x1041) => "VirtIO Network Adapter",
             (0x8086, 0x100E) => "Intel e1000 Gigabit NIC",
             _ => match (self.class_id, self.subclass_id) {
-                (0x02, _) => "Network Controller",
+                (0x01, 0x06) => "AHCI SATA Controller",
+                (0x01, 0x08) => "NVMe SSD Controller",
                 (0x01, _) => "Storage Controller",
+                (0x02, 0x00) => "Ethernet Controller",
+                (0x02, 0x80) => "Wi-Fi / Wireless Adapter",
+                (0x02, _) => "Network Controller",
                 (0x03, _) => "Display Controller",
+                (0x04, 0x03) => "HD Audio Controller",
                 (0x06, _) => "PCI Bridge",
+                (0x0C, 0x03) => "USB Controller (EHCI/xHCI)",
                 _ => "PCI Device",
             },
         }
