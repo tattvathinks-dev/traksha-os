@@ -40,14 +40,15 @@ pub fn write_u32(bus: u8, slot: u8, func: u8, offset: u8, val: u32) {
 }
 
 pub fn enable_bus_master(dev: &PciDevice) {
-    let cmd = read_u32(dev.bus, dev.slot, 0, 0x04);
-    write_u32(dev.bus, dev.slot, 0, 0x04, cmd | 0x05); // I/O Space + Bus Master
+    let cmd = read_u32(dev.bus, dev.slot, dev.func, 0x04);
+    write_u32(dev.bus, dev.slot, dev.func, 0x04, cmd | 0x05); // I/O Space + Bus Master
 }
 
 #[derive(Copy, Clone)]
 pub struct PciDevice {
     pub bus: u8,
     pub slot: u8,
+    pub func: u8,
     pub vendor_id: u16,
     pub device_id: u16,
     pub class_id: u8,
@@ -56,6 +57,27 @@ pub struct PciDevice {
 }
 
 impl PciDevice {
+    pub fn read_bar(&self, index: u8) -> u32 {
+        read_u32(self.bus, self.slot, self.func, 0x10 + (index * 4))
+    }
+
+    pub fn irq_line(&self) -> u8 {
+        (read_u32(self.bus, self.slot, self.func, 0x3C) & 0xFF) as u8
+    }
+
+    pub fn storage_kind(&self) -> Option<&'static str> {
+        if self.class_id != 0x01 {
+            return None;
+        }
+        Some(match self.subclass_id {
+            0x01 => "IDE / Legacy ATA",
+            0x06 => "AHCI SATA",
+            0x08 => "NVMe SSD",
+            0x07 => "SAS",
+            _ => "Mass Storage",
+        })
+    }
+
     pub fn label(&self) -> &'static str {
         match (self.vendor_id, self.device_id) {
             (0x8086, 0x1237) => "Intel 440FX Host Bridge",
@@ -85,28 +107,33 @@ impl PciDevice {
 pub fn scan_bus0(out: &mut [PciDevice; 16]) -> usize {
     let mut count = 0;
     for slot in 0..32u8 {
-        let id = read_u32(0, slot, 0, 0x00);
-        let vendor_id = (id & 0xFFFF) as u16;
-        if vendor_id == 0xFFFF {
-            continue;
-        }
-        let device_id = ((id >> 16) & 0xFFFF) as u16;
-        let class_reg = read_u32(0, slot, 0, 0x08);
-        let class_id = ((class_reg >> 24) & 0xFF) as u8;
-        let subclass_id = ((class_reg >> 16) & 0xFF) as u8;
-        let bar0 = read_u32(0, slot, 0, 0x10);
+        let hdr = read_u32(0, slot, 0, 0x0C);
+        let max_funcs: u8 = if ((hdr >> 16) & 0x80) != 0 { 8 } else { 1 };
+        for func in 0..max_funcs {
+            let id = read_u32(0, slot, func, 0x00);
+            let vendor_id = (id & 0xFFFF) as u16;
+            if vendor_id == 0xFFFF {
+                continue;
+            }
+            let device_id = ((id >> 16) & 0xFFFF) as u16;
+            let class_reg = read_u32(0, slot, func, 0x08);
+            let class_id = ((class_reg >> 24) & 0xFF) as u8;
+            let subclass_id = ((class_reg >> 16) & 0xFF) as u8;
+            let bar0 = read_u32(0, slot, func, 0x10);
 
-        if count < out.len() {
-            out[count] = PciDevice {
-                bus: 0,
-                slot,
-                vendor_id,
-                device_id,
-                class_id,
-                subclass_id,
-                bar0,
-            };
-            count += 1;
+            if count < out.len() {
+                out[count] = PciDevice {
+                    bus: 0,
+                    slot,
+                    func,
+                    vendor_id,
+                    device_id,
+                    class_id,
+                    subclass_id,
+                    bar0,
+                };
+                count += 1;
+            }
         }
     }
     count

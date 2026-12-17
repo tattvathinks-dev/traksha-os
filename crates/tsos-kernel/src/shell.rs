@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v1.7.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v1.8.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V1.7.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V1.8.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -91,7 +91,7 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";
+                let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - lspci | storage | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
             }
@@ -261,10 +261,44 @@ pub fn run_shell(
             }
             "lspci" => {
                 for d in pci_devs {
-                    let _ = writeln!(serial, "  00:{:02x}.0 [{:04x}:{:04x}] {}", d.slot, d.vendor_id, d.device_id, d.label());
+                    let _ = writeln!(serial, "  00:{:02x}.{} [{:04x}:{:04x}] {} (BAR0={:#x} IRQ={})", d.slot, d.func, d.vendor_id, d.device_id, d.label(), d.bar0, d.irq_line());
                     if let Some(ref mut f) = fb {
                         let _ = writeln!(f, "  00:{:02X} [{:04X}:{:04X}] {}", d.slot, d.vendor_id, d.device_id, d.label());
                     }
+                }
+            }
+            "storage" => {
+                let mut found = 0usize;
+                for d in pci_devs {
+                    if let Some(kind) = d.storage_kind() {
+                        found += 1;
+                        let base = if d.subclass_id == 0x06 {
+                            let abar = d.read_bar(5) & !0xF;
+                            let _ = writeln!(serial, "  [STORAGE] 00:{:02x}.{} [{:04x}:{:04x}] {} | ABAR(BAR5)={:#x} IRQ={}", d.slot, d.func, d.vendor_id, d.device_id, kind, abar, d.irq_line());
+                            abar
+                        } else {
+                            let b0 = d.read_bar(0) & !0xF;
+                            let _ = writeln!(serial, "  [STORAGE] 00:{:02x}.{} [{:04x}:{:04x}] {} | BAR0={:#x} IRQ={}", d.slot, d.func, d.vendor_id, d.device_id, kind, b0, d.irq_line());
+                            b0
+                        };
+                        if let Some(ref mut f) = fb {
+                            let _ = writeln!(f, "STORAGE: {} @ {:#X}", kind, base);
+                        }
+                    }
+                }
+                if found == 0 {
+                    let _ = writeln!(serial, "  [STORAGE] No PCI storage controllers on Bus 0.");
+                }
+                let _ = writeln!(serial, "  [TSFS]    ATA PIO disk online: {}", crate::hal::x86_64::ata::disk_present());
+            }
+            "free" => {
+                let heap_kib: u64 = if profile.boot_mode == BootMode::Embedded { 128 } else { 1024 };
+                let alloc_name = if profile.boot_mode == BootMode::Embedded { "BumpPoolAllocator" } else { "BitmapFrameAllocator (4 KiB)" };
+                let _ = writeln!(serial, "  Usable RAM : {} MiB", profile.usable_ram_mib);
+                let _ = writeln!(serial, "  Kernel Heap: {} KiB ({})", heap_kib, alloc_name);
+                let _ = writeln!(serial, "  CPU Cores  : {}", profile.cpu_count);
+                if let Some(ref mut f) = fb {
+                    let _ = writeln!(f, "RAM: {} MIB | HEAP: {} KIB", profile.usable_ram_mib, heap_kib);
                 }
             }
             "net" => {

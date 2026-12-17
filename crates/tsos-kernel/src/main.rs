@@ -49,7 +49,7 @@ pub extern "C" fn _start() -> ! {
     let (free_frames, total_frames) = mem.stats();
 
     let mut pci_buf = [pci::PciDevice {
-        bus: 0, slot: 0, vendor_id: 0, device_id: 0, class_id: 0, subclass_id: 0, bar0: 0,
+        bus: 0, slot: 0, func: 0, vendor_id: 0, device_id: 0, class_id: 0, subclass_id: 0, bar0: 0,
     }; 16];
     let pci_count = pci::scan_bus0(&mut pci_buf);
     let pci_devs = &pci_buf[..pci_count];
