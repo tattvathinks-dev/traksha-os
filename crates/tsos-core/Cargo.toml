@@ -5,3 +5,4 @@ edition = "2021"
 
 [dependencies]
 tsos-identity = { path = "../tsos-identity" }
+tsos-vm = { path = "../tsos-vm" }

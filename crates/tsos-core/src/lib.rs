@@ -2,6 +2,7 @@
 
 use core::fmt::Write;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
+use tsos_vm::{self, VmContext, APP_ADAPT, APP_CALC, APP_SYSINFO, CAP_LOG, CAP_MATH, CAP_SYSINFO};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum BootMode {
@@ -174,7 +175,7 @@ where
 
         match cmd {
             "help" => {
-                let _ = writeln!(w, "Commands: sysinfo | mode | arch | about | clear | halt");
+                let _ = writeln!(w, "Commands: sysinfo | mode | arch | apps | run <calc|adapt|sysinfo> | about | clear | halt");
             }
             "sysinfo" => {
                 let _ = writeln!(w, "Identity : {}", ATTRIBUTION_BANNER);
@@ -187,6 +188,33 @@ where
             }
             "arch" => {
                 let _ = writeln!(w, "{} (firmware: {})", info.arch, info.firmware);
+            }
+            "apps" => {
+                let _ = writeln!(w, "  calc.tsvm    ({} bytes) - arithmetic VM test", APP_CALC.len());
+                let _ = writeln!(w, "  adapt.tsvm   ({} bytes) - adaptive boot-mode query", APP_ADAPT.len());
+                let _ = writeln!(w, "  sysinfo.tsos ({} bytes) - identity & hardware report", APP_SYSINFO.len());
+            }
+            c if c.starts_with("run ") => {
+                let target = c[4..].trim();
+                let (name, code): (&str, &[u8]) = match target {
+                    "calc" | "calc.tsvm" | "/apps/calc.tsvm" => ("calc.tsvm", &APP_CALC),
+                    "adapt" | "adapt.tsvm" | "/apps/adapt.tsvm" => ("adapt.tsvm", &APP_ADAPT),
+                    "sysinfo" | "sysinfo.tsos" | "/apps/sysinfo.tsos" => ("sysinfo.tsos", &APP_SYSINFO),
+                    _ => {
+                        let _ = writeln!(w, "Unknown app '{}'. Try: apps", target);
+                        continue;
+                    }
+                };
+                let ctx = VmContext {
+                    arch: info.arch,
+                    mode_str: info.mode.as_str(),
+                    is_compute: info.mode.as_str().contains("COMPUTE"),
+                    usable_ram_mib: info.usable_ram_mib,
+                    cpu_count: info.cpu_count,
+                    caps: CAP_SYSINFO | CAP_LOG | CAP_MATH,
+                };
+                let status = tsos_vm::execute(name, code, &ctx, w);
+                let _ = writeln!(w, "TSVM '{}' -> {:?}", name, status);
             }
             "about" => {
                 let _ = writeln!(w, "{} — Hardware-adaptive, zero-discrimination OS.", ATTRIBUTION_BANNER);
