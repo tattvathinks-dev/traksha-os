@@ -4,7 +4,15 @@ version = 4
 
 [[package]]
 name = "tsos-aarch64"
-version = "0.4.0"
+version = "1.0.0-alpha"
+dependencies = [
+ "tsos-core",
+ "tsos-identity",
+]
+
+[[package]]
+name = "tsos-core"
+version = "1.0.0-alpha"
 dependencies = [
  "tsos-identity",
 ]
@@ -22,7 +30,8 @@ dependencies = [
 
 [[package]]
 name = "tsos-riscv64"
-version = "0.3.0"
+version = "1.0.0-alpha"
 dependencies = [
+ "tsos-core",
  "tsos-identity",
 ]

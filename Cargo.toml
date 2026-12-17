@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/tsos-identity",
+    "crates/tsos-core",
     "crates/tsos-kernel",
     "crates/tsos-riscv64",
     "crates/tsos-aarch64",

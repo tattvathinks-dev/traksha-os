@@ -1,0 +1,206 @@
+#![no_std]
+
+use core::fmt::Write;
+use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BootMode {
+    Embedded,
+    ComputeStandard,
+    ComputeFullParallel,
+}
+
+impl BootMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BootMode::Embedded => "EMBEDDED MODE (Low-Resource / Single-Core)",
+            BootMode::ComputeStandard => "COMPUTE MODE (Standard SMP)",
+            BootMode::ComputeFullParallel => "COMPUTE MODE (Full Parallel 8G+ Tier)",
+        }
+    }
+}
+
+pub fn select_boot_mode(usable_ram_mib: u64, cpu_count: u64) -> BootMode {
+    if usable_ram_mib < 512 || cpu_count <= 1 {
+        BootMode::Embedded
+    } else if usable_ram_mib >= 7680 {
+        BootMode::ComputeFullParallel
+    } else {
+        BootMode::ComputeStandard
+    }
+}
+
+pub struct DeviceInfo {
+    pub arch: &'static str,
+    pub firmware: &'static str,
+    pub usable_ram_mib: u64,
+    pub cpu_count: u64,
+    pub mode: BootMode,
+}
+
+fn read_be_u32(addr: usize) -> u32 {
+    let p = addr as *const u8;
+    unsafe { u32::from_be_bytes([*p, *p.add(1), *p.add(2), *p.add(3)]) }
+}
+
+fn read_be_u64(addr: usize) -> u64 {
+    let p = addr as *const u8;
+    unsafe {
+        u64::from_be_bytes([
+            *p, *p.add(1), *p.add(2), *p.add(3),
+            *p.add(4), *p.add(5), *p.add(6), *p.add(7),
+        ])
+    }
+}
+
+fn align4(val: usize) -> usize {
+    (val + 3) & !3
+}
+
+unsafe fn cstr_at(mut ptr: usize) -> &'static str {
+    let start = ptr;
+    while *(ptr as *const u8) != 0 {
+        ptr += 1;
+    }
+    let slice = core::slice::from_raw_parts(start as *const u8, ptr - start);
+    core::str::from_utf8(slice).unwrap_or("")
+}
+
+/// Shared Flattened Device Tree (DTB) parser for both RISC-V 64 and ARM64.
+pub fn parse_dtb(dtb_ptr: usize) -> (u64, u64) {
+    if dtb_ptr == 0 || read_be_u32(dtb_ptr) != 0xd00d_feed {
+        return (128, 1);
+    }
+
+    let off_struct = read_be_u32(dtb_ptr + 8) as usize;
+    let off_strings = read_be_u32(dtb_ptr + 12) as usize;
+    let mut cur = dtb_ptr + off_struct;
+    let strings_base = dtb_ptr + off_strings;
+
+    let mut ram_bytes: u64 = 0;
+    let mut cpu_count: u64 = 0;
+    let mut in_memory_node = false;
+
+    loop {
+        let token = read_be_u32(cur);
+        cur += 4;
+        match token {
+            1 => {
+                let name = unsafe { cstr_at(cur) };
+                cur = align4(cur + name.len() + 1);
+                in_memory_node = name.starts_with("memory@") || name == "memory";
+                if name.starts_with("cpu@") {
+                    cpu_count += 1;
+                }
+            }
+            2 => {
+                in_memory_node = false;
+            }
+            3 => {
+                let len = read_be_u32(cur) as usize;
+                let nameoff = read_be_u32(cur + 4) as usize;
+                cur += 8;
+                let prop_name = unsafe { cstr_at(strings_base + nameoff) };
+                if in_memory_node && prop_name == "reg" && len >= 16 {
+                    ram_bytes = ram_bytes.saturating_add(read_be_u64(cur + 8));
+                }
+                cur = align4(cur + len);
+            }
+            4 => {}
+            9 => break,
+            _ => break,
+        }
+    }
+
+    let ram_mib = if ram_bytes > 0 { ram_bytes / (1024 * 1024) } else { 128 };
+    let cpus = if cpu_count > 0 { cpu_count } else { 1 };
+    (ram_mib, cpus)
+}
+
+pub fn print_boot_banner<W: Write>(w: &mut W, info: &DeviceInfo) {
+    let _ = writeln!(w, "============================================================");
+    let _ = writeln!(w, "{}", ATTRIBUTION_BANNER);
+    let _ = writeln!(w, "[TSOS-BOOT] Kernel Version : {}", VERSION);
+    let _ = writeln!(w, "[TSOS-BOOT] Architecture   : {} ({})", info.arch, info.firmware);
+    let _ = writeln!(w, "[TSOS-HW]   Usable RAM     : {} MiB | Cores: {}", info.usable_ram_mib, info.cpu_count);
+    let _ = writeln!(w, "[TSOS-MODE] Active Policy  : {}", info.mode.as_str());
+    let _ = writeln!(w, "============================================================");
+}
+
+/// Shared universal command loop for any architecture with a console writer + byte reader.
+pub fn run_universal_shell<W, R, H>(w: &mut W, mut read_byte: R, mut halt: H, info: &DeviceInfo) -> !
+where
+    W: Write,
+    R: FnMut() -> u8,
+    H: FnMut() -> !,
+{
+    let _ = writeln!(w, "\n[TSOS-CORE] Universal Shell ready on {}. Type 'help'.", info.arch);
+    let mut buf = [0u8; 96];
+
+    loop {
+        let _ = write!(w, "tsos> ");
+        let mut len = 0usize;
+
+        loop {
+            let b = read_byte();
+            match b {
+                b'\r' | b'\n' => {
+                    let _ = writeln!(w);
+                    break;
+                }
+                0x08 | 0x7F => {
+                    if len > 0 {
+                        len -= 1;
+                        let _ = write!(w, "\x08 \x08");
+                    }
+                }
+                0x20..=0x7E => {
+                    if len < buf.len() {
+                        buf[len] = b;
+                        len += 1;
+                        if let Ok(ch) = core::str::from_utf8(&buf[len - 1..len]) {
+                            let _ = write!(w, "{}", ch);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let cmd = core::str::from_utf8(&buf[..len]).unwrap_or("").trim();
+        if cmd.is_empty() {
+            continue;
+        }
+
+        match cmd {
+            "help" => {
+                let _ = writeln!(w, "Commands: sysinfo | mode | arch | about | clear | halt");
+            }
+            "sysinfo" => {
+                let _ = writeln!(w, "Identity : {}", ATTRIBUTION_BANNER);
+                let _ = writeln!(w, "Version  : {} | Arch: {} ({})", VERSION, info.arch, info.firmware);
+                let _ = writeln!(w, "RAM/Core : {} MiB | {} Core(s)", info.usable_ram_mib, info.cpu_count);
+                let _ = writeln!(w, "Policy   : {}", info.mode.as_str());
+            }
+            "mode" => {
+                let _ = writeln!(w, "{}", info.mode.as_str());
+            }
+            "arch" => {
+                let _ = writeln!(w, "{} (firmware: {})", info.arch, info.firmware);
+            }
+            "about" => {
+                let _ = writeln!(w, "{} — Hardware-adaptive, zero-discrimination OS.", ATTRIBUTION_BANNER);
+            }
+            "clear" => {
+                let _ = write!(w, "\x1b[2J\x1b[H");
+            }
+            "halt" | "shutdown" | "exit" => {
+                let _ = writeln!(w, "Halting {} ({})...", ATTRIBUTION_BANNER, info.arch);
+                halt();
+            }
+            _ => {
+                let _ = writeln!(w, "Unknown command '{}'. Type 'help'.", cmd);
+            }
+        }
+    }
+}
