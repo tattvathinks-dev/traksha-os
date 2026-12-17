@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v1.6.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v1.7.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V1.6.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V1.7.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -91,7 +91,7 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
+                let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
             }
@@ -368,6 +368,18 @@ pub fn run_shell(
             "clear" => {
                 let _ = write!(serial, "\x1b[2J\x1b[H");
                 if let Some(ref mut f) = fb { f.clear(); }
+            }
+            "reboot" => {
+                let _ = writeln!(serial, "Rebooting {}...", ATTRIBUTION_BANNER);
+                if let Some(ref mut f) = fb { let _ = writeln!(f, "REBOOTING..."); }
+                unsafe {
+                    core::arch::asm!("cli", options(nomem, nostack));
+                    // 8042 PS/2 keyboard controller CPU reset pulse (0xFE -> port 0x64)
+                    core::arch::asm!("out dx, al", in("dx") 0x64u16, in("al") 0xFEu8, options(nomem, nostack));
+                }
+                loop {
+                    unsafe { core::arch::asm!("cli; hlt", options(nomem, nostack)) }
+                }
             }
             "shutdown" | "exit" => {
                 let _ = writeln!(serial, "Shutting down {}...", ATTRIBUTION_BANNER);

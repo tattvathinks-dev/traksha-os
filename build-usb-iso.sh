@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -e
 
-echo "=== Building Traksha OS (TSOS) v1.0.0 Hybrid UEFI + BIOS ISO ==="
+VER=$(grep -oE '[0-9]+\.[0-9]+\.[0-9]+[^"]*' crates/tsos-identity/src/lib.rs | head -n1)
+echo "=== Building Traksha OS (TSOS) v${VER} Hybrid UEFI + BIOS ISO ==="
 cargo build --release -p tsos-kernel
 
 rm -rf iso_root
@@ -24,5 +25,7 @@ xorriso -as mkisofs \
   iso_root -o tsos.iso >/dev/null 2>&1
 
 ./limine/limine bios-install tsos.iso >/dev/null 2>&1
+sha256sum tsos.iso > tsos.iso.sha256
 echo "READY: ~/traksha-os/tsos.iso ($(du -h tsos.iso | cut -f1))"
+echo "SHA256: $(cat tsos.iso.sha256)"
 echo "Flash to USB with Rufus (DD mode) / BalenaEtcher to test on real x86_64 PCs."
