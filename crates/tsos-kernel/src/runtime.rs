@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use core::fmt::Write;
 use tsos_identity::{SysInfo, ATTRIBUTION_BANNER, VERSION};
 

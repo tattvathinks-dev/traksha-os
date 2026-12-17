@@ -29,6 +29,7 @@ static mut TSS: Tss = Tss {
 };
 
 #[repr(align(16))]
+#[allow(dead_code)]
 struct Stack([u8; 16384]);
 
 static mut KERNEL_RSP0: Stack = Stack([0; 16384]);

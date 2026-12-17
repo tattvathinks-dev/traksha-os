@@ -70,7 +70,7 @@ pub fn start_scheduler(profile: &HardwareProfile) {
                             let cpu = &*cpu_ptr;
                             if cpu.lapic_id != resp.bsp_lapic_id {
                                 cpu.goto_address
-                                    .store(ap_entry as usize as u64, Ordering::Release);
+                                    .store(ap_entry as *const () as usize as u64, Ordering::Release);
                             }
                         }
                     }

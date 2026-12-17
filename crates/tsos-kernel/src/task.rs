@@ -9,6 +9,7 @@ const STACK_SIZE: usize = 16384;
 
 #[repr(align(16))]
 #[derive(Copy, Clone)]
+#[allow(dead_code)]
 struct TaskStack([u8; STACK_SIZE]);
 
 #[derive(Copy, Clone, PartialEq, Eq)]

@@ -126,6 +126,7 @@ pub struct MemoryRegion {
 
 pub const MAX_USABLE_REGIONS: usize = 32;
 
+#[allow(dead_code)]
 pub struct HardwareProfile {
     pub usable_ram_mib: u64,
     pub total_regions: u64,

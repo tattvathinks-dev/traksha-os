@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v1.4.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v1.5.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V1.4.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V1.5.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -94,6 +94,49 @@ pub fn run_shell(
                 let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
+            }
+            "http-save" => {
+                if profile.boot_mode == BootMode::Embedded {
+                    let _ = writeln!(serial, "[TSOS-NET]  Disabled in Embedded Mode.");
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: DISABLED (EMBEDDED)"); }
+                } else if let Some(ref mut dev) = nic {
+                    let host = if arg.is_empty() { "example.com" } else { arg };
+                    let _ = writeln!(serial, "[TSOS-HTTP] Fetching '{}' to save...", host);
+                    match net::dns_resolve(dev, host) {
+                        Ok((ip, _)) => {
+                            let mut resp = [0u8; 512];
+                            match net::http_get(dev, host, ip, &mut resp) {
+                                Ok(n) => {
+                                    match vfs.write("/http_last.txt", &resp[..n]) {
+                                        Ok(true) => {
+                                            let _ = writeln!(serial, "[TSOS-DISK] Saved {} B -> /http_last.txt (TSFS synced)", n);
+                                            if let Some(ref mut f) = fb { let _ = writeln!(f, "SAVED {} B -> /HTTP_LAST.TXT", n); }
+                                        }
+                                        Ok(false) => {
+                                            let _ = writeln!(serial, "[TSOS-VFS]  Saved {} B -> /http_last.txt (RAM only)", n);
+                                            if let Some(ref mut f) = fb { let _ = writeln!(f, "RAM {} B -> /HTTP_LAST.TXT", n); }
+                                        }
+                                        Err(e) => {
+                                            let _ = writeln!(serial, "Save failed: {}", e);
+                                            if let Some(ref mut f) = fb { let _ = writeln!(f, "SAVE ERR: {}", e); }
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = writeln!(serial, "HTTP failed: {}", e);
+                                    if let Some(ref mut f) = fb { let _ = writeln!(f, "HTTP ERR: {}", e); }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            let _ = writeln!(serial, "DNS failed: {}", e);
+                            if let Some(ref mut f) = fb { let _ = writeln!(f, "DNS ERR: {}", e); }
+                        }
+                    }
+                } else {
+                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net adapter.");
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: NO ADAPTER"); }
+                }
             }
             "http" => {
                 if profile.boot_mode == BootMode::Embedded {

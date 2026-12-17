@@ -10,6 +10,7 @@ const USER_CODE_VADDR: u64 = 0x0000_0000_0040_0000;
 const USER_STACK_VADDR: u64 = 0x0000_0000_0040_1000;
 
 #[repr(align(16))]
+#[allow(dead_code)]
 struct SyscallStack([u8; 16384]);
 
 static mut SYSCALL_STACK: SyscallStack = SyscallStack([0; 16384]);

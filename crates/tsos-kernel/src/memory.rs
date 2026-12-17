@@ -67,7 +67,7 @@ impl BitmapFrameAllocator {
         let mut max_frame_idx: usize = 0;
 
         unsafe {
-            for word in FRAME_BITMAP.iter_mut() {
+            for word in (*core::ptr::addr_of_mut!(FRAME_BITMAP)).iter_mut() {
                 *word = 0;
             }
 
@@ -121,6 +121,7 @@ impl BitmapFrameAllocator {
         None
     }
 
+    #[allow(dead_code)]
     pub fn free_frame(&mut self, phys_addr: u64) {
         let page = (phys_addr / PAGE_SIZE) as usize;
         let word = page / 64;
@@ -151,6 +152,7 @@ impl AdaptiveMemoryManager {
         }
     }
 
+    #[allow(dead_code)]
     pub fn allocator_name(&self) -> &'static str {
         match self {
             Self::Embedded(_) => "Embedded Bump-Pool Allocator (Zero-Bitmap)",
@@ -165,6 +167,7 @@ impl AdaptiveMemoryManager {
         }
     }
 
+    #[allow(dead_code)]
     pub fn free_frame(&mut self, phys_addr: u64) -> bool {
         match self {
             Self::Embedded(_) => false,
