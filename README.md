@@ -1,27 +1,33 @@
-# Traksha OS (TSOS)
+# Traksha OS (TSOS) — v1.0.0
 
 **Traksha OS (TSOS) — Developed by Tattvashila Labs**
 
-A sovereign, clean-room, hardware-adaptive operating system written in memory-safe Rust (`#![no_std]`). At boot time, TSOS probes physical RAM, CPU/Hart topology, architecture, and power state to dynamically select between **Embedded Mode** and **Compute Mode**.
+A sovereign, clean-room, hardware-adaptive operating system built in memory-safe Rust (`#![no_std]`) with zero GPL code in the kernel or runtime. Built with a zero-device-discrimination mission: one OS that automatically adapts to `x86_64` PCs/servers, `ARM64` SBCs/mobile-class devices, and `RISC-V` boards.
 
-## Architecture (v0.3.0)
+## Adaptive Modes
 
-1. **Layer 1 — Hardware Discovery:** Limine protocol (`x86_64`) and Flattened Device Tree / OpenSBI (`riscv64`).
-2. **Layer 2 — Adaptive Core Kernel:**
-   - **Embedded Mode** (`< 512 MiB` RAM or `1` Core): Bump-pool allocator, single-core cooperative loop, 128 KiB heap.
-   - **Compute Mode** (`>= 512 MiB` RAM and `>= 2` Cores): 4 KiB bitmap frame allocator, SMP multi-core bring-up, 1 MiB heap.
-3. **Layer 3 — Universal App Runtime & VFS:** Capability-sandboxed bytecode runner (`CAP_SYSINFO`, `CAP_LOG`) + in-memory VFS (`/etc/identity`, `/etc/policy`, `/apps/sysinfo.tsos`) + `tsos-sh` interactive shell (Serial + PS/2 keyboard + 32-bit Framebuffer console).
-4. **Layer 4 — System Identity:** Immutable `tsos-identity` crate enforcing `"Traksha OS (TSOS) — Developed by Tattvashila Labs"`.
+- **Embedded Mode** (`< 512 MiB` RAM or `1` Core): Bump-pool allocator, 128 KiB heap, single-core loop, low-power defaults (networking disabled).
+- **Compute Mode** (`>= 512 MiB` RAM and `>= 2` Cores; full tier at `8 GiB+`): 4 KiB bitmap frame allocator, 1 MiB heap, SMP wakeup, persistent storage, and VirtIO networking.
 
-## Quick Start (QEMU)
+## Capabilities (v1.0.0)
 
-    # x86_64 Interactive (Framebuffer + Serial + PS/2)
+- **Shared Cross-Arch Engine (`crates/tsos-core`):** Unified `BootMode` selector, Flattened Device Tree (DTB) parser, boot banners, and universal `tsos-sh` shell (`help`, `sysinfo`, `mode`, `arch`, `about`, `clear`, `halt`).
+- **x86_64 (`crates/tsos-kernel`):** Limine UEFI + BIOS hybrid boot, 4-core SMP, `GlobalAlloc` heap, 32-bit Framebuffer console, PS/2 + Serial input, ATA PIO + persistent `TSFS0001` filesystem, 64-bit IDT + 8259 PIC + 100 Hz PIT timer, Ring 3 (`GDT`/`TSS` + `SYSCALL`/`SYSRET`), PCI Bus 0 scanner, VirtIO-Net Tx/Rx + ARP/IPv4/ICMP `ping`, and live multi-task context switching (`sched-demo`, `ps`).
+- **RISC-V 64 (`crates/tsos-riscv64`):** OpenSBI + DTB discovery + interactive universal shell.
+- **ARM64 (`crates/tsos-aarch64`):** PL011 UART + DTB discovery + interactive universal shell.
+
+## Build & Verify
+
+    # Build hybrid UEFI + BIOS bootable ISO (for QEMU or USB flash)
+    ./build-usb-iso.sh
+
+    # Run x86_64 interactively in QEMU
     ./run.sh embedded
     ./run.sh compute
 
-    # RISC-V 64 (OpenSBI + Device Tree)
-    ./run-riscv64.sh embedded
+    # Run RISC-V 64 or ARM64 interactively in QEMU
     ./run-riscv64.sh compute
+    ./run-aarch64.sh compute
 
-    # Full Multi-Arch Automated Verification
+    # Verify all 6 multi-arch QEMU hardware profiles
     ./verify.sh
