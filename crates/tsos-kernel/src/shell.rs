@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v1.2.0 Ready (TSVM + RTC + Net + Disk). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v1.3.0 Ready (DNS/UDP + TSVM + RTC + Net). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V1.2.0 READY. TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V1.3.0 READY (DNS + TSVM). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -91,9 +91,33 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: date - sched-demo - ps - ping [ip] - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
+                let msg = "Commands: dns <host> - ping [ip] - date - sched-demo - ps - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
+            }
+            "dns" => {
+                if profile.boot_mode == BootMode::Embedded {
+                    let _ = writeln!(serial, "[TSOS-NET]  Disabled in Embedded Mode.");
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: DISABLED (EMBEDDED)"); }
+                } else if let Some(ref mut dev) = nic {
+                    let domain = if arg.is_empty() { "example.com" } else { arg };
+                    let _ = writeln!(serial, "DNS query '{}' via 10.0.2.3:53 (UDP)...", domain);
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "DNS '{}' VIA 10.0.2.3...", domain); }
+                    match net::dns_resolve(dev, domain) {
+                        Ok((ip, ms)) => {
+                            let _ = writeln!(serial, "{} -> {}.{}.{}.{} ({} ms)", domain, ip[0], ip[1], ip[2], ip[3], ms);
+                            if let Some(ref mut f) = fb {
+                                let _ = writeln!(f, "{} -> {}.{}.{}.{} ({} MS)", domain, ip[0], ip[1], ip[2], ip[3], ms);
+                            }
+                        }
+                        Err(e) => {
+                            let _ = writeln!(serial, "DNS failed: {}", e);
+                            if let Some(ref mut f) = fb { let _ = writeln!(f, "DNS ERR: {}", e); }
+                        }
+                    }
+                } else {
+                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net adapter initialized.");
+                }
             }
             "date" => {
                 let dt = rtc::now_utc();
