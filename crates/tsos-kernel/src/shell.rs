@@ -4,8 +4,9 @@ use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 
 use crate::discovery::{BootMode, HardwareProfile};
 use crate::fb::FbConsole;
-use crate::hal::x86_64::{pci, ps2, serial::SerialPort, timer};
+use crate::hal::x86_64::{pci, ps2, serial::SerialPort, timer, virtio_net::VirtioNet};
 use crate::memory::AdaptiveMemoryManager;
+use crate::net;
 use crate::runtime::{run_sandboxed_app, Op, UniversalApp, CAP_LOG, CAP_SYSINFO};
 use crate::usermode;
 use crate::vfs::Vfs;
@@ -28,13 +29,13 @@ pub fn run_shell(
     mem: &mut AdaptiveMemoryManager,
     vfs: &mut Vfs,
     pci_devs: &[pci::PciDevice],
-    net_mac: Option<[u8; 6]>,
+    mut nic: Option<VirtioNet>,
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v0.8 Shell ready (PCI + VirtIO-Net + Ring 3). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v0.9 Shell ready (VirtIO-Net Tx/Rx + ICMP Ping). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V0.8 READY (PCI + NET + RING3). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V0.9 READY (VIRTIO-NET + PING). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -91,9 +92,50 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: lspci - net - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
+                let msg = "Commands: ping [ip] - net - lspci - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
+            }
+            "ping" => {
+                if profile.boot_mode == BootMode::Embedded {
+                    let _ = writeln!(serial, "[TSOS-NET]  Disabled in Embedded Mode.");
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: DISABLED (EMBEDDED)"); }
+                } else if let Some(ref mut dev) = nic {
+                    let target = if arg.is_empty() {
+                        net::DEFAULT_GW_IP
+                    } else {
+                        match net::parse_ipv4(arg) {
+                            Some(ip) => ip,
+                            None => {
+                                let _ = writeln!(serial, "Invalid IPv4 address: {}", arg);
+                                continue;
+                            }
+                        }
+                    };
+                    let _ = writeln!(serial, "PING {}.{}.{}.{} from 10.0.2.15...", target[0], target[1], target[2], target[3]);
+                    if let Some(ref mut f) = fb {
+                        let _ = writeln!(f, "PING {}.{}.{}.{}...", target[0], target[1], target[2], target[3]);
+                    }
+                    match net::ping(dev, target, 1) {
+                        Ok((mac, ms)) => {
+                            let _ = writeln!(
+                                serial,
+                                "Reply from {}.{}.{}.{} (MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}): time={} ms",
+                                target[0], target[1], target[2], target[3],
+                                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], ms
+                            );
+                            if let Some(ref mut f) = fb {
+                                let _ = writeln!(f, "REPLY {}.{}.{}.{} TIME={} MS", target[0], target[1], target[2], target[3], ms);
+                            }
+                        }
+                        Err(e) => {
+                            let _ = writeln!(serial, "Ping failed: {}", e);
+                            if let Some(ref mut f) = fb { let _ = writeln!(f, "PING ERR: {}", e); }
+                        }
+                    }
+                } else {
+                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net adapter initialized.");
+                }
             }
             "lspci" => {
                 for d in pci_devs {
@@ -107,14 +149,14 @@ pub fn run_shell(
                 if profile.boot_mode == BootMode::Embedded {
                     let _ = writeln!(serial, "[TSOS-NET]  Disabled in Embedded Mode (power/RAM policy).");
                     if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: DISABLED (EMBEDDED MODE)"); }
-                } else if let Some(m) = net_mac {
-                    let _ = writeln!(serial, "[TSOS-NET]  VirtIO-Net UP | MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", m[0], m[1], m[2], m[3], m[4], m[5]);
+                } else if let Some(ref dev) = nic {
+                    let m = dev.mac;
+                    let _ = writeln!(serial, "[TSOS-NET]  VirtIO-Net UP | IP 10.0.2.15 | GW 10.0.2.2 | MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", m[0], m[1], m[2], m[3], m[4], m[5]);
                     if let Some(ref mut f) = fb {
-                        let _ = writeln!(f, "VIRTIO-NET UP - MAC {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", m[0], m[1], m[2], m[3], m[4], m[5]);
+                        let _ = writeln!(f, "NET UP 10.0.2.15 - MAC {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", m[0], m[1], m[2], m[3], m[4], m[5]);
                     }
                 } else {
                     let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net adapter found.");
-                    if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: NO ADAPTER FOUND"); }
                 }
             }
             "ring3" => {
