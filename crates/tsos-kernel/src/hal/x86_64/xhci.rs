@@ -3,6 +3,7 @@ use crate::hal::x86_64::mmio;
 use crate::hal::x86_64::pci::{self, PciDevice};
 use crate::memory::AdaptiveMemoryManager;
 
+const TRB_TYPE_ENABLE_SLOT: u32 = 9;
 const TRB_TYPE_NOOP_CMD: u32 = 23;
 const TRB_TYPE_CMD_COMPLETION: u32 = 33;
 
@@ -231,6 +232,44 @@ pub fn init_and_noop<W: Write>(
             cc,
             max_slots
         );
-        ok
+        if !ok {
+            return false;
+        }
+
+        // 9. Enqueue ENABLE_SLOT Command TRB (type=9, cycle=1) at cmd[1]
+        cmd_trb.add(4).write_volatile(0);
+        cmd_trb.add(5).write_volatile(0);
+        cmd_trb.add(6).write_volatile(0);
+        cmd_trb.add(7).write_volatile((TRB_TYPE_ENABLE_SLOT << 10) | 1);
+        (cap_base.add(dboff) as *mut u32).write_volatile(0);
+
+        // 10. Poll Event Ring TRB 1 for Cycle bit = 1
+        let mut t5 = 0u32;
+        let mut s_dw3 = 0u32;
+        while t5 < 5_000_000 {
+            s_dw3 = evt_trb.add(7).read_volatile();
+            if (s_dw3 & 1) == 1 {
+                break;
+            }
+            core::hint::spin_loop();
+            t5 += 1;
+        }
+        if (s_dw3 & 1) != 1 {
+            let _ = writeln!(out, "  [XHCI SLOT] ENABLE_SLOT timeout");
+            return false;
+        }
+        let s_type = (s_dw3 >> 10) & 0x3F;
+        let s_cc = (evt_trb.add(6).read_volatile() >> 24) & 0xFF;
+        let slot_id = (s_dw3 >> 24) & 0xFF;
+        let s_ok = s_type == TRB_TYPE_CMD_COMPLETION && s_cc == 1 && slot_id != 0;
+        let _ = writeln!(
+            out,
+            "  [XHCI SLOT] ENABLE_SLOT {} | SLOT_ID={} CC={}",
+            if s_ok { "PASS" } else { "FAIL" },
+            slot_id,
+            s_cc
+        );
+        (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 32) | (1 << 3));
+        s_ok
     }
 }
