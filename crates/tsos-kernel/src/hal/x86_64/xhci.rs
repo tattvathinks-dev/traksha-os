@@ -36,3 +36,56 @@ pub fn probe<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize 
     }
     count
 }
+
+/// Read-only xHCI Root-Hub PORTSC scanner (reports connected USB devices & speeds).
+pub fn scan_root_ports<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize {
+    let mut connected_total = 0usize;
+    for d in pci_devs {
+        if d.class_id == 0x0C && d.subclass_id == 0x03 {
+            let lo = (d.read_bar(0) & !0xF) as u64;
+            let hi = d.read_bar(1) as u64;
+            let bar = lo | (hi << 32);
+            if bar == 0 || bar >= 0x1_0000_0000 {
+                continue;
+            }
+            let mmio = (bar + hhdm) as *const u8;
+            unsafe {
+                let cap_len = mmio.add(0x00).read_volatile() as usize;
+                let hcs1 = (mmio.add(0x04) as *const u32).read_volatile();
+                let max_ports = ((hcs1 >> 24) & 0xFF) as usize;
+                let op_base = mmio.add(cap_len);
+                let mut active = 0usize;
+                for port in 0..max_ports.min(16) {
+                    let portsc = (op_base.add(0x400 + port * 0x10) as *const u32).read_volatile();
+                    let ccs = (portsc & 1) != 0;
+                    if ccs {
+                        active += 1;
+                        connected_total += 1;
+                        let ped = (portsc >> 1) & 1;
+                        let spd = match (portsc >> 10) & 0xF {
+                            1 => "Full (12M)",
+                            2 => "Low (1.5M)",
+                            3 => "High (480M)",
+                            4 => "Super (5G)",
+                            5 => "Super+ (10G)",
+                            _ => "Unknown",
+                        };
+                        let _ = writeln!(
+                            out,
+                            "    [PORT {:02}] CONNECTED | EN={} Speed={}",
+                            port + 1, ped, spd
+                        );
+                    }
+                }
+                if active == 0 {
+                    let _ = writeln!(
+                        out,
+                        "    [XHCI {:02X}:{:02X}.{}] {}/{} ports connected",
+                        d.bus, d.slot, d.func, active, max_ports
+                    );
+                }
+            }
+        }
+    }
+    connected_total
+}
