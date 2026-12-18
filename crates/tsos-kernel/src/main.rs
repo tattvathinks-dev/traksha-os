@@ -148,8 +148,8 @@ pub extern "C" fn _start() -> ! {
                 }
             }
         }
-        let _ = crate::hal::x86_64::xhci::scan_root_ports(pci_devs, &mut mem, profile.hhdm_offset, f);
-        let _ = crate::hal::x86_64::nvme::identify_first(pci_devs, &mut mem, profile.hhdm_offset, f);
+        let usb_conn_boot = crate::hal::x86_64::xhci::scan_root_ports(pci_devs, &mut mem, profile.hhdm_offset, f);
+        let nvme_id_boot = crate::hal::x86_64::nvme::identify_first(pci_devs, &mut mem, profile.hhdm_offset, f);
         let _ = crate::hal::x86_64::xhci::init_and_noop(pci_devs, &mut mem, profile.hhdm_offset, f);
         crate::hal::x86_64::tigerlake::probe_summary(pci_devs, profile.hhdm_offset, f);
         let nist_ok = tsos_vm::sha256::self_test();
@@ -184,14 +184,12 @@ pub extern "C" fn _start() -> ! {
             if d.vendor_id == 0x8086 && d.device_id == 0xA0C8 { has_audio = true; }
             if d.vendor_id == 0x10EC && d.device_id == 0x525A { has_sd = true; }
         }
-        let usb_conn = crate::hal::x86_64::xhci::scan_root_ports(pci_devs, &mut mem, profile.hhdm_offset, &mut serial);
-        let nvme_id_ok = crate::hal::x86_64::nvme::identify_first(pci_devs, &mut mem, profile.hhdm_offset, &mut serial);
         f.render_dashboard(&crate::fb::DashboardState {
             pci_count: pci_devs.len(),
             nvme_count: nvme_c,
-            nvme_id_ok,
+            nvme_id_ok: nvme_id_boot,
             xhci_count: xhci_c,
-            usb_connected: usb_conn,
+            usb_connected: usb_conn_boot,
             has_wifi,
             has_audio,
             has_sd,

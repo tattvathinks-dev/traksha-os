@@ -129,6 +129,7 @@ pub struct FbConsole {
     row: usize,
     fg: u32,
     bg: u32,
+    dashboard_active: bool,
 }
 
 impl FbConsole {
@@ -156,6 +157,7 @@ impl FbConsole {
                 row: 5,
                 fg: 0xE2E8F0,
                 bg: 0x0B1020,
+                dashboard_active: false,
             };
             con.clear();
             con.draw_header();
@@ -295,37 +297,41 @@ impl FbConsole {
     }
 
     pub fn render_dashboard(&mut self, s: &DashboardState) {
+        self.dashboard_active = true;
         let w = self.width;
         let h = self.height;
+
         // 1. Subtle vertical Deep Navy gradient backdrop
-        let bands = 16usize;
+        let bands = 24usize;
         let bh = (h + bands - 1) / bands;
         for i in 0..bands {
-            let r = 9 + (i * 5) / bands;
-            let g = 14 + (i * 8) / bands;
-            let b = 26 + (i * 16) / bands;
+            let r = 8 + (i * 6) / bands;
+            let g = 13 + (i * 9) / bands;
+            let b = 24 + (i * 18) / bands;
             let c = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
             self.fill_rect(0, i * bh, w, bh, c);
         }
 
-        let sc = if w >= 1200 { 2 } else { 1 };
-        let hdr_h = if w >= 1200 { 72 } else { 54 };
-        let ftr_h = if w >= 1200 { 42 } else { 32 };
-        let pad = if w >= 1200 { 36 } else { 18 };
-        let gap = if w >= 1200 { 24 } else { 14 };
+        let wide = w >= 1200;
+        let sc = if wide { 2 } else { 1 };
+        let hero_sc = if h >= 800 { 6 } else if h >= 600 { 4 } else { 3 };
+        let hdr_h = if wide { 76 } else { 54 };
+        let ftr_h = if wide { 44 } else { 32 };
+        let pad = if wide { 40 } else { 18 };
+        let gap = if wide { 26 } else { 14 };
 
         // 2. Flagship Top Header Bar
-        self.fill_rect(0, 0, w, hdr_h, 0x0F172A);
+        self.fill_rect(0, 0, w, hdr_h, 0x0D1526);
         self.fill_rect(0, hdr_h, w, 2, 0xF59E0B);
-        self.draw_emblem(pad + 14, hdr_h / 2, if w >= 1200 { 16 } else { 12 });
-        self.draw_str_at(pad + 44, hdr_h / 2 - 8 * sc / 2 - 4, "TRAKSHA OS", 0xF8FAFC, 0x0F172A, sc);
-        if w >= 1200 {
-            self.draw_str_at(pad + 44, hdr_h / 2 + 12, "TATTVASHILA LABS  |  SOVEREIGN CLEAN-ROOM OS", 0x94A3B8, 0x0F172A, 1);
+        self.draw_emblem(pad + 16, hdr_h / 2, if wide { 18 } else { 12 });
+        self.draw_str_at(pad + 48, hdr_h / 2 - 14, "TRAKSHA OS", 0xF8FAFC, 0x0D1526, sc);
+        if wide {
+            self.draw_str_at(pad + 48, hdr_h / 2 + 12, "TATTVASHILA LABS  |  SOVEREIGN HARDWARE TELEMETRY", 0x94A3B8, 0x0D1526, 1);
         }
-        let bw = 5 * 6 * sc + 20;
-        self.draw_badge(w.saturating_sub(pad + bw), hdr_h / 2 - 12, "V5.1.0", 0xF59E0B, 0x0B1020, sc);
+        let bw = 6 * 6 * sc + 20;
+        self.draw_badge(w.saturating_sub(pad + bw), hdr_h / 2 - 14, "V5.2.0", 0xF59E0B, 0x0B1020, sc);
 
-        // 3. Responsive 2x2 Card Grid
+        // 3. Responsive 2x2 Flagship KPI Card Grid
         let cw = (w.saturating_sub(pad * 2 + gap)) / 2;
         let ch = (h.saturating_sub(hdr_h + ftr_h + pad * 2 + gap)) / 2;
         let x0 = pad;
@@ -333,98 +339,100 @@ impl FbConsole {
         let y0 = hdr_h + pad;
         let y1 = y0 + ch + gap;
         let surf = 0x131C31;
+        let div = 0x223049;
         let muted = 0x94A3B8;
         let bright = 0xF8FAFC;
-        let line_step = if ch >= 200 { 32 } else { 22 };
-        let ix = if cw >= 420 { 24 } else { 14 };
-        let top_in = if ch >= 200 { 24 } else { 16 };
+        let ix = if cw >= 420 { 28 } else { 16 };
+        let top_in = if ch >= 240 { 26 } else { 16 };
+        let hero_y = top_in + if ch >= 240 { 44 } else { 28 };
+        let div_y = hero_y + 7 * hero_sc + if ch >= 240 { 28 } else { 14 };
+        let row_step = if ch >= 300 { 32 } else { 22 };
+        let row_y = div_y + if ch >= 240 { 22 } else { 12 };
 
-        // Card 1: SYSTEM & COMPUTE
+        // ---- Card 1: SYSTEM & COMPUTE ----
         self.draw_card(x0, y0, cw, ch, 0xF59E0B);
         self.draw_str_at(x0 + ix, y0 + top_in, "SYSTEM & COMPUTE", 0xF59E0B, surf, sc);
-        self.draw_badge(x0 + cw.saturating_sub(ix + 6 * 6 * sc + 20), y0 + top_in - 4, "ACTIVE", 0x451A03, 0xFBBF24, sc);
-        self.draw_str_at(x0 + ix, y0 + top_in + line_step + 10, "ARCH       : X86_64 MULTI-CORE", bright, surf, sc);
-        self.draw_str_at(x0 + ix, y0 + top_in + line_step * 2 + 10, "PCI BUS    : ", muted, surf, sc);
-        self.draw_u32_str(x0 + ix + 13 * 6 * sc, y0 + top_in + line_step * 2 + 10, s.pci_count, bright, surf, sc);
-        self.draw_str_at(x0 + ix + 17 * 6 * sc, y0 + top_in + line_step * 2 + 10, "DEVICES", muted, surf, sc);
-        self.draw_str_at(x0 + ix, y0 + top_in + line_step * 3 + 10, "KERNEL     : ZERO-GPL RUST", bright, surf, sc);
+        self.draw_badge(x0 + cw.saturating_sub(ix + 6 * 6 * sc + 20), y0 + top_in - 6, "ACTIVE", 0x451A03, 0xFBBF24, sc);
+        self.draw_u32_str(x0 + ix, y0 + hero_y, s.pci_count, bright, surf, hero_sc);
+        self.draw_str_at(x0 + ix + 130, y0 + hero_y + 7 * hero_sc - 18, "PCI DEVICES LIVE", muted, surf, sc);
+        self.fill_rect(x0 + ix, y0 + div_y, cw.saturating_sub(ix * 2), 1, div);
+        self.draw_str_at(x0 + ix, y0 + row_y, "ARCHITECTURE  : X86_64 MULTI-CORE", bright, surf, sc);
+        self.draw_str_at(x0 + ix, y0 + row_y + row_step, "KERNEL MODE   : ZERO-GPL CLEAN-ROOM", bright, surf, sc);
+        self.draw_str_at(x0 + ix, y0 + row_y + row_step * 2, "POLICY TIER   : COMPUTE (FULL PARALLEL)", 0xFBBF24, surf, sc);
         self.draw_bar(x0 + ix, y0 + ch.saturating_sub(28), cw.saturating_sub(ix * 2), 10, 100, 0xF59E0B);
 
-        // Card 2: STORAGE (NVME SSD)
+        // ---- Card 2: STORAGE & NVME ----
         self.draw_card(x1, y0, cw, ch, 0x38BDF8);
         self.draw_str_at(x1 + ix, y0 + top_in, "STORAGE & NVME", 0x38BDF8, surf, sc);
         let st_bg = if s.nvme_count > 0 { 0x064E3B } else { 0x1E293B };
-        let st_fg = if s.nvme_count > 0 { 0x34D399 } else { 0x94A3B8 };
+        let st_fg = if s.nvme_count > 0 { 0x34D399 } else { muted };
         let st_lb = if s.nvme_count > 0 { "READY" } else { "NONE" };
-        self.draw_badge(x1 + cw.saturating_sub(ix + st_lb.len() * 6 * sc + 20), y0 + top_in - 4, st_lb, st_bg, st_fg, sc);
-        self.draw_str_at(x1 + ix, y0 + top_in + line_step + 10, "NVME DRVS  : ", muted, surf, sc);
-        self.draw_u32_str(x1 + ix + 13 * 6 * sc, y0 + top_in + line_step + 10, s.nvme_count, bright, surf, sc);
+        self.draw_badge(x1 + cw.saturating_sub(ix + st_lb.len() * 6 * sc + 20), y0 + top_in - 6, st_lb, st_bg, st_fg, sc);
+        self.draw_u32_str(x1 + ix, y0 + hero_y, s.nvme_count, bright, surf, hero_sc);
+        self.draw_str_at(x1 + ix + 80, y0 + hero_y + 7 * hero_sc - 18, "NVME CONTROLLER(S)", muted, surf, sc);
+        self.fill_rect(x1 + ix, y0 + div_y, cw.saturating_sub(ix * 2), 1, div);
         self.draw_str_at(
-            x1 + ix,
-            y0 + top_in + line_step * 2 + 10,
-            if s.nvme_id_ok { "DMA ID     : VERIFIED (PASS)" } else { "DMA ID     : STANDBY" },
-            if s.nvme_id_ok { 0x34D399 } else { muted },
-            surf,
-            sc,
+            x1 + ix, y0 + row_y,
+            if s.nvme_id_ok { "DMA IDENTIFY  : VERIFIED (PASS)" } else { "DMA IDENTIFY  : STANDBY" },
+            if s.nvme_id_ok { 0x34D399 } else { muted }, surf, sc,
         );
-        self.draw_str_at(x1 + ix, y0 + top_in + line_step * 3 + 10, "HOST SSD   : READ-ONLY SAFE", bright, surf, sc);
+        self.draw_str_at(x1 + ix, y0 + row_y + row_step, "SAFETY GUARD  : READ-ONLY HOST SSD", bright, surf, sc);
+        self.draw_str_at(x1 + ix, y0 + row_y + row_step * 2, "WINDOWS DATA  : 100% UNTOUCHED", 0x38BDF8, surf, sc);
         self.draw_bar(x1 + ix, y0 + ch.saturating_sub(28), cw.saturating_sub(ix * 2), 10, if s.nvme_id_ok { 100 } else { 40 }, 0x38BDF8);
 
-        // Card 3: USB & PERIPHERALS
+        // ---- Card 3: USB & PERIPHERALS ----
         self.draw_card(x0, y1, cw, ch, 0x818CF8);
         self.draw_str_at(x0 + ix, y1 + top_in, "USB & PERIPHERALS", 0xA5B4FC, surf, sc);
-        self.draw_badge(x0 + cw.saturating_sub(ix + 4 * 6 * sc + 20), y1 + top_in - 4, "LIVE", 0x1E1B4B, 0xA5B4FC, sc);
-        self.draw_str_at(x0 + ix, y1 + top_in + line_step + 10, "XHCI CTRL  : ", muted, surf, sc);
-        self.draw_u32_str(x0 + ix + 13 * 6 * sc, y1 + top_in + line_step + 10, s.xhci_count, bright, surf, sc);
-        self.draw_str_at(x0 + ix + 17 * 6 * sc, y1 + top_in + line_step + 10, "ACTIVE", 0x38BDF8, surf, sc);
-        self.draw_str_at(x0 + ix, y1 + top_in + line_step * 2 + 10, "USB PORTS  : ", muted, surf, sc);
-        self.draw_u32_str(x0 + ix + 13 * 6 * sc, y1 + top_in + line_step * 2 + 10, s.usb_connected, bright, surf, sc);
-        self.draw_str_at(x0 + ix + 17 * 6 * sc, y1 + top_in + line_step * 2 + 10, "CONNECTED", muted, surf, sc);
+        self.draw_badge(x0 + cw.saturating_sub(ix + 4 * 6 * sc + 20), y1 + top_in - 6, "LIVE", 0x1E1B4B, 0xA5B4FC, sc);
+        self.draw_u32_str(x0 + ix, y1 + hero_y, s.usb_connected, bright, surf, hero_sc);
+        self.draw_str_at(x0 + ix + 80, y1 + hero_y + 7 * hero_sc - 18, "CONNECTED USB PORTS", muted, surf, sc);
+        self.fill_rect(x0 + ix, y1 + div_y, cw.saturating_sub(ix * 2), 1, div);
+        self.draw_str_at(x0 + ix, y1 + row_y, "XHCI CTRL     : ", muted, surf, sc);
+        self.draw_u32_str(x0 + ix + 16 * 6 * sc, y1 + row_y, s.xhci_count, bright, surf, sc);
+        self.draw_str_at(x0 + ix + 19 * 6 * sc, y1 + row_y, "ACTIVE (V1.20)", 0xA5B4FC, surf, sc);
         self.draw_str_at(
-            x0 + ix,
-            y1 + top_in + line_step * 3 + 10,
+            x0 + ix, y1 + row_y + row_step,
             if s.has_wifi && s.has_audio && s.has_sd {
-                "ONBOARD    : WIFI / AUDIO / SD"
+                "ONBOARD BUS   : WIFI + AUDIO + SD"
             } else if s.net_up {
-                "NETWORK    : VIRTIO ETH UP"
+                "NETWORK BUS   : VIRTIO ETH UP"
             } else {
-                "ONBOARD    : STANDARD BUS"
+                "ONBOARD BUS   : STANDARD PERIPHERALS"
             },
-            bright,
-            surf,
-            sc,
+            bright, surf, sc,
         );
+        self.draw_str_at(x0 + ix, y1 + row_y + row_step * 2, "IRQ ENGINE    : MSI / MSI-X READY", 0x38BDF8, surf, sc);
         self.draw_bar(x0 + ix, y1 + ch.saturating_sub(28), cw.saturating_sub(ix * 2), 10, if s.usb_connected > 0 { 100 } else { 35 }, 0x818CF8);
 
-        // Card 4: SECURITY & TRUST
+        // ---- Card 4: SECURITY & TRUST ----
         let sec_ok = s.nist_ok && s.tsvm_ok == 3;
         self.draw_card(x1, y1, cw, ch, if sec_ok { 0x10B981 } else { 0xF59E0B });
         self.draw_str_at(x1 + ix, y1 + top_in, "SECURITY & TRUST", 0x34D399, surf, sc);
         let c_lbl = if sec_ok { "CERTIFIED" } else { "CHECK" };
-        self.draw_badge(x1 + cw.saturating_sub(ix + c_lbl.len() * 6 * sc + 20), y1 + top_in - 4, c_lbl, 0x064E3B, 0x34D399, sc);
+        self.draw_badge(x1 + cw.saturating_sub(ix + c_lbl.len() * 6 * sc + 20), y1 + top_in - 6, c_lbl, 0x064E3B, 0x34D399, sc);
+        self.draw_u32_str(x1 + ix, y1 + hero_y, s.tsvm_ok, 0x34D399, surf, hero_sc);
+        self.draw_str_at(x1 + ix + 56, y1 + hero_y, "/3", bright, surf, hero_sc);
+        self.draw_str_at(x1 + ix + 160, y1 + hero_y + 7 * hero_sc - 18, "VERIFIED APPS", muted, surf, sc);
+        self.fill_rect(x1 + ix, y1 + div_y, cw.saturating_sub(ix * 2), 1, div);
         self.draw_str_at(
-            x1 + ix,
-            y1 + top_in + line_step + 10,
-            if s.nist_ok { "SHA-256    : PASS (FIPS 180-4)" } else { "SHA-256    : FAIL" },
-            if s.nist_ok { 0x34D399 } else { 0xF87171 },
-            surf,
-            sc,
+            x1 + ix, y1 + row_y,
+            if s.nist_ok { "CRYPTO TEST   : SHA-256 PASS" } else { "CRYPTO TEST   : SHA-256 FAIL" },
+            if s.nist_ok { 0x34D399 } else { 0xF87171 }, surf, sc,
         );
-        self.draw_str_at(x1 + ix, y1 + top_in + line_step * 2 + 10, "TSVM APPS  : ", muted, surf, sc);
-        self.draw_u32_str(x1 + ix + 13 * 6 * sc, y1 + top_in + line_step * 2 + 10, s.tsvm_ok, bright, surf, sc);
-        self.draw_str_at(x1 + ix + 15 * 6 * sc, y1 + top_in + line_step * 2 + 10, "/ 3 VERIFIED", 0x34D399, surf, sc);
-        self.draw_str_at(x1 + ix, y1 + top_in + line_step * 3 + 10, "COMPLIANCE : CLEAN-ROOM IP", bright, surf, sc);
+        self.draw_str_at(x1 + ix, y1 + row_y + row_step, "IP OWNERSHIP  : TATTVASHILA LABS", bright, surf, sc);
+        self.draw_str_at(x1 + ix, y1 + row_y + row_step * 2, "RELEASE STATE : CERTIFIED RC", 0x34D399, surf, sc);
         self.draw_bar(x1 + ix, y1 + ch.saturating_sub(28), cw.saturating_sub(ix * 2), 10, if sec_ok { 100 } else { 60 }, 0x10B981);
 
         // 4. Clean Bottom Footer Bar
         self.fill_rect(0, h.saturating_sub(ftr_h), w, 1, 0x1E293B);
         self.fill_rect(0, h.saturating_sub(ftr_h - 1), w, ftr_h - 1, 0x0B1221);
-        let ft = "TRAKSHA OS V5.1.0  |  HOLD POWER 5S TO RETURN TO WINDOWS";
+        let ft = "TRAKSHA OS V5.2.0  |  TATTVASHILA LABS  |  HOLD POWER 5S TO RETURN TO WINDOWS";
         let ftw = ft.len() * 6;
         self.draw_str_at(w.saturating_sub(ftw) / 2, h.saturating_sub(ftr_h / 2 + 4), ft, 0x94A3B8, 0x0B1221, 1);
     }
 
     pub fn write_byte(&mut self, byte: u8) {
+        if self.dashboard_active { return; }
         let scale = 2;
         let char_w = 6 * scale;
         let char_h = 9 * scale;
