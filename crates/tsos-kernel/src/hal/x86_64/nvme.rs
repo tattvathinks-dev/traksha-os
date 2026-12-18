@@ -180,10 +180,12 @@ pub fn identify_first<W: Write>(
             let _ = writeln!(out, "  [NVME ID] Failed status={:#x}", status);
             return false;
         }
-        let raw = core::slice::from_raw_parts(id_buf, 64);
+        let raw = core::slice::from_raw_parts(id_buf, 520);
         let serial = fmt_trimmed_ascii(&raw[4..24]);
         let model = fmt_trimmed_ascii(&raw[24..64]);
-        let _ = writeln!(out, "  [NVME ID] MODEL={}  SN={}", model, serial);
+        let fw = fmt_trimmed_ascii(&raw[64..72]);
+        let nn = u32::from_le_bytes([raw[516], raw[517], raw[518], raw[519]]);
+        let _ = writeln!(out, "  [NVME ID] MODEL={}  SN={}  FW={}  NS={}", model, serial, fw, nn);
         true
     }
 }
