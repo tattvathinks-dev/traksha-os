@@ -348,6 +348,45 @@ pub fn identify_first<W: Write>(
                                         "  [NVME GPT] PASS | REV={:#x} ENTRIES={} ENTRY_SZ={}B USABLE={}..{}",
                                         gh.revision, gh.num_entries, gh.entry_size, gh.first_usable_lba, gh.last_usable_lba
                                     );
+                                    // Read LBA 2 (first 4 partition entries, 4 * 128B = 512B)
+                                    let s2 = iosq.add(32);
+                                    s2.add(0).write_volatile(0x02 | (7u32 << 16));
+                                    s2.add(1).write_volatile(1);
+                                    s2.add(6).write_volatile((data_phys + 1024) as u32);
+                                    s2.add(7).write_volatile(((data_phys + 1024) >> 32) as u32);
+                                    s2.add(10).write_volatile(gh.entries_lba as u32);
+                                    s2.add(11).write_volatile((gh.entries_lba >> 32) as u32);
+                                    s2.add(12).write_volatile(0);
+                                    (base.add(NVME_SQ0TDBL + 2 * dstrd) as *mut u32).write_volatile(3);
+                                    let mut w6 = 0u32;
+                                    let mut d6 = 0u32;
+                                    while w6 < 5_000_000 {
+                                        d6 = iocq.add(8 + 3).read_volatile();
+                                        if ((d6 >> 16) & 1) == 1 { break; }
+                                        core::hint::spin_loop();
+                                        w6 += 1;
+                                    }
+                                    if ((d6 >> 16) & 1) == 1 {
+                                        (base.add(NVME_SQ0TDBL + 3 * dstrd) as *mut u32).write_volatile(3);
+                                        if ((d6 >> 17) & 0x7FFF) == 0 {
+                                            let lba2 = core::slice::from_raw_parts(data_ptr.add(1024), 512);
+                                            let mut found = 0usize;
+                                            for idx in 0..4 {
+                                                if let Some(ent) = crate::gpt::parse_gpt_entry(&lba2[idx * 128..(idx + 1) * 128]) {
+                                                    let name = core::str::from_utf8(&ent.name_ascii[..ent.name_len]).unwrap_or("?");
+                                                    let kib = ((ent.last_lba.saturating_sub(ent.first_lba) + 1) * 512) / 1024;
+                                                    let role = if ent.is_efi_sys { "EFI-SYS" } else { "DATA" };
+                                                    let _ = writeln!(
+                                                        out,
+                                                        "  [NVME PART {}] {} | NAME='{}' LBA={}..{} SIZE={} KiB",
+                                                        idx + 1, role, name, ent.first_lba, ent.last_lba, kib
+                                                    );
+                                                    found += 1;
+                                                }
+                                            }
+                                            let _ = writeln!(out, "  [NVME PARTS] {} active partition(s) in LBA 2", found);
+                                        }
+                                    }
                                 } else {
                                     let _ = writeln!(out, "  [NVME GPT] No EFI PART header at LBA 1");
                                 }

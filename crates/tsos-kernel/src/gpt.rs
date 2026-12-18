@@ -75,6 +75,57 @@ pub fn parse_gpt_header(lba1: &[u8]) -> Option<GptHeader> {
     })
 }
 
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct GptEntry {
+    pub first_lba: u64,
+    pub last_lba: u64,
+    pub is_efi_sys: bool,
+    pub name_len: usize,
+    pub name_ascii: [u8; 36],
+}
+
+/// EFI System Partition Type GUID (mixed-endian): C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+const EFI_SYS_GUID: [u8; 16] = [
+    0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11,
+    0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B,
+];
+
+/// Parse a single 128-byte GPT partition entry. Returns None if unused (all-zero Type GUID).
+pub fn parse_gpt_entry(raw: &[u8]) -> Option<GptEntry> {
+    if raw.len() < 128 {
+        return None;
+    }
+    let mut nonzero = false;
+    for i in 0..16 {
+        if raw[i] != 0 { nonzero = true; break; }
+    }
+    if !nonzero {
+        return None;
+    }
+    let is_efi_sys = &raw[0..16] == &EFI_SYS_GUID;
+    let first_lba = u64::from_le_bytes([
+        raw[32], raw[33], raw[34], raw[35],
+        raw[36], raw[37], raw[38], raw[39],
+    ]);
+    let last_lba = u64::from_le_bytes([
+        raw[40], raw[41], raw[42], raw[43],
+        raw[44], raw[45], raw[46], raw[47],
+    ]);
+    let mut name_ascii = [0u8; 36];
+    let mut name_len = 0usize;
+    for i in 0..36 {
+        let lo = raw[56 + i * 2];
+        let hi = raw[56 + i * 2 + 1];
+        if lo == 0 && hi == 0 {
+            break;
+        }
+        name_ascii[name_len] = if hi == 0 && lo >= 0x20 && lo <= 0x7E { lo } else { b'?' };
+        name_len += 1;
+    }
+    Some(GptEntry { first_lba, last_lba, is_efi_sys, name_len, name_ascii })
+}
+
 pub fn self_test() -> bool {
     let mut mbr = [0u8; 512];
     mbr[446 + 4] = 0xEE;
