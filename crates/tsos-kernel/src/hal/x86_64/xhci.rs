@@ -4,6 +4,7 @@ use crate::hal::x86_64::pci::{self, PciDevice};
 use crate::memory::AdaptiveMemoryManager;
 
 const TRB_TYPE_ENABLE_SLOT: u32 = 9;
+const TRB_TYPE_ADDRESS_DEVICE: u32 = 11;
 const TRB_TYPE_NOOP_CMD: u32 = 23;
 const TRB_TYPE_CMD_COMPLETION: u32 = 33;
 
@@ -270,6 +271,103 @@ pub fn init_and_noop<W: Write>(
             s_cc
         );
         (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 32) | (1 << 3));
-        s_ok
+        if !s_ok {
+            return false;
+        }
+
+        // 11. Find first connected Root-Hub port & speed for ADDRESS_DEVICE
+        let hcs1_p = (cap_base.add(0x04) as *const u32).read_volatile();
+        let max_ports = ((hcs1_p >> 24) & 0xFF) as usize;
+        let mut target_port = 0u32;
+        let mut target_speed = 0u32;
+        for port in 0..max_ports.min(16) {
+            let portsc = (op_base.add(0x400 + port * 0x10) as *const u32).read_volatile();
+            if (portsc & 1) != 0 {
+                target_port = (port + 1) as u32;
+                target_speed = (portsc >> 10) & 0xF;
+                break;
+            }
+        }
+        if target_port == 0 {
+            let _ = writeln!(out, "  [XHCI ADDR] No connected port to address");
+            return true;
+        }
+
+        let (Some(out_ctx_phys), Some(in_ctx_phys), Some(ep0_phys)) =
+            (mem.alloc_frame(), mem.alloc_frame(), mem.alloc_frame())
+        else {
+            let _ = writeln!(out, "  [XHCI ADDR] Out of DMA frames");
+            return false;
+        };
+        let out_ctx = (out_ctx_phys + hhdm) as *mut u8;
+        let in_ctx = (in_ctx_phys + hhdm) as *mut u8;
+        let ep0_ring = (ep0_phys + hhdm) as *mut u8;
+        core::ptr::write_bytes(out_ctx, 0, 4096);
+        core::ptr::write_bytes(in_ctx, 0, 4096);
+        core::ptr::write_bytes(ep0_ring, 0, 4096);
+
+        let hcc1 = (cap_base.add(0x10) as *const u32).read_volatile();
+        let ctx_size: usize = if (hcc1 & (1 << 2)) != 0 { 64 } else { 32 };
+
+        // Register Output Device Context in DCBAA[slot_id]
+        let dcbaa = (dcbaa_phys + hhdm) as *mut u64;
+        dcbaa.add(slot_id as usize).write_volatile(out_ctx_phys);
+
+        // Input Control Context: Add Slot (bit 0) + EP0 (bit 1)
+        (in_ctx.add(0x04) as *mut u32).write_volatile((1 << 0) | (1 << 1));
+
+        // Slot Context (index 1)
+        let slot_ctx = in_ctx.add(ctx_size);
+        (slot_ctx.add(0x00) as *mut u32).write_volatile((1u32 << 27) | (target_speed << 20));
+        (slot_ctx.add(0x04) as *mut u32).write_volatile(target_port << 16);
+
+        // EP0 Context (index 2): Control Bidirectional (EP Type = 4), CErr = 3
+        let max_pkt: u32 = match target_speed {
+            2 => 8,
+            1 | 3 => 64,
+            4 | 5 => 512,
+            _ => 8,
+        };
+        let ep0_ctx = in_ctx.add(ctx_size * 2);
+        (ep0_ctx.add(0x04) as *mut u32).write_volatile((3u32 << 1) | (4u32 << 3) | (max_pkt << 16));
+        (ep0_ctx.add(0x08) as *mut u64).write_volatile(ep0_phys | 1);
+        (ep0_ctx.add(0x10) as *mut u32).write_volatile(8);
+
+        // Enqueue ADDRESS_DEVICE Command TRB (type=11) at cmd[2]
+        cmd_trb.add(8).write_volatile(in_ctx_phys as u32);
+        cmd_trb.add(9).write_volatile((in_ctx_phys >> 32) as u32);
+        cmd_trb.add(10).write_volatile(0);
+        cmd_trb.add(11).write_volatile((slot_id << 24) | (TRB_TYPE_ADDRESS_DEVICE << 10) | 1);
+        (cap_base.add(dboff) as *mut u32).write_volatile(0);
+
+        // Poll Event Ring TRB 2 for Cycle bit = 1
+        let mut t6 = 0u32;
+        let mut a_dw3 = 0u32;
+        while t6 < 5_000_000 {
+            a_dw3 = evt_trb.add(11).read_volatile();
+            if (a_dw3 & 1) == 1 {
+                break;
+            }
+            core::hint::spin_loop();
+            t6 += 1;
+        }
+        if (a_dw3 & 1) != 1 {
+            let _ = writeln!(out, "  [XHCI ADDR] ADDRESS_DEVICE timeout");
+            return false;
+        }
+        let a_type = (a_dw3 >> 10) & 0x3F;
+        let a_cc = (evt_trb.add(10).read_volatile() >> 24) & 0xFF;
+        let a_ok = a_type == TRB_TYPE_CMD_COMPLETION && a_cc == 1;
+        let _ = writeln!(
+            out,
+            "  [XHCI ADDR] ADDRESS_DEVICE {} | SLOT={} PORT={:02} SPD={} CC={}",
+            if a_ok { "PASS" } else { "FAIL" },
+            slot_id,
+            target_port,
+            target_speed,
+            a_cc
+        );
+        (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 48) | (1 << 3));
+        a_ok
     }
 }
