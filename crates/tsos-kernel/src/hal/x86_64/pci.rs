@@ -80,6 +80,49 @@ impl PciDevice {
         (read_u32(self.bus, self.slot, self.func, 0x3C) & 0xFF) as u8
     }
 
+    /// Walks the PCI capability list (bounded) to detect MSI (0x05) and MSI-X (0x11).
+    pub fn msi_caps(&self) -> (bool, bool) {
+        let status = (read_u32(self.bus, self.slot, self.func, 0x04) >> 16) & 0xFFFF;
+        if (status & 0x0010) == 0 {
+            return (false, false);
+        }
+        let mut ptr = (read_u32(self.bus, self.slot, self.func, 0x34) & 0xFC) as u8;
+        let (mut has_msi, mut has_msix) = (false, false);
+        for _ in 0..48 {
+            if ptr < 0x40 {
+                break;
+            }
+            let cap = read_u32(self.bus, self.slot, self.func, ptr);
+            let cap_id = (cap & 0xFF) as u8;
+            let next = ((cap >> 8) & 0xFC) as u8;
+            if cap_id == 0x05 {
+                has_msi = true;
+            } else if cap_id == 0x11 {
+                has_msix = true;
+            }
+            if next == 0 || next == ptr {
+                break;
+            }
+            ptr = next;
+        }
+        (has_msi, has_msix)
+    }
+
+    pub fn irq_mode_label(&self) -> &'static str {
+        match self.msi_caps() {
+            (true, true) => "MSI/MSI-X",
+            (false, true) => "MSI-X",
+            (true, false) => "MSI",
+            (false, false) => {
+                if self.irq_line() == 255 {
+                    "NONE"
+                } else {
+                    "PIC"
+                }
+            }
+        }
+    }
+
     pub fn storage_kind(&self) -> Option<&'static str> {
         if self.class_id != 0x01 {
             return None;
