@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v2.6.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v2.7.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V2.6.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V2.7.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -91,7 +91,7 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - lspci | storage | ahci-read/ahci-write | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";
+                let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - hw | lspci | storage | ahci-read/ahci-write | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
             }
@@ -270,12 +270,21 @@ pub fn run_shell(
             "ahci-write" => {
                 let mut parts = arg.splitn(2, ' ');
                 let lba: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(100);
-                let text = parts.next().unwrap_or("Traksha OS v2.6.0 AHCI OK");
+                let text = parts.next().unwrap_or("Traksha OS v2.7.0 AHCI OK");
                 crate::hal::x86_64::ahci::write_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, text, &mut serial);
             }
             "ahci-read" => {
                 let lba: u64 = arg.parse().unwrap_or(0);
                 crate::hal::x86_64::ahci::read_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, &mut serial);
+            }
+            "hw" => {
+                let _ = writeln!(serial, "=== Traksha OS Hardware Readiness Report ===");
+                let _ = writeln!(serial, "  Mode      : {} | {} MiB RAM | {} Core(s)", profile.boot_mode.as_str(), profile.usable_ram_mib, profile.cpu_count);
+                let _ = writeln!(serial, "  TSFS      : {} ({} loaded)", vfs.backend_name(), vfs.loaded_from_disk);
+                crate::hal::x86_64::ahci::probe_and_identify(pci_devs, mem, profile.hhdm_offset, &mut serial, &mut fb);
+                let _ = crate::hal::x86_64::nvme::probe(pci_devs, profile.hhdm_offset, &mut serial, &mut fb);
+                let _ = crate::hal::x86_64::xhci::probe(pci_devs, profile.hhdm_offset, &mut serial);
+                let _ = crate::hal::x86_64::e1000::probe(pci_devs, profile.hhdm_offset, &mut serial);
             }
             "nvme" => {
                 if crate::hal::x86_64::nvme::probe(pci_devs, profile.hhdm_offset, &mut serial, &mut fb) == 0 {

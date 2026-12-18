@@ -8,3 +8,5 @@ pub mod serial;
 pub mod timer;
 pub mod virtio_net;
 pub mod nvme;
+pub mod e1000;
+pub mod xhci;
