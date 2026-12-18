@@ -6,6 +6,10 @@ use crate::memory::AdaptiveMemoryManager;
 const TRB_TYPE_ENABLE_SLOT: u32 = 9;
 const TRB_TYPE_ADDRESS_DEVICE: u32 = 11;
 const TRB_TYPE_NOOP_CMD: u32 = 23;
+const TRB_TYPE_SETUP_STAGE: u32 = 2;
+const TRB_TYPE_DATA_STAGE: u32 = 3;
+const TRB_TYPE_STATUS_STAGE: u32 = 4;
+const TRB_TYPE_TRANSFER_EVENT: u32 = 32;
 const TRB_TYPE_CMD_COMPLETION: u32 = 33;
 
 pub fn probe<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize {
@@ -368,6 +372,76 @@ pub fn init_and_noop<W: Write>(
             a_cc
         );
         (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 48) | (1 << 3));
-        a_ok
+        if !a_ok {
+            return false;
+        }
+
+        // 12. Send USB GET_DESCRIPTOR (Device, 18 bytes) over EP0 Control Transfer
+        let Some(desc_phys) = mem.alloc_frame() else {
+            let _ = writeln!(out, "  [USB DESC] Out of DMA frames");
+            return false;
+        };
+        let desc_buf = (desc_phys + hhdm) as *mut u8;
+        core::ptr::write_bytes(desc_buf, 0, 4096);
+
+        let ep0 = ep0_ring as *mut u32;
+        // Setup Stage TRB: bmRequestType=0x80, bRequest=0x06, wValue=0x0100, wIndex=0, wLength=18
+        ep0.add(0).write_volatile(0x0100_0680);
+        ep0.add(1).write_volatile(0x0012_0000);
+        ep0.add(2).write_volatile(8);
+        ep0.add(3).write_volatile((3u32 << 16) | (TRB_TYPE_SETUP_STAGE << 10) | (1u32 << 6) | 1);
+
+        // Data Stage TRB (IN, 18 bytes)
+        ep0.add(4).write_volatile(desc_phys as u32);
+        ep0.add(5).write_volatile((desc_phys >> 32) as u32);
+        ep0.add(6).write_volatile(18);
+        ep0.add(7).write_volatile((1u32 << 16) | (TRB_TYPE_DATA_STAGE << 10) | 1);
+
+        // Status Stage TRB (OUT, IOC=1)
+        ep0.add(8).write_volatile(0);
+        ep0.add(9).write_volatile(0);
+        ep0.add(10).write_volatile(0);
+        ep0.add(11).write_volatile((TRB_TYPE_STATUS_STAGE << 10) | (1u32 << 5) | 1);
+
+        // Ring Slot Doorbell target=1 (Endpoint 0)
+        (cap_base.add(dboff + (slot_id as usize) * 4) as *mut u32).write_volatile(1);
+
+        // Poll Event Ring TRB 3 for Transfer Event (cycle=1)
+        let mut t7 = 0u32;
+        let mut d_dw3 = 0u32;
+        while t7 < 5_000_000 {
+            d_dw3 = evt_trb.add(15).read_volatile();
+            if (d_dw3 & 1) == 1 {
+                break;
+            }
+            core::hint::spin_loop();
+            t7 += 1;
+        }
+        if (d_dw3 & 1) != 1 {
+            let _ = writeln!(out, "  [USB DESC] Transfer event timeout");
+            return false;
+        }
+        let d_type = (d_dw3 >> 10) & 0x3F;
+        let d_cc = (evt_trb.add(14).read_volatile() >> 24) & 0xFF;
+        let d_ok = d_type == TRB_TYPE_TRANSFER_EVENT && (d_cc == 1 || d_cc == 13);
+        (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 64) | (1 << 3));
+
+        if d_ok {
+            let b = core::slice::from_raw_parts(desc_buf, 18);
+            let vid = u16::from_le_bytes([b[8], b[9]]);
+            let pid = u16::from_le_bytes([b[10], b[11]]);
+            let _ = writeln!(
+                out,
+                "  [USB DESC] PASS | VID:PID={:04X}:{:04X} CLASS={:02X}:{:02X}:{:02X} CC={}",
+                vid, pid, b[4], b[5], b[6], d_cc
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "  [USB DESC] FAIL | TYPE={} CC={}",
+                d_type, d_cc
+            );
+        }
+        d_ok
     }
 }
