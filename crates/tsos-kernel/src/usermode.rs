@@ -81,7 +81,19 @@ pub extern "C" fn tsos_syscall_dispatch(num: u64) -> u64 {
             let _ = writeln!(serial, "[RING3-SYSCALL] SYS_IDENTITY from CPL=3 -> {}", ATTRIBUTION_BANNER);
             0
         }
-        60 => {
+        crate::ipc::SYS_ABI_VERSION => 0x0001_0000,
+        crate::ipc::SYS_INPUT_POLL => match crate::input::pop() {
+            Some(crate::input::InputEvent::Key(k)) => k.ascii as u64,
+            _ => 0,
+        },
+        crate::ipc::SYS_IPC_SEND => {
+            if crate::ipc::send(1, 2, 0x0102, b"SYSCALL-PING") { 0 } else { 1 }
+        }
+        crate::ipc::SYS_IPC_RECV => match crate::ipc::recv(2) {
+            Some(m) => m.len as u64,
+            None => 0,
+        },
+        crate::ipc::SYS_EXIT => {
             let _ = writeln!(serial, "[RING3-SYSCALL] SYS_EXIT(0) from CPL=3 -> returning to Kernel Ring 0");
             unsafe { tsos_exit_to_kernel() }
         }
