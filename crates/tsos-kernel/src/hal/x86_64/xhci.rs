@@ -111,15 +111,31 @@ pub fn init_and_noop<W: Write>(
     hhdm: u64,
     out: &mut W,
 ) -> bool {
-    let Some(d) = pci_devs
+    let mut chosen: Option<(&PciDevice, *const u8)> = None;
+    for cand in pci_devs
         .iter()
-        .find(|d| d.class_id == 0x0C && d.subclass_id == 0x03 && d.prog_if() == 0x30)
-    else {
-        return false;
-    };
-    let bar = d.read_bar64(0);
-    let Some(cap_ro) = mmio::map_mmio(bar, 0x4000, mem, hhdm) else {
-        let _ = writeln!(out, "  [XHCI RING] MMIO map failed");
+        .filter(|d| d.class_id == 0x0C && d.subclass_id == 0x03 && d.prog_if() == 0x30)
+    {
+        let cbar = cand.read_bar64(0);
+        let Some(ptr) = mmio::map_mmio(cbar, 0x4000, mem, hhdm) else {
+            continue;
+        };
+        let has_conn = unsafe {
+            let clen = ptr.add(0x00).read_volatile() as usize;
+            let hcs1 = (ptr.add(0x04) as *const u32).read_volatile();
+            let mports = ((hcs1 >> 24) & 0xFF) as usize;
+            let op = ptr.add(clen);
+            (0..mports.min(16)).any(|p| ((op.add(0x400 + p * 0x10) as *const u32).read_volatile() & 1) != 0)
+        };
+        if has_conn {
+            chosen = Some((cand, ptr));
+            break;
+        }
+        if chosen.is_none() {
+            chosen = Some((cand, ptr));
+        }
+    }
+    let Some((d, cap_ro)) = chosen else {
         return false;
     };
     let cap_base = cap_ro as *mut u8;
