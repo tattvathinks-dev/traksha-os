@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v2.8.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v2.9.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V2.8.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V2.9.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -270,7 +270,7 @@ pub fn run_shell(
             "ahci-write" => {
                 let mut parts = arg.splitn(2, ' ');
                 let lba: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(100);
-                let text = parts.next().unwrap_or("Traksha OS v2.8.0 AHCI OK");
+                let text = parts.next().unwrap_or("Traksha OS v2.9.0 AHCI OK");
                 crate::hal::x86_64::ahci::write_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, text, &mut serial);
             }
             "ahci-read" => {
@@ -281,17 +281,18 @@ pub fn run_shell(
             let ok = tsos_vm::sha256::self_test();
             let _ = writeln!(serial, "=== Traksha OS Cryptographic Integrity Verifier ===");
             let _ = writeln!(serial, "  [NIST]    SHA-256('abc') self-test : {}", if ok { "PASS" } else { "FAIL" });
-            for (name, bytes) in [
-                ("calc.tsvm", &tsos_vm::APP_CALC[..]),
-                ("adapt.tsvm", &tsos_vm::APP_ADAPT[..]),
-                ("sysinfo.tsos", &tsos_vm::APP_SYSINFO[..]),
+            let mut verified = 0usize;
+            for (name, bytes, expected) in [
+                ("calc.tsvm", &tsos_vm::APP_CALC[..], tsos_vm::sha256::HASH_CALC),
+                ("adapt.tsvm", &tsos_vm::APP_ADAPT[..], tsos_vm::sha256::HASH_ADAPT),
+                ("sysinfo.tsos", &tsos_vm::APP_SYSINFO[..], tsos_vm::sha256::HASH_SYSINFO),
             ] {
-                let d = tsos_vm::sha256::sha256(bytes);
-                let mut hex = [0u8; 64];
-                tsos_vm::sha256::to_hex(&d, &mut hex);
-                let hex_str = core::str::from_utf8(&hex).unwrap_or("");
-                let _ = writeln!(serial, "  [TSVM]    {:<13} ({:>3} B) sha256={}", name, bytes.len(), hex_str);
+                let valid = tsos_vm::sha256::verify_bytes(bytes, expected);
+                if valid { verified += 1; }
+                let status = if valid { "VERIFIED OK" } else { "TAMPERED!" };
+                let _ = writeln!(serial, "  [TSVM]    {:<13} ({:>3} B) -> {}", name, bytes.len(), status);
             }
+            let _ = writeln!(serial, "  [ATTEST]  TSVM Integrity Gate : {}/3 apps verified", verified);
         }
         "sha256" => {
             let d = tsos_vm::sha256::sha256(arg.as_bytes());
