@@ -671,6 +671,52 @@ pub fn init_and_noop<W: Write>(
                                 if ce_ok { "PASS" } else { "FAIL" },
                                 dci, ep_addr_found, ep_max_pkt, ce_cc
                             );
+
+                            // 15. Arm Interrupt IN TRB (TRB_TYPE_NORMAL) & poll one 8-byte HID Boot Keyboard report
+                            if ce_ok {
+                                let rep_phys = intr_phys + 2048;
+                                let rep_buf = intr_ring.add(2048);
+                                core::ptr::write_bytes(rep_buf, 0, 16);
+
+                                let itr = intr_ring as *mut u32;
+                                itr.add(0).write_volatile(rep_phys as u32);
+                                itr.add(1).write_volatile((rep_phys >> 32) as u32);
+                                itr.add(2).write_volatile(8);
+                                itr.add(3).write_volatile((TRB_TYPE_NORMAL << 10) | (1u32 << 5) | (1u32 << 2) | 1);
+
+                                // Ring Endpoint Doorbell for DCI (Interrupt IN)
+                                (cap_base.add(dboff + (slot_id as usize) * 4) as *mut u32).write_volatile(dci as u32);
+
+                                let mut t12 = 0u32;
+                                let mut ir_dw3 = 0u32;
+                                while t12 < 80_000_000 {
+                                    ir_dw3 = evt_trb.add(35).read_volatile();
+                                    if (ir_dw3 & 1) == 1 { break; }
+                                    core::hint::spin_loop();
+                                    t12 += 1;
+                                }
+                                if (ir_dw3 & 1) == 1 {
+                                    let ir_type = (ir_dw3 >> 10) & 0x3F;
+                                    let ir_cc = (evt_trb.add(34).read_volatile() >> 24) & 0xFF;
+                                    (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 144) | (1 << 3));
+                                    let rep = core::slice::from_raw_parts(rep_buf, 8);
+                                    let mods = rep[0];
+                                    let shift = (mods & 0x22) != 0;
+                                    let usage = rep[2];
+                                    let ch = crate::input::hid_usage_to_ascii(usage, shift);
+                                    if usage != 0 && ch != 0 {
+                                        let _ = crate::input::push_key(usage, ch, true, mods, crate::input::InputSource::UsbHid);
+                                    }
+                                    let _ = writeln!(
+                                        out,
+                                        "  [USB KBD] PASS | TYPE={} CC={} REPORT=[{:02X},{:02X},{:02X},{:02X}] USAGE={:#04X} CHAR='{}'",
+                                        ir_type, ir_cc, rep[0], rep[1], rep[2], rep[3], usage,
+                                        if ch >= 0x20 && ch <= 0x7E { ch as char } else { '?' }
+                                    );
+                                } else {
+                                    let _ = writeln!(out, "  [USB KBD] Interrupt IN armed (waiting for key)");
+                                }
+                            }
                         }
                     }
                 }
