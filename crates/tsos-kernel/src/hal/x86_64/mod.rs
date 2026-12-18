@@ -10,3 +10,4 @@ pub mod virtio_net;
 pub mod nvme;
 pub mod e1000;
 pub mod xhci;
+pub mod tigerlake;

@@ -153,6 +153,7 @@ pub extern "C" fn _start() -> ! {
                 }
             }
         }
+        crate::hal::x86_64::tigerlake::probe_summary(pci_devs, f);
         let nist_ok = tsos_vm::sha256::self_test();
         let mut tsvm_ok = 0usize;
         for (bytes, expected) in [
