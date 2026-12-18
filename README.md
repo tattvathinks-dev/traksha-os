@@ -4,12 +4,12 @@
 
 A sovereign, clean-room, hardware-adaptive operating system written in memory-safe `#![no_std]` Rust with zero GPL code in the kernel or runtime.
 
-## Current Release: `v3.5.0`
+## Current Release: `v3.6.0`
 
 - **Zero-Discrimination Adaptive Boot:** Automatically detects RAM, CPU/hart count, and architecture at boot to switch between:
   - **Embedded Mode** (`< 512 MiB` RAM or `<= 1` core): bump allocator, `128 KiB` heap, single-core loop, networking disabled.
   - **Compute Mode** (`>= 512 MiB` RAM and `>= 2` cores): 4 KiB bitmap frame allocator, `1 MiB` heap, SMP wakeup, persistent storage, VirtIO networking.
-- **Cross-Architecture `tsos-vm` Parity (`v3.5.0`):** Identical `.tsvm` bytecode binaries execute cleanly with zero changes across all three targets (`x86_64`, `riscv64`, `aarch64`):
+- **Cross-Architecture `tsos-vm` Parity (`v3.6.0`):** Identical `.tsvm` bytecode binaries execute cleanly with zero changes across all three targets (`x86_64`, `riscv64`, `aarch64`):
   - `calc.tsvm` -> `Ok(420)`
   - `adapt.tsvm` -> `Ok(1)` (Compute) / `Ok(0)` (Embedded)
   - `sysinfo.tsos` -> `Ok(0)`
