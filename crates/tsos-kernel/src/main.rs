@@ -172,6 +172,33 @@ pub extern "C" fn _start() -> ! {
             let m = dev.mac;
             let _ = writeln!(f, "NET UP  : 10.0.2.15 (MAC {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X})", m[0], m[1], m[2], m[3], m[4], m[5]);
         }
+        let mut nvme_c = 0usize;
+        let mut xhci_c = 0usize;
+        let mut has_wifi = false;
+        let mut has_audio = false;
+        let mut has_sd = false;
+        for d in pci_devs.iter() {
+            if d.class_id == 0x01 && d.subclass_id == 0x08 { nvme_c += 1; }
+            if d.class_id == 0x0C && d.subclass_id == 0x03 && d.prog_if() == 0x30 { xhci_c += 1; }
+            if d.vendor_id == 0x8086 && d.device_id == 0xA0F0 { has_wifi = true; }
+            if d.vendor_id == 0x8086 && d.device_id == 0xA0C8 { has_audio = true; }
+            if d.vendor_id == 0x10EC && d.device_id == 0x525A { has_sd = true; }
+        }
+        let usb_conn = crate::hal::x86_64::xhci::scan_root_ports(pci_devs, &mut mem, profile.hhdm_offset, &mut serial);
+        let nvme_id_ok = crate::hal::x86_64::nvme::identify_first(pci_devs, &mut mem, profile.hhdm_offset, &mut serial);
+        f.render_dashboard(&crate::fb::DashboardState {
+            pci_count: pci_devs.len(),
+            nvme_count: nvme_c,
+            nvme_id_ok,
+            xhci_count: xhci_c,
+            usb_connected: usb_conn,
+            has_wifi,
+            has_audio,
+            has_sd,
+            nist_ok,
+            tsvm_ok,
+            net_up: nic.is_some(),
+        });
     }
 
     scheduler::start_scheduler(&profile);
