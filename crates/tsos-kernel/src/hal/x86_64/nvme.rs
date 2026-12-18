@@ -186,6 +186,137 @@ pub fn identify_first<W: Write>(
         let fw = fmt_trimmed_ascii(&raw[64..72]);
         let nn = u32::from_le_bytes([raw[516], raw[517], raw[518], raw[519]]);
         let _ = writeln!(out, "  [NVME ID] MODEL={}  SN={}  FW={}  NS={}", model, serial, fw, nn);
+
+        // 6. READ-ONLY: Allocate I/O CQ (QID=1), I/O SQ (QID=1), and sector buffer
+        if nn >= 1 {
+            if let (Some(iocq_phys), Some(iosq_phys), Some(data_phys)) = (
+                mem.alloc_frame(),
+                mem.alloc_frame(),
+                mem.alloc_frame(),
+            ) {
+                let iocq_ptr = (iocq_phys + hhdm) as *mut u8;
+                let iosq_ptr = (iosq_phys + hhdm) as *mut u8;
+                let data_ptr = (data_phys + hhdm) as *mut u8;
+                core::ptr::write_bytes(iocq_ptr, 0, 4096);
+                core::ptr::write_bytes(iosq_ptr, 0, 4096);
+                core::ptr::write_bytes(data_ptr, 0, 4096);
+
+                let iocq = iocq_ptr as *mut u32;
+                let iosq = iosq_ptr as *mut u32;
+
+                // 6a. IDENTIFY NAMESPACE 1 (opcode=0x06, NSID=1, CNS=0x00, CID=2)
+                let a1 = asq.add(16);
+                a1.add(0).write_volatile(0x06 | (2u32 << 16));
+                a1.add(1).write_volatile(1);
+                a1.add(6).write_volatile(id_phys as u32);
+                a1.add(7).write_volatile((id_phys >> 32) as u32);
+                a1.add(10).write_volatile(0x00);
+                (base.add(NVME_SQ0TDBL) as *mut u32).write_volatile(2);
+                let mut w = 0u32;
+                let mut d1 = 0u32;
+                while w < 5_000_000 {
+                    d1 = acq.add(4 + 3).read_volatile();
+                    if ((d1 >> 16) & 1) == 1 { break; }
+                    core::hint::spin_loop();
+                    w += 1;
+                }
+                if ((d1 >> 16) & 1) == 1 {
+                    (base.add(NVME_SQ0TDBL + dstrd) as *mut u32).write_volatile(2);
+                    if ((d1 >> 17) & 0x7FFF) == 0 {
+                        let ns_raw = core::slice::from_raw_parts(id_buf, 16);
+                        let nsze = u64::from_le_bytes([
+                            ns_raw[0], ns_raw[1], ns_raw[2], ns_raw[3],
+                            ns_raw[4], ns_raw[5], ns_raw[6], ns_raw[7],
+                        ]);
+                        let mib = (nsze * 512) / (1024 * 1024);
+                        let _ = writeln!(out, "  [NVME NS1] PASS | SECTORS={} SIZE={} MiB", nsze, mib);
+                    }
+                }
+
+                // 6b. CREATE I/O COMPLETION QUEUE (QID=1, opcode=0x05, 16 entries, PC=1)
+                let a2 = asq.add(32);
+                a2.add(0).write_volatile(0x05 | (3u32 << 16));
+                a2.add(6).write_volatile(iocq_phys as u32);
+                a2.add(7).write_volatile((iocq_phys >> 32) as u32);
+                a2.add(10).write_volatile((15u32 << 16) | 1);
+                a2.add(11).write_volatile(1);
+                (base.add(NVME_SQ0TDBL) as *mut u32).write_volatile(3);
+                let mut w2 = 0u32;
+                let mut d2 = 0u32;
+                while w2 < 5_000_000 {
+                    d2 = acq.add(8 + 3).read_volatile();
+                    if ((d2 >> 16) & 1) == 1 { break; }
+                    core::hint::spin_loop();
+                    w2 += 1;
+                }
+                let cq_ok = ((d2 >> 16) & 1) == 1 && ((d2 >> 17) & 0x7FFF) == 0;
+                if ((d2 >> 16) & 1) == 1 {
+                    (base.add(NVME_SQ0TDBL + dstrd) as *mut u32).write_volatile(3);
+                }
+                let _ = writeln!(out, "  [NVME IOCQ] {} | QID=1 DEPTH=16", if cq_ok { "PASS" } else { "FAIL" });
+
+                // 6c. CREATE I/O SUBMISSION QUEUE (QID=1, opcode=0x01, CQID=1, PC=1)
+                let mut sq_ok = false;
+                if cq_ok {
+                    let a3 = asq.add(48);
+                    a3.add(0).write_volatile(0x01 | (4u32 << 16));
+                    a3.add(6).write_volatile(iosq_phys as u32);
+                    a3.add(7).write_volatile((iosq_phys >> 32) as u32);
+                    a3.add(10).write_volatile((15u32 << 16) | 1);
+                    a3.add(11).write_volatile((1u32 << 16) | 1);
+                    (base.add(NVME_SQ0TDBL) as *mut u32).write_volatile(4);
+                    let mut w3 = 0u32;
+                    let mut d3 = 0u32;
+                    while w3 < 5_000_000 {
+                        d3 = acq.add(12 + 3).read_volatile();
+                        if ((d3 >> 16) & 1) == 1 { break; }
+                        core::hint::spin_loop();
+                        w3 += 1;
+                    }
+                    sq_ok = ((d3 >> 16) & 1) == 1 && ((d3 >> 17) & 0x7FFF) == 0;
+                    if ((d3 >> 16) & 1) == 1 {
+                        (base.add(NVME_SQ0TDBL + dstrd) as *mut u32).write_volatile(4);
+                    }
+                    let _ = writeln!(out, "  [NVME IOSQ] {} | QID=1 CQID=1 DEPTH=16", if sq_ok { "PASS" } else { "FAIL" });
+                }
+
+                // 6d. READ-ONLY NVM READ (opcode=0x02, LBA=0, 1 sector / 512B)
+                if sq_ok {
+                    iosq.add(0).write_volatile(0x02 | (5u32 << 16));
+                    iosq.add(1).write_volatile(1); // NSID=1
+                    iosq.add(6).write_volatile(data_phys as u32);
+                    iosq.add(7).write_volatile((data_phys >> 32) as u32);
+                    iosq.add(10).write_volatile(0); // SLBA low = 0
+                    iosq.add(11).write_volatile(0); // SLBA high = 0
+                    iosq.add(12).write_volatile(0); // NLB = 0 (1 block)
+                    // Ring I/O SQ1 Tail Doorbell = base + 0x1000 + 2*dstrd
+                    (base.add(NVME_SQ0TDBL + 2 * dstrd) as *mut u32).write_volatile(1);
+                    let mut w4 = 0u32;
+                    let mut d4 = 0u32;
+                    while w4 < 5_000_000 {
+                        d4 = iocq.add(3).read_volatile();
+                        if ((d4 >> 16) & 1) == 1 { break; }
+                        core::hint::spin_loop();
+                        w4 += 1;
+                    }
+                    let rd_ok = ((d4 >> 16) & 1) == 1 && ((d4 >> 17) & 0x7FFF) == 0;
+                    if ((d4 >> 16) & 1) == 1 {
+                        // Ring I/O CQ1 Head Doorbell = base + 0x1000 + 3*dstrd
+                        (base.add(NVME_SQ0TDBL + 3 * dstrd) as *mut u32).write_volatile(1);
+                    }
+                    if rd_ok {
+                        let b = core::slice::from_raw_parts(data_ptr, 8);
+                        let _ = writeln!(
+                            out,
+                            "  [NVME IO] READ LBA=0 PASS | HEX={:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}",
+                            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]
+                        );
+                    } else {
+                        let _ = writeln!(out, "  [NVME IO] READ LBA=0 FAIL | ST={:#x}", (d4 >> 17) & 0x7FFF);
+                    }
+                }
+            }
+        }
         true
     }
 }

@@ -160,7 +160,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     fill_circle_aa(&mut bar, 20, 17, 6, 0xF5_9E_0B, 255);
     font::draw_text(&mut bar, 34, 8, "Traksha OS", 0xF8_FA_FC);
     let mut nb = [0u8; 16];
-    let status_right = "x86_64   ·   v5.9.0";
+    let status_right = "x86_64   |   v6.0.0";
     let rw = font::measure_text(status_right) as isize;
     font::draw_text(&mut bar, (cw as isize) - rw - 20, 8, status_right, 0xCB_D5_E1);
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
@@ -221,9 +221,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         // Body
         let tx = lx + 34;
         font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
-        font::draw_text(&mut srf, tx, ly + 86, "Tattvashila Labs  ·  Clean-room #![no_std] Rust", 0x94_A3_B8);
+        font::draw_text(&mut srf, tx, ly + 86, "Tattvashila Labs  |  Clean-room #![no_std] Rust", 0x94_A3_B8);
 
-        let rx = lx + 168;
+        let rx = lx + 196;
         let pci_s = write_u32_buf(s.pci_count, &mut nb);
         font::draw_text(&mut srf, tx, ly + 128, "PCI Devices", 0x94_A3_B8);
         font::draw_text(&mut srf, rx, ly + 128, pci_s, 0xE2_E8_F0);
@@ -236,9 +236,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         font::draw_text(&mut srf, tx, ly + 184, "USB Connected", 0x94_A3_B8);
         font::draw_text(&mut srf, rx, ly + 184, usb_s, 0xE2_E8_F0);
         font::draw_text(&mut srf, tx, ly + 212, "Input Subsystem", 0x94_A3_B8);
-        font::draw_text(&mut srf, rx, ly + 212, "HID Boot Keyboard  ·  64-slot Queue", 0xE2_E8_F0);
+        font::draw_text(&mut srf, rx, ly + 212, "HID Boot Keyboard  |  64-slot Queue", 0xE2_E8_F0);
         font::draw_text(&mut srf, tx, ly + 240, "Security Gate", 0x94_A3_B8);
-        font::draw_text(&mut srf, rx, ly + 240, if s.nist_ok && s.tsvm_ok == 3 { "SHA-256 Pass  ·  3/3 Verified" } else { "Pending" }, 0x34_D3_99);
+        font::draw_text(&mut srf, rx, ly + 240, if s.nist_ok && s.tsvm_ok == 3 { "SHA-256 Pass  |  3/3 Verified" } else { "Pending" }, 0x34_D3_99);
         font::draw_text(&mut srf, tx, ly + 272, "Hold Power 5s to return to Windows", 0x64_74_8B);
 
         // Blit strip
