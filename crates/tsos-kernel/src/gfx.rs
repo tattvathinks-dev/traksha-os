@@ -1,0 +1,156 @@
+#![allow(dead_code)]
+//! Real Graphics Engine Core (Phase 5 — Traksha OS / TSOS).
+//! Double-buffered ARGB surface, Porter-Duff alpha blending, and dirty-rect tracking.
+//! Developed by Tattvashila Labs — clean-room `#![no_std]` Rust.
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct DirtyRect {
+    pub x0: usize,
+    pub y0: usize,
+    pub x1: usize, // exclusive
+    pub y1: usize, // exclusive
+}
+
+impl DirtyRect {
+    pub const fn empty() -> Self {
+        Self { x0: 0, y0: 0, x1: 0, y1: 0 }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.x1 <= self.x0 || self.y1 <= self.y0
+    }
+
+    pub fn include(&mut self, x: usize, y: usize, w: usize, h: usize) {
+        if w == 0 || h == 0 {
+            return;
+        }
+        let nx1 = x.saturating_add(w);
+        let ny1 = y.saturating_add(h);
+        if self.is_empty() {
+            self.x0 = x;
+            self.y0 = y;
+            self.x1 = nx1;
+            self.y1 = ny1;
+        } else {
+            if x < self.x0 { self.x0 = x; }
+            if y < self.y0 { self.y0 = y; }
+            if nx1 > self.x1 { self.x1 = nx1; }
+            if ny1 > self.y1 { self.y1 = ny1; }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::empty();
+    }
+
+    pub fn area(&self) -> usize {
+        if self.is_empty() { 0 } else { (self.x1 - self.x0) * (self.y1 - self.y0) }
+    }
+}
+
+/// Fast integer Porter-Duff "source-over" alpha blend (0x00RRGGBB).
+#[inline]
+pub fn alpha_blend(dst: u32, src: u32, alpha: u8) -> u32 {
+    if alpha == 0 {
+        return dst;
+    }
+    if alpha == 255 {
+        return src & 0x00FF_FFFF;
+    }
+    let a = alpha as u32;
+    let inv = 255 - a;
+    let dr = (dst >> 16) & 0xFF;
+    let dg = (dst >> 8) & 0xFF;
+    let db = dst & 0xFF;
+    let sr = (src >> 16) & 0xFF;
+    let sg = (src >> 8) & 0xFF;
+    let sb = src & 0xFF;
+    let r = (sr * a + dr * inv + 127) / 255;
+    let g = (sg * a + dg * inv + 127) / 255;
+    let b = (sb * a + db * inv + 127) / 255;
+    (r << 16) | (g << 8) | b
+}
+
+/// Clipped RAM Back-Buffer Surface for flicker-free compositing.
+pub struct Surface<'a> {
+    pub width: usize,
+    pub height: usize,
+    pub buf: &'a mut [u32],
+    pub dirty: DirtyRect,
+}
+
+impl<'a> Surface<'a> {
+    pub fn new(width: usize, height: usize, buf: &'a mut [u32]) -> Self {
+        Self { width, height, buf, dirty: DirtyRect::empty() }
+    }
+
+    #[inline]
+    pub fn put_pixel_alpha(&mut self, x: usize, y: usize, color: u32, alpha: u8) {
+        if x >= self.width || y >= self.height {
+            return;
+        }
+        let idx = y * self.width + x;
+        if idx >= self.buf.len() {
+            return;
+        }
+        self.buf[idx] = alpha_blend(self.buf[idx], color, alpha);
+        self.dirty.include(x, y, 1, 1);
+    }
+
+    pub fn fill_rect_alpha(&mut self, x: usize, y: usize, w: usize, h: usize, color: u32, alpha: u8) {
+        if x >= self.width || y >= self.height || w == 0 || h == 0 {
+            return;
+        }
+        let x1 = x.saturating_add(w).min(self.width);
+        let y1 = y.saturating_add(h).min(self.height);
+        for py in y..y1 {
+            let row = py * self.width;
+            for px in x..x1 {
+                let idx = row + px;
+                if idx < self.buf.len() {
+                    self.buf[idx] = alpha_blend(self.buf[idx], color, alpha);
+                }
+            }
+        }
+        self.dirty.include(x, y, x1 - x, y1 - y);
+    }
+
+    /// Blit only the dirty region to a linear 32-bpp framebuffer (pitch in pixels).
+    pub unsafe fn present_dirty(&mut self, fb: *mut u32, fb_width: usize, fb_height: usize, fb_stride_px: usize) -> usize {
+        if self.dirty.is_empty() {
+            return 0;
+        }
+        let x0 = self.dirty.x0.min(self.width).min(fb_width);
+        let y0 = self.dirty.y0.min(self.height).min(fb_height);
+        let x1 = self.dirty.x1.min(self.width).min(fb_width);
+        let y1 = self.dirty.y1.min(self.height).min(fb_height);
+        let mut pixels = 0usize;
+        for py in y0..y1 {
+            let src_row = py * self.width;
+            let dst_row = py * fb_stride_px;
+            for px in x0..x1 {
+                fb.add(dst_row + px).write_volatile(self.buf[src_row + px]);
+                pixels += 1;
+            }
+        }
+        self.dirty.clear();
+        pixels
+    }
+}
+
+/// Pure self-test validating alpha blending, bounds clipping, and dirty-rect tracking.
+pub fn self_test() -> (bool, usize, u32) {
+    let mid = alpha_blend(0x00_00_00, 0xFF_FF_FF, 128);
+    let blend_ok = mid == 0x80_80_80
+        && alpha_blend(0x11_22_33, 0xAA_BB_CC, 0) == 0x11_22_33
+        && alpha_blend(0x11_22_33, 0xAA_BB_CC, 255) == 0xAA_BB_CC;
+
+    let mut scratch = [0x00_10_20_30u32; 64 * 32];
+    let mut surf = Surface::new(64, 32, &mut scratch);
+    surf.fill_rect_alpha(10, 8, 12, 6, 0x00_F5_9E_0B, 128);
+    // Out-of-bounds draw must safely clip
+    surf.fill_rect_alpha(60, 28, 20, 20, 0x00_FF_FF_FF, 255);
+    let area = surf.dirty.area();
+    let ok = blend_ok && !surf.dirty.is_empty() && surf.dirty.x1 == 64 && surf.dirty.y1 == 32;
+    (ok, area, mid)
+}

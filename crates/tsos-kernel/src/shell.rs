@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v5.6.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v5.7.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V5.6.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V5.7.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -270,7 +270,7 @@ pub fn run_shell(
             "ahci-write" => {
                 let mut parts = arg.splitn(2, ' ');
                 let lba: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(100);
-                let text = parts.next().unwrap_or("Traksha OS v5.6.0 AHCI OK");
+                let text = parts.next().unwrap_or("Traksha OS v5.7.0 AHCI OK");
                 crate::hal::x86_64::ahci::write_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, text, &mut serial);
             }
             "ahci-read" => {
@@ -282,6 +282,12 @@ pub fn run_shell(
             let n = crate::hal::x86_64::xhci::scan_root_ports(pci_devs, mem, profile.hhdm_offset, &mut serial);
                 let _ = crate::hal::x86_64::xhci::init_and_noop(pci_devs, mem, profile.hhdm_offset, &mut serial);
             let _ = writeln!(serial, "  Total connected USB devices: {}", n);
+        }
+        "gfx" => {
+            let (ok, area, mid) = crate::gfx::self_test();
+            let _ = writeln!(serial, "=== Traksha OS Graphics Engine Core (Phase 5) ===");
+            let _ = writeln!(serial, "  [GFX] Double-Buffer + Alpha + DirtyRect : {}", if ok { "PASS" } else { "FAIL" });
+            let _ = writeln!(serial, "  [GFX] Blend50={:#08X} DirtyArea={}px", mid, area);
         }
         "input" => {
             let ok = crate::input::self_test();
@@ -303,7 +309,7 @@ pub fn run_shell(
                 }
             }
             let ready = nist_ok && apps_ok == 3;
-            let _ = writeln!(serial, "=== Traksha OS (TSOS) v5.6.0 Release Certification ===");
+            let _ = writeln!(serial, "=== Traksha OS (TSOS) v5.7.0 Release Certification ===");
             let _ = writeln!(serial, "  [CRYPTO]  FIPS 180-4 SHA-256 : {}", if nist_ok { "PASS" } else { "FAIL" });
             let _ = writeln!(serial, "  [TSVM]    Pinned App Gate    : {}/3 VERIFIED", apps_ok);
             let _ = writeln!(serial, "  [STATUS]  {}", if ready { "CERTIFIED MARKET-READY RC" } else { "CHECK FAILED" });

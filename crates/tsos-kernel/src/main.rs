@@ -5,6 +5,7 @@ extern crate alloc;
 
 mod discovery;
 mod fb;
+mod gfx;
 mod input;
 mod hal;
 mod heap;
