@@ -11,6 +11,7 @@ mod gfx;
 mod gpt;
 mod input;
 mod ipc;
+mod wm;
 mod hal;
 mod heap;
 mod memory;

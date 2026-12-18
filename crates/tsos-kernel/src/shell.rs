@@ -292,6 +292,14 @@ pub fn run_shell(
             let _ = writeln!(serial, "=== Traksha OS Syscall ABI v1.0 Gate (Phase 7) ===");
             let _ = writeln!(serial, "  [SYSCALL] ABI={:#x} SEND={} RECV_LEN={} BAD={:#x} -> {}", ver, s_rc, r_len, bad, if ok { "PASS" } else { "FAIL" });
         }
+        "wm" => {
+            let pass = crate::wm::self_test();
+            let cur = crate::wm::active_app();
+            let switches = crate::wm::switch_count();
+            let _ = writeln!(serial, "=== Traksha OS Window Manager (Phase 8) ===");
+            let _ = writeln!(serial, "  [WM] Focus + Z-Order + Cycle : {}", if pass { "PASS" } else { "FAIL" });
+            let _ = writeln!(serial, "  [WM] Active={} Switches={} Apps=Files|Terminal|System|Settings", cur.title(), switches);
+        }
         "ipc" => {
             let (ok, total) = crate::ipc::self_test();
             let _ = writeln!(serial, "=== Traksha OS IPC & Syscall ABI (Phase 7) ===");
