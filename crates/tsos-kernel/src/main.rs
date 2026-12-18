@@ -103,6 +103,56 @@ pub extern "C" fn _start() -> ! {
                 d.bus, d.slot, d.func, d.vendor_id, d.device_id, d.class_id, d.subclass_id, tag
             );
         }
+        let _ = writeln!(f, "");
+        let _ = writeln!(f, "=== LIVE MMIO PROBES (READ-ONLY) ===");
+        for d in pci_devs {
+            if d.class_id == 0x01 && d.subclass_id == 0x08 {
+                let lo = (d.read_bar(0) & !0xF) as u64;
+                let hi = d.read_bar(1) as u64;
+                let bar = lo | (hi << 32);
+                if bar != 0 && bar < 0x1_0000_0000 {
+                    let mmio = (bar + profile.hhdm_offset) as *const u8;
+                    unsafe {
+                        let cap = (mmio.add(0x00) as *const u64).read_volatile();
+                        let vs = (mmio.add(0x08) as *const u32).read_volatile();
+                        let csts = (mmio.add(0x1C) as *const u32).read_volatile();
+                        let maj = (vs >> 16) & 0xFFFF;
+                        let min = (vs >> 8) & 0xFF;
+                        let mqes = (cap & 0xFFFF) + 1;
+                        let rdy = csts & 1;
+                        let _ = writeln!(
+                            f,
+                            "  [NVME {:02X}:{:02X}.{}] BAR0={:#x} v{}.{} MQES={} RDY={}",
+                            d.bus, d.slot, d.func, bar, maj, min, mqes, rdy
+                        );
+                    }
+                } else {
+                    let _ = writeln!(f, "  [NVME {:02X}:{:02X}.{}] BAR0={:#x} (64-bit/skipped)", d.bus, d.slot, d.func, bar);
+                }
+            }
+            if d.class_id == 0x0C && d.subclass_id == 0x03 {
+                let lo = (d.read_bar(0) & !0xF) as u64;
+                let hi = d.read_bar(1) as u64;
+                let bar = lo | (hi << 32);
+                if bar != 0 && bar < 0x1_0000_0000 {
+                    let mmio = (bar + profile.hhdm_offset) as *const u8;
+                    unsafe {
+                        let cap_len = mmio.add(0x00).read_volatile();
+                        let ver = (mmio.add(0x02) as *const u16).read_volatile();
+                        let hcs1 = (mmio.add(0x04) as *const u32).read_volatile();
+                        let slots = hcs1 & 0xFF;
+                        let ports = (hcs1 >> 24) & 0xFF;
+                        let _ = writeln!(
+                            f,
+                            "  [XHCI {:02X}:{:02X}.{}] BAR0={:#x} v{}.{:02x} cap={}B slots={} ports={}",
+                            d.bus, d.slot, d.func, bar, (ver >> 8) & 0xFF, ver & 0xFF, cap_len, slots, ports
+                        );
+                    }
+                } else {
+                    let _ = writeln!(f, "  [XHCI {:02X}:{:02X}.{}] BAR0={:#x} (64-bit/skipped)", d.bus, d.slot, d.func, bar);
+                }
+            }
+        }
         let nist_ok = tsos_vm::sha256::self_test();
         let mut tsvm_ok = 0usize;
         for (bytes, expected) in [
