@@ -7,3 +7,4 @@ pub mod rtc;
 pub mod serial;
 pub mod timer;
 pub mod virtio_net;
+pub mod nvme;
