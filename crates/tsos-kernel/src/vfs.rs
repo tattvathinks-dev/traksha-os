@@ -195,6 +195,39 @@ impl Vfs {
         self.write_raw(0, &sb)
     }
 
+
+    pub fn backend_name(&self) -> &'static str {
+        if self.ahci_disk.is_some() {
+            "AHCI SATA DMA"
+        } else if self.disk_backed {
+            "ATA PIO (Legacy IDE)"
+        } else {
+            "RAM-only"
+        }
+    }
+
+    pub fn disk_stats(&self) -> (usize, usize, usize) {
+        let mut files = 0usize;
+        let mut sectors = 0usize;
+        let mut bytes = 0usize;
+        for (path, data) in &self.files {
+            if path.starts_with("/etc/") || path.starts_with("/apps/") {
+                continue;
+            }
+            if files >= MAX_DISK_FILES { break; }
+            let dlen = core::cmp::min(data.len(), MAX_FILE_BYTES);
+            files += 1;
+            bytes += dlen;
+            sectors += if dlen == 0 { 0 } else { (dlen + 511) / 512 };
+        }
+        (files, sectors, bytes)
+    }
+
+    pub fn copy(&mut self, src: &str, dst: &str) -> Result<bool, &'static str> {
+        let data = self.files.get(src).cloned().ok_or("Source file not found")?;
+        self.write(dst, &data)
+    }
+
     pub fn list(&self) -> impl Iterator<Item = (&String, &Vec<u8>)> {
         self.files.iter()
     }

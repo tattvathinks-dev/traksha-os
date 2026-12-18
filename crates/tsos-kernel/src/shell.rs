@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v2.4.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v2.5.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V2.4.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V2.5.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -270,7 +270,7 @@ pub fn run_shell(
             "ahci-write" => {
                 let mut parts = arg.splitn(2, ' ');
                 let lba: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(100);
-                let text = parts.next().unwrap_or("Traksha OS v2.4.0 AHCI OK");
+                let text = parts.next().unwrap_or("Traksha OS v2.5.0 AHCI OK");
                 crate::hal::x86_64::ahci::write_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, text, &mut serial);
             }
             "ahci-read" => {
@@ -309,6 +309,29 @@ pub fn run_shell(
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "[RING3] ENTERING CPL=3 USER-SPACE..."); }
                 let ok = usermode::run_ring3_test(profile, mem);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "[RING3] SYSCALL + SYS_EXIT OK={}", ok); }
+            }
+            "df" => {
+                let (files, sectors, bytes) = vfs.disk_stats();
+                let _ = writeln!(serial, "  Filesystem : TSFS0002 (64 KiB max/file)");
+                let _ = writeln!(serial, "  Backend    : {}", vfs.backend_name());
+                let _ = writeln!(serial, "  Files Used : {} / 32 persisted", files);
+                let _ = writeln!(serial, "  Data Used  : {} bytes ({} sector(s) @ 512 B)", bytes, sectors);
+                if let Some(ref mut f) = fb {
+                    let _ = writeln!(f, "TSFS0002 ({}): {} FILES, {} B", vfs.backend_name(), files, bytes);
+                }
+            }
+            "cp" => {
+                let mut parts = arg.splitn(2, ' ');
+                match (parts.next(), parts.next()) {
+                    (Some(src), Some(dst)) if !src.is_empty() && !dst.is_empty() => {
+                        match vfs.copy(src, dst) {
+                            Ok(true) => { let _ = writeln!(serial, "Copied {} -> {} (synced)", src, dst); }
+                            Ok(false) => { let _ = writeln!(serial, "Copied {} -> {} (RAM only)", src, dst); }
+                            Err(e) => { let _ = writeln!(serial, "cp failed: {}", e); }
+                        }
+                    }
+                    _ => { let _ = writeln!(serial, "Usage: cp <src> <dst>"); }
+                }
             }
             "ls" => {
                 for (path, data) in vfs.list() {
