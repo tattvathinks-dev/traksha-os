@@ -42,9 +42,7 @@ pub fn scan_root_ports<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W)
     let mut connected_total = 0usize;
     for d in pci_devs {
         if d.class_id == 0x0C && d.subclass_id == 0x03 {
-            let lo = (d.read_bar(0) & !0xF) as u64;
-            let hi = d.read_bar(1) as u64;
-            let bar = lo | (hi << 32);
+            let bar = d.read_bar64(0);
             if bar == 0 || bar >= 0x1_0000_0000 {
                 continue;
             }

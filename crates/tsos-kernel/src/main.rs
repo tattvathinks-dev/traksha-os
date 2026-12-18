@@ -107,9 +107,7 @@ pub extern "C" fn _start() -> ! {
         let _ = writeln!(f, "=== LIVE MMIO PROBES (READ-ONLY) ===");
         for d in pci_devs {
             if d.class_id == 0x01 && d.subclass_id == 0x08 {
-                let lo = (d.read_bar(0) & !0xF) as u64;
-                let hi = d.read_bar(1) as u64;
-                let bar = lo | (hi << 32);
+                let bar = d.read_bar64(0);
                 if bar != 0 && bar < 0x1_0000_0000 {
                     let mmio = (bar + profile.hhdm_offset) as *const u8;
                     unsafe {
@@ -131,9 +129,7 @@ pub extern "C" fn _start() -> ! {
                 }
             }
             if d.class_id == 0x0C && d.subclass_id == 0x03 {
-                let lo = (d.read_bar(0) & !0xF) as u64;
-                let hi = d.read_bar(1) as u64;
-                let bar = lo | (hi << 32);
+                let bar = d.read_bar64(0);
                 if bar != 0 && bar < 0x1_0000_0000 {
                     let mmio = (bar + profile.hhdm_offset) as *const u8;
                     unsafe {

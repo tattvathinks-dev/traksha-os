@@ -61,6 +61,21 @@ impl PciDevice {
         read_u32(self.bus, self.slot, self.func, 0x10 + (index * 4))
     }
 
+    /// Spec-accurate PCI BAR decoder (32-bit vs 64-bit memory BAR; skips I/O BARs).
+    pub fn read_bar64(&self, index: u8) -> u64 {
+        let raw = self.read_bar(index);
+        if (raw & 1) != 0 {
+            return 0; // I/O space BAR
+        }
+        let lo = (raw & !0xF) as u64;
+        if (raw & 0x6) == 0x4 {
+            let hi = self.read_bar(index + 1) as u64;
+            lo | (hi << 32)
+        } else {
+            lo
+        }
+    }
+
     pub fn irq_line(&self) -> u8 {
         (read_u32(self.bus, self.slot, self.func, 0x3C) & 0xFF) as u8
     }
