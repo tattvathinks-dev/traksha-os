@@ -558,3 +558,167 @@ pub fn write_lba_cmd<W: Write>(
     }
     let _ = writeln!(out, "[AHCI-DMA] No online SATA drive found.");
 }
+
+#[derive(Copy, Clone)]
+pub struct AhciDisk {
+    pub pbase: *mut u32,
+    pub hhdm: u64,
+    pub clb_phys: u64,
+    pub fb_phys: u64,
+    pub ct_phys: u64,
+}
+
+impl AhciDisk {
+    pub fn open_first(
+        pci_devs: &[PciDevice],
+        mem: &mut AdaptiveMemoryManager,
+        hhdm: u64,
+    ) -> Option<Self> {
+        for d in pci_devs {
+            if d.class_id == 0x01 && d.subclass_id == 0x06 {
+                let abar = d.read_bar(5) & !0xF;
+                if abar == 0 { continue; }
+                pci::enable_bus_master(d);
+                let mmio = (abar as u64 + hhdm) as *mut u32;
+                unsafe {
+                    let ghc = mmio.byte_add(HBA_GHC).read_volatile();
+                    if (ghc & (1 << 31)) == 0 {
+                        mmio.byte_add(HBA_GHC).write_volatile(ghc | (1 << 31));
+                    }
+                    let pi = mmio.byte_add(HBA_PI).read_volatile();
+                    for port in 0..32u32 {
+                        if (pi & (1 << port)) != 0 {
+                            let pbase = port_base(mmio, port);
+                            if (pbase.byte_add(PORT_SSTS).read_volatile() & 0x0F) == 3
+                                && pbase.byte_add(PORT_SIG).read_volatile() == SIG_ATA
+                            {
+                                let clb_phys = mem.alloc_frame()?;
+                                let fb_phys = mem.alloc_frame()?;
+                                let ct_phys = mem.alloc_frame()?;
+                                return Some(Self { pbase, hhdm, clb_phys, fb_phys, ct_phys });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn read_sector(&self, lba: u64, out: &mut [u8; 512]) -> bool {
+        let buf_phys = self.ct_phys + 0x200;
+        unsafe {
+            core::ptr::write_bytes((self.clb_phys + self.hhdm) as *mut u8, 0, 4096);
+            core::ptr::write_bytes((self.fb_phys + self.hhdm) as *mut u8, 0, 4096);
+            core::ptr::write_bytes((self.ct_phys + self.hhdm) as *mut u8, 0, 4096);
+            stop_cmd(self.pbase);
+            self.pbase.byte_add(PORT_CLB).write_volatile(self.clb_phys as u32);
+            self.pbase.byte_add(PORT_CLBU).write_volatile((self.clb_phys >> 32) as u32);
+            self.pbase.byte_add(PORT_FB).write_volatile(self.fb_phys as u32);
+            self.pbase.byte_add(PORT_FBU).write_volatile((self.fb_phys >> 32) as u32);
+            self.pbase.byte_add(PORT_IS).write_volatile(u32::MAX);
+
+            let hdr = (self.clb_phys + self.hhdm) as *mut CmdHeader;
+            (*hdr).flags = (core::mem::size_of::<FisRegH2D>() / 4) as u16;
+            (*hdr).prdtl = 1;
+            (*hdr).prdbc = 0;
+            (*hdr).ctba = self.ct_phys as u32;
+            (*hdr).ctbau = (self.ct_phys >> 32) as u32;
+
+            let prdt = (self.ct_phys + self.hhdm + 0x80) as *mut PrdtEntry;
+            (*prdt).dba = buf_phys as u32;
+            (*prdt).dbau = (buf_phys >> 32) as u32;
+            (*prdt).dbc = 511;
+
+            let fis = (self.ct_phys + self.hhdm) as *mut FisRegH2D;
+            (*fis).fis_type = 0x27;
+            (*fis).pm_c = 0x80;
+            (*fis).command = 0x25;
+            (*fis).device = 0x40;
+            (*fis).lba0 = (lba & 0xFF) as u8;
+            (*fis).lba1 = ((lba >> 8) & 0xFF) as u8;
+            (*fis).lba2 = ((lba >> 16) & 0xFF) as u8;
+            (*fis).lba3 = ((lba >> 24) & 0xFF) as u8;
+            (*fis).lba4 = ((lba >> 32) & 0xFF) as u8;
+            (*fis).lba5 = ((lba >> 40) & 0xFF) as u8;
+            (*fis).count_lo = 1;
+
+            start_cmd(self.pbase);
+            for _ in 0..1_000_000 {
+                if (self.pbase.byte_add(PORT_TFD).read_volatile() & (TFD_BSY | TFD_DRQ)) == 0 { break; }
+                core::hint::spin_loop();
+            }
+            fence(Ordering::SeqCst);
+            self.pbase.byte_add(PORT_CI).write_volatile(1);
+            for _ in 0..5_000_000 {
+                if (self.pbase.byte_add(PORT_IS).read_volatile() & IS_TFES) != 0 { return false; }
+                if (self.pbase.byte_add(PORT_CI).read_volatile() & 1) == 0 {
+                    fence(Ordering::SeqCst);
+                    let src = core::slice::from_raw_parts((buf_phys + self.hhdm) as *const u8, 512);
+                    out.copy_from_slice(src);
+                    return true;
+                }
+                core::hint::spin_loop();
+            }
+            false
+        }
+    }
+
+    pub fn write_sector(&self, lba: u64, data: &[u8; 512]) -> bool {
+        let buf_phys = self.ct_phys + 0x200;
+        unsafe {
+            core::ptr::write_bytes((self.clb_phys + self.hhdm) as *mut u8, 0, 4096);
+            core::ptr::write_bytes((self.fb_phys + self.hhdm) as *mut u8, 0, 4096);
+            core::ptr::write_bytes((self.ct_phys + self.hhdm) as *mut u8, 0, 4096);
+            core::ptr::copy_nonoverlapping(data.as_ptr(), (buf_phys + self.hhdm) as *mut u8, 512);
+            stop_cmd(self.pbase);
+            self.pbase.byte_add(PORT_CLB).write_volatile(self.clb_phys as u32);
+            self.pbase.byte_add(PORT_CLBU).write_volatile((self.clb_phys >> 32) as u32);
+            self.pbase.byte_add(PORT_FB).write_volatile(self.fb_phys as u32);
+            self.pbase.byte_add(PORT_FBU).write_volatile((self.fb_phys >> 32) as u32);
+            self.pbase.byte_add(PORT_IS).write_volatile(u32::MAX);
+
+            let hdr = (self.clb_phys + self.hhdm) as *mut CmdHeader;
+            (*hdr).flags = ((core::mem::size_of::<FisRegH2D>() / 4) as u16) | (1 << 6);
+            (*hdr).prdtl = 1;
+            (*hdr).prdbc = 0;
+            (*hdr).ctba = self.ct_phys as u32;
+            (*hdr).ctbau = (self.ct_phys >> 32) as u32;
+
+            let prdt = (self.ct_phys + self.hhdm + 0x80) as *mut PrdtEntry;
+            (*prdt).dba = buf_phys as u32;
+            (*prdt).dbau = (buf_phys >> 32) as u32;
+            (*prdt).dbc = 511;
+
+            let fis = (self.ct_phys + self.hhdm) as *mut FisRegH2D;
+            (*fis).fis_type = 0x27;
+            (*fis).pm_c = 0x80;
+            (*fis).command = 0x35;
+            (*fis).device = 0x40;
+            (*fis).lba0 = (lba & 0xFF) as u8;
+            (*fis).lba1 = ((lba >> 8) & 0xFF) as u8;
+            (*fis).lba2 = ((lba >> 16) & 0xFF) as u8;
+            (*fis).lba3 = ((lba >> 24) & 0xFF) as u8;
+            (*fis).lba4 = ((lba >> 32) & 0xFF) as u8;
+            (*fis).lba5 = ((lba >> 40) & 0xFF) as u8;
+            (*fis).count_lo = 1;
+
+            start_cmd(self.pbase);
+            for _ in 0..1_000_000 {
+                if (self.pbase.byte_add(PORT_TFD).read_volatile() & (TFD_BSY | TFD_DRQ)) == 0 { break; }
+                core::hint::spin_loop();
+            }
+            fence(Ordering::SeqCst);
+            self.pbase.byte_add(PORT_CI).write_volatile(1);
+            for _ in 0..5_000_000 {
+                if (self.pbase.byte_add(PORT_IS).read_volatile() & IS_TFES) != 0 { return false; }
+                if (self.pbase.byte_add(PORT_CI).read_volatile() & 1) == 0 {
+                    fence(Ordering::SeqCst);
+                    return true;
+                }
+                core::hint::spin_loop();
+            }
+            false
+        }
+    }
+}

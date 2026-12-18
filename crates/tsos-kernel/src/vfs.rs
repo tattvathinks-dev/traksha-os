@@ -6,7 +6,8 @@ use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 use tsos_vm::{APP_ADAPT, APP_CALC, APP_SYSINFO};
 
 use crate::discovery::{BootMode, HardwareProfile};
-use crate::hal::x86_64::ata;
+use crate::hal::x86_64::{ahci::AhciDisk, ata, pci::PciDevice};
+use crate::memory::AdaptiveMemoryManager;
 
 const TSFS_MAGIC: &[u8; 8] = b"TSFS0001";
 const MAX_DISK_FILES: usize = 32;
@@ -16,6 +17,7 @@ pub struct Vfs {
     max_files: usize,
     pub disk_backed: bool,
     pub loaded_from_disk: usize,
+    ahci_disk: Option<AhciDisk>,
 }
 
 impl Vfs {
@@ -74,7 +76,45 @@ impl Vfs {
             max_files,
             disk_backed,
             loaded_from_disk,
+            ahci_disk: None,
         }
+    }
+
+
+    pub fn try_mount_ahci(
+        &mut self,
+        pci_devs: &[PciDevice],
+        mem: &mut AdaptiveMemoryManager,
+        hhdm: u64,
+    ) -> bool {
+        if self.disk_backed {
+            return false;
+        }
+        let disk = match AhciDisk::open_first(pci_devs, mem, hhdm) {
+            Some(d) => d,
+            None => return false,
+        };
+        let mut sb = [0u8; 512];
+        if disk.read_sector(0, &mut sb) && &sb[0..8] == TSFS_MAGIC {
+            let count = u32::from_le_bytes([sb[8], sb[9], sb[10], sb[11]]) as usize;
+            for idx in 0..core::cmp::min(count, MAX_DISK_FILES) {
+                let mut sec = [0u8; 512];
+                if disk.read_sector((idx + 1) as u64, &mut sec) {
+                    let name_end = sec[0..64].iter().position(|&b| b == 0).unwrap_or(64);
+                    if let Ok(name) = core::str::from_utf8(&sec[0..name_end]) {
+                        let len = u32::from_le_bytes([sec[64], sec[65], sec[66], sec[67]]) as usize;
+                        let data_len = core::cmp::min(len, 444);
+                        if !name.is_empty() && name != "/etc/identity" {
+                            self.files.insert(name.to_string(), sec[68..68 + data_len].to_vec());
+                            self.loaded_from_disk += 1;
+                        }
+                    }
+                }
+            }
+        }
+        self.ahci_disk = Some(disk);
+        self.disk_backed = true;
+        true
     }
 
     pub fn sync_disk(&self) -> bool {
@@ -96,14 +136,14 @@ impl Vfs {
             let dlen = core::cmp::min(data.len(), 444);
             sec[64..68].copy_from_slice(&(dlen as u32).to_le_bytes());
             sec[68..68 + dlen].copy_from_slice(&data[0..dlen]);
-            ata::write_sector((count + 1) as u32, &sec);
+            if let Some(ref d) = self.ahci_disk { d.write_sector((count + 1) as u64, &sec); } else { ata::write_sector((count + 1) as u32, &sec); }
             count += 1;
         }
 
         let mut sb = [0u8; 512];
         sb[0..8].copy_from_slice(TSFS_MAGIC);
         sb[8..12].copy_from_slice(&(count as u32).to_le_bytes());
-        ata::write_sector(0, &sb)
+        if let Some(ref d) = self.ahci_disk { d.write_sector(0, &sb) } else { ata::write_sector(0, &sb) }
     }
 
     pub fn list(&self) -> impl Iterator<Item = (&String, &Vec<u8>)> {

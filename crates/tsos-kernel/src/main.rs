@@ -53,6 +53,7 @@ pub extern "C" fn _start() -> ! {
     }; 16];
     let pci_count = pci::scan_bus0(&mut pci_buf);
     let pci_devs = &pci_buf[..pci_count];
+    let _ahci_mounted = vfs.try_mount_ahci(pci_devs, &mut mem, profile.hhdm_offset);
 
     let nic = if profile.boot_mode != BootMode::Embedded {
         VirtioNet::init(pci_devs, &mut mem, profile.hhdm_offset)
