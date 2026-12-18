@@ -423,3 +423,138 @@ pub fn read_lba_cmd<W: Write>(
     }
     let _ = writeln!(out, "[AHCI-DMA] No online SATA drive found.");
 }
+
+fn write_sector_dma(
+    pbase: *mut u32,
+    mem: &mut AdaptiveMemoryManager,
+    hhdm: u64,
+    lba: u64,
+    data: &[u8; 512],
+) -> Result<(), &'static str> {
+    let clb_phys = mem.alloc_frame().ok_or("out of DMA frames (CLB)")?;
+    let fb_phys = mem.alloc_frame().ok_or("out of DMA frames (FB)")?;
+    let ct_phys = mem.alloc_frame().ok_or("out of DMA frames (CT)")?;
+    let buf_phys = ct_phys + 0x200;
+
+    unsafe {
+        core::ptr::write_bytes((clb_phys + hhdm) as *mut u8, 0, 4096);
+        core::ptr::write_bytes((fb_phys + hhdm) as *mut u8, 0, 4096);
+        core::ptr::write_bytes((ct_phys + hhdm) as *mut u8, 0, 4096);
+        core::ptr::copy_nonoverlapping(data.as_ptr(), (buf_phys + hhdm) as *mut u8, 512);
+
+        stop_cmd(pbase);
+        pbase.byte_add(PORT_CLB).write_volatile(clb_phys as u32);
+        pbase.byte_add(PORT_CLBU).write_volatile((clb_phys >> 32) as u32);
+        pbase.byte_add(PORT_FB).write_volatile(fb_phys as u32);
+        pbase.byte_add(PORT_FBU).write_volatile((fb_phys >> 32) as u32);
+        pbase.byte_add(PORT_IS).write_volatile(u32::MAX);
+
+        let hdr = (clb_phys + hhdm) as *mut CmdHeader;
+        // CFL = 5 DWORDs | W bit (bit 6 = 0x40) for Host-to-Device DMA Write
+        (*hdr).flags = ((core::mem::size_of::<FisRegH2D>() / 4) as u16) | (1 << 6);
+        (*hdr).prdtl = 1;
+        (*hdr).prdbc = 0;
+        (*hdr).ctba = ct_phys as u32;
+        (*hdr).ctbau = (ct_phys >> 32) as u32;
+
+        let prdt = (ct_phys + hhdm + 0x80) as *mut PrdtEntry;
+        (*prdt).dba = buf_phys as u32;
+        (*prdt).dbau = (buf_phys >> 32) as u32;
+        (*prdt).dbc = 511;
+
+        let fis = (ct_phys + hhdm) as *mut FisRegH2D;
+        (*fis).fis_type = 0x27;
+        (*fis).pm_c = 0x80;
+        (*fis).command = 0x35; // WRITE DMA EXT (LBA48)
+        (*fis).device = 0x40;  // LBA mode
+        (*fis).lba0 = (lba & 0xFF) as u8;
+        (*fis).lba1 = ((lba >> 8) & 0xFF) as u8;
+        (*fis).lba2 = ((lba >> 16) & 0xFF) as u8;
+        (*fis).lba3 = ((lba >> 24) & 0xFF) as u8;
+        (*fis).lba4 = ((lba >> 32) & 0xFF) as u8;
+        (*fis).lba5 = ((lba >> 40) & 0xFF) as u8;
+        (*fis).count_lo = 1;
+        (*fis).count_hi = 0;
+
+        start_cmd(pbase);
+
+        let mut ready = false;
+        for _ in 0..1_000_000 {
+            if (pbase.byte_add(PORT_TFD).read_volatile() & (TFD_BSY | TFD_DRQ)) == 0 {
+                ready = true;
+                break;
+            }
+            core::hint::spin_loop();
+        }
+        if !ready { return Err("port busy timeout"); }
+
+        fence(Ordering::SeqCst);
+        pbase.byte_add(PORT_CI).write_volatile(1);
+
+        let mut done = false;
+        for _ in 0..5_000_000 {
+            if (pbase.byte_add(PORT_IS).read_volatile() & IS_TFES) != 0 {
+                return Err("AHCI write error");
+            }
+            if (pbase.byte_add(PORT_CI).read_volatile() & 1) == 0 {
+                done = true;
+                break;
+            }
+            core::hint::spin_loop();
+        }
+        if !done { return Err("AHCI write DMA timeout"); }
+
+        fence(Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+pub fn write_lba_cmd<W: Write>(
+    pci_devs: &[PciDevice],
+    mem: &mut AdaptiveMemoryManager,
+    hhdm: u64,
+    lba: u64,
+    text: &str,
+    out: &mut W,
+) {
+    let mut sec = [0u8; 512];
+    let bytes = text.as_bytes();
+    let n = bytes.len().min(512);
+    sec[..n].copy_from_slice(&bytes[..n]);
+
+    for d in pci_devs {
+        if d.class_id == 0x01 && d.subclass_id == 0x06 {
+            let abar = d.read_bar(5) & !0xF;
+            if abar == 0 { continue; }
+            pci::enable_bus_master(d);
+            let mmio = (abar as u64 + hhdm) as *mut u32;
+            unsafe {
+                let ghc = mmio.byte_add(HBA_GHC).read_volatile();
+                if (ghc & (1 << 31)) == 0 {
+                    mmio.byte_add(HBA_GHC).write_volatile(ghc | (1 << 31));
+                }
+                let pi = mmio.byte_add(HBA_PI).read_volatile();
+                for port in 0..32u32 {
+                    if (pi & (1 << port)) != 0 {
+                        let pbase = port_base(mmio, port);
+                        if (pbase.byte_add(PORT_SSTS).read_volatile() & 0x0F) == 3
+                            && pbase.byte_add(PORT_SIG).read_volatile() == SIG_ATA
+                        {
+                            match write_sector_dma(pbase, mem, hhdm, lba, &sec) {
+                                Ok(()) => {
+                                    let _ = writeln!(out, "[AHCI-DMA] Wrote Port {} LBA {} ({} B OK)", port, lba, n);
+                                    return;
+                                }
+                                Err(e) => {
+                                    let _ = writeln!(out, "[AHCI-DMA] Write Port {} LBA {} failed: {}", port, lba, e);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = writeln!(out, "[AHCI-DMA] No online SATA drive found.");
+}
