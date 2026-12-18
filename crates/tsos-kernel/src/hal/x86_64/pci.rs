@@ -76,6 +76,11 @@ impl PciDevice {
         }
     }
 
+    /// Returns PCI Programming Interface byte (offset 0x09) — e.g. 0x30 for xHCI, 0x40 for USB4 NHI.
+    pub fn prog_if(&self) -> u8 {
+        ((read_u32(self.bus, self.slot, self.func, 0x08) >> 8) & 0xFF) as u8
+    }
+
     pub fn irq_line(&self) -> u8 {
         (read_u32(self.bus, self.slot, self.func, 0x3C) & 0xFF) as u8
     }

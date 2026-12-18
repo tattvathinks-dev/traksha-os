@@ -128,7 +128,7 @@ pub extern "C" fn _start() -> ! {
                     let _ = writeln!(f, "  [NVME {:02X}:{:02X}.{}] BAR0={:#x} (unmapped)", d.bus, d.slot, d.func, bar);
                 }
             }
-            if d.class_id == 0x0C && d.subclass_id == 0x03 {
+            if d.class_id == 0x0C && d.subclass_id == 0x03 && d.prog_if() == 0x30 {
                 let bar = d.read_bar64(0);
                 if let Some(mmio) = crate::hal::x86_64::mmio::map_mmio(bar, 0x1000, &mut mem, profile.hhdm_offset) {
                     unsafe {

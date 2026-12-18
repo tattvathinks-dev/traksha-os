@@ -4,7 +4,7 @@ use crate::hal::x86_64::pci::{self, PciDevice};
 pub fn probe<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize {
     let mut count = 0usize;
     for d in pci_devs {
-        if d.class_id == 0x0C && d.subclass_id == 0x03 {
+        if d.class_id == 0x0C && d.subclass_id == 0x03 && d.prog_if() == 0x30 {
             count += 1;
             let bar0_lo = (d.read_bar(0) & !0xF) as u64;
             let bar0_hi = d.read_bar(1) as u64;
@@ -41,7 +41,7 @@ pub fn probe<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize 
 pub fn scan_root_ports<W: Write>(pci_devs: &[PciDevice], mem: &mut crate::memory::AdaptiveMemoryManager, hhdm: u64, out: &mut W) -> usize {
     let mut connected_total = 0usize;
     for d in pci_devs {
-        if d.class_id == 0x0C && d.subclass_id == 0x03 {
+        if d.class_id == 0x0C && d.subclass_id == 0x03 && d.prog_if() == 0x30 {
             let bar = d.read_bar64(0);
             let mmio = match crate::hal::x86_64::mmio::map_mmio(bar, 0x1000, mem, hhdm) {
                 Some(ptr) => ptr,

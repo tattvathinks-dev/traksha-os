@@ -19,7 +19,15 @@ pub fn probe_summary<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) {
             (0x10EC, 0x525A) => ("Realtek RTS525A SD", false),
             _ => continue,
         };
-        let bar = d.read_bar64(0);
+        let mut bar = d.read_bar64(0);
+        let mut bar_label = "BAR0";
+        if bar == 0 {
+            let b1 = d.read_bar64(1);
+            if b1 != 0 {
+                bar = b1;
+                bar_label = "BAR1";
+            }
+        }
         let irq_mode = d.irq_mode_label();
         if is_i2c && bar != 0 && bar < 0x1_0000_0000 {
             let mmio = (bar + hhdm) as *const u8;
@@ -36,8 +44,8 @@ pub fn probe_summary<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) {
         } else {
             let _ = writeln!(
                 out,
-                "  [TGL  {:02X}:{:02X}.{}] {} | BAR0={:#x} IRQ={}",
-                d.bus, d.slot, d.func, label, bar, irq_mode
+                "  [TGL  {:02X}:{:02X}.{}] {} | {}={:#x} IRQ={}",
+                d.bus, d.slot, d.func, label, bar_label, bar, irq_mode
             );
         }
         found += 1;
