@@ -38,15 +38,15 @@ pub fn probe<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize 
 }
 
 /// Read-only xHCI Root-Hub PORTSC scanner (reports connected USB devices & speeds).
-pub fn scan_root_ports<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize {
+pub fn scan_root_ports<W: Write>(pci_devs: &[PciDevice], mem: &mut crate::memory::AdaptiveMemoryManager, hhdm: u64, out: &mut W) -> usize {
     let mut connected_total = 0usize;
     for d in pci_devs {
         if d.class_id == 0x0C && d.subclass_id == 0x03 {
             let bar = d.read_bar64(0);
-            if bar == 0 || bar >= 0x1_0000_0000 {
-                continue;
-            }
-            let mmio = (bar + hhdm) as *const u8;
+            let mmio = match crate::hal::x86_64::mmio::map_mmio(bar, 0x1000, mem, hhdm) {
+                Some(ptr) => ptr,
+                None => continue,
+            };
             unsafe {
                 let cap_len = mmio.add(0x00).read_volatile() as usize;
                 let hcs1 = (mmio.add(0x04) as *const u32).read_volatile();
