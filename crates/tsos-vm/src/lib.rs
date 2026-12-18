@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod sha256;
+
 use core::fmt::Write;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 
