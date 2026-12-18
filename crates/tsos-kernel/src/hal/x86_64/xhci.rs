@@ -1,26 +1,31 @@
 use core::fmt::Write;
+use crate::hal::x86_64::mmio;
 use crate::hal::x86_64::pci::{self, PciDevice};
+use crate::memory::AdaptiveMemoryManager;
+
+const TRB_TYPE_NOOP_CMD: u32 = 23;
+const TRB_TYPE_CMD_COMPLETION: u32 = 33;
 
 pub fn probe<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize {
     let mut count = 0usize;
     for d in pci_devs {
         if d.class_id == 0x0C && d.subclass_id == 0x03 && d.prog_if() == 0x30 {
             count += 1;
-            let bar0_lo = (d.read_bar(0) & !0xF) as u64;
-            let bar0_hi = d.read_bar(1) as u64;
-            let bar_phys = bar0_lo | (bar0_hi << 32);
+            let bar_phys = d.read_bar64(0);
             let _ = writeln!(
                 out,
-                "  [USB]     00:{:02x}.{} [{:04x}:{:04x}] USB xHCI | BAR0={:#x} IRQ={}",
-                d.slot, d.func, d.vendor_id, d.device_id, bar_phys, d.irq_line()
+                "  [USB]     {:02x}:{:02x}.{} [{:04x}:{:04x}] USB xHCI | BAR0={:#x} IRQ={}",
+                d.bus, d.slot, d.func, d.vendor_id, d.device_id, bar_phys, d.irq_mode_label()
             );
-            if bar_phys == 0 { continue; }
+            if bar_phys == 0 || bar_phys >= 0x1_0000_0000 {
+                continue;
+            }
             pci::enable_bus_master(d);
-            let mmio = (bar_phys + hhdm) as *const u8;
+            let mmio_ptr = (bar_phys + hhdm) as *const u8;
             unsafe {
-                let cap_len = mmio.add(0x00).read_volatile();
-                let hci_ver = (mmio.add(0x02) as *const u16).read_volatile();
-                let hcsparams1 = (mmio.add(0x04) as *const u32).read_volatile();
+                let cap_len = mmio_ptr.add(0x00).read_volatile();
+                let hci_ver = (mmio_ptr.add(0x02) as *const u16).read_volatile();
+                let hcsparams1 = (mmio_ptr.add(0x04) as *const u32).read_volatile();
                 let max_slots = hcsparams1 & 0xFF;
                 let max_intrs = (hcsparams1 >> 8) & 0x7FF;
                 let max_ports = (hcsparams1 >> 24) & 0xFF;
@@ -38,20 +43,25 @@ pub fn probe<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize 
 }
 
 /// Read-only xHCI Root-Hub PORTSC scanner (reports connected USB devices & speeds).
-pub fn scan_root_ports<W: Write>(pci_devs: &[PciDevice], mem: &mut crate::memory::AdaptiveMemoryManager, hhdm: u64, out: &mut W) -> usize {
+pub fn scan_root_ports<W: Write>(
+    pci_devs: &[PciDevice],
+    mem: &mut AdaptiveMemoryManager,
+    hhdm: u64,
+    out: &mut W,
+) -> usize {
     let mut connected_total = 0usize;
     for d in pci_devs {
         if d.class_id == 0x0C && d.subclass_id == 0x03 && d.prog_if() == 0x30 {
             let bar = d.read_bar64(0);
-            let mmio = match crate::hal::x86_64::mmio::map_mmio(bar, 0x1000, mem, hhdm) {
+            let mmio_ptr = match mmio::map_mmio(bar, 0x1000, mem, hhdm) {
                 Some(ptr) => ptr,
                 None => continue,
             };
             unsafe {
-                let cap_len = mmio.add(0x00).read_volatile() as usize;
-                let hcs1 = (mmio.add(0x04) as *const u32).read_volatile();
+                let cap_len = mmio_ptr.add(0x00).read_volatile() as usize;
+                let hcs1 = (mmio_ptr.add(0x04) as *const u32).read_volatile();
                 let max_ports = ((hcs1 >> 24) & 0xFF) as usize;
-                let op_base = mmio.add(cap_len);
+                let op_base = mmio_ptr.add(cap_len);
                 let mut active = 0usize;
                 for port in 0..max_ports.min(16) {
                     let portsc = (op_base.add(0x400 + port * 0x10) as *const u32).read_volatile();
@@ -86,4 +96,141 @@ pub fn scan_root_ports<W: Write>(pci_devs: &[PciDevice], mem: &mut crate::memory
         }
     }
     connected_total
+}
+
+/// Resets the first xHCI controller, sets up DCBAA/Command/Event rings, and sends a NO-OP command.
+pub fn init_and_noop<W: Write>(
+    pci_devs: &[PciDevice],
+    mem: &mut AdaptiveMemoryManager,
+    hhdm: u64,
+    out: &mut W,
+) -> bool {
+    let Some(d) = pci_devs
+        .iter()
+        .find(|d| d.class_id == 0x0C && d.subclass_id == 0x03 && d.prog_if() == 0x30)
+    else {
+        return false;
+    };
+    let bar = d.read_bar64(0);
+    let Some(cap_ro) = mmio::map_mmio(bar, 0x4000, mem, hhdm) else {
+        let _ = writeln!(out, "  [XHCI RING] MMIO map failed");
+        return false;
+    };
+    let cap_base = cap_ro as *mut u8;
+    pci::enable_bus_master(d);
+
+    let (Some(dcbaa_phys), Some(cmd_phys), Some(evt_phys), Some(erst_phys)) = (
+        mem.alloc_frame(),
+        mem.alloc_frame(),
+        mem.alloc_frame(),
+        mem.alloc_frame(),
+    ) else {
+        let _ = writeln!(out, "  [XHCI RING] Out of DMA frames");
+        return false;
+    };
+
+    unsafe {
+        core::ptr::write_bytes((dcbaa_phys + hhdm) as *mut u8, 0, 4096);
+        core::ptr::write_bytes((cmd_phys + hhdm) as *mut u8, 0, 4096);
+        core::ptr::write_bytes((evt_phys + hhdm) as *mut u8, 0, 4096);
+        core::ptr::write_bytes((erst_phys + hhdm) as *mut u8, 0, 4096);
+
+        let cap_len = cap_base.add(0x00).read_volatile() as usize;
+        let hcs1 = (cap_base.add(0x04) as *const u32).read_volatile();
+        let max_slots = (hcs1 & 0xFF).min(64);
+        let dboff = ((cap_base.add(0x14) as *const u32).read_volatile() & !0x3) as usize;
+        let rtsoff = ((cap_base.add(0x18) as *const u32).read_volatile() & !0x1F) as usize;
+
+        let op_base = cap_base.add(cap_len);
+        let usbcmd = op_base.add(0x00) as *mut u32;
+        let usbsts = op_base.add(0x04) as *const u32;
+        let crcr = op_base.add(0x18) as *mut u64;
+        let dcbaap = op_base.add(0x30) as *mut u64;
+        let config = op_base.add(0x38) as *mut u32;
+
+        // 1. Stop controller if running
+        let cmd_val = usbcmd.read_volatile();
+        usbcmd.write_volatile(cmd_val & !1);
+        let mut t = 0u32;
+        while (usbsts.read_volatile() & 1) == 0 && t < 2_000_000 {
+            core::hint::spin_loop();
+            t += 1;
+        }
+
+        // 2. Host Controller Reset (HCRST = bit 1)
+        usbcmd.write_volatile(1 << 1);
+        let mut t2 = 0u32;
+        while ((usbcmd.read_volatile() & (1 << 1)) != 0 || (usbsts.read_volatile() & (1 << 11)) != 0)
+            && t2 < 5_000_000
+        {
+            core::hint::spin_loop();
+            t2 += 1;
+        }
+        if (usbsts.read_volatile() & (1 << 11)) != 0 {
+            let _ = writeln!(out, "  [XHCI RING] Timeout waiting for CNR=0");
+            return false;
+        }
+
+        // 3. Program MaxSlotsEn, DCBAAP, Command Ring (RCS=1)
+        config.write_volatile(max_slots);
+        dcbaap.write_volatile(dcbaa_phys);
+        crcr.write_volatile(cmd_phys | 1);
+
+        // 4. Program Event Ring Segment Table (1 segment, 64 TRBs)
+        let erst = (erst_phys + hhdm) as *mut u64;
+        erst.add(0).write_volatile(evt_phys);
+        erst.add(1).write_volatile(64);
+
+        let ir0 = cap_base.add(rtsoff + 0x20);
+        (ir0.add(0x08) as *mut u32).write_volatile(1);         // ERSTSZ
+        (ir0.add(0x18) as *mut u64).write_volatile(evt_phys);  // ERDP
+        (ir0.add(0x10) as *mut u64).write_volatile(erst_phys); // ERSTBA
+
+        // 5. Start xHCI controller (Run/Stop = 1)
+        usbcmd.write_volatile(1);
+        let mut t3 = 0u32;
+        while (usbsts.read_volatile() & 1) != 0 && t3 < 2_000_000 {
+            core::hint::spin_loop();
+            t3 += 1;
+        }
+
+        // 6. Enqueue NO-OP Command TRB (type=23, cycle=1)
+        let cmd_trb = (cmd_phys + hhdm) as *mut u32;
+        cmd_trb.add(0).write_volatile(0);
+        cmd_trb.add(1).write_volatile(0);
+        cmd_trb.add(2).write_volatile(0);
+        cmd_trb.add(3).write_volatile((TRB_TYPE_NOOP_CMD << 10) | 1);
+
+        // 7. Ring Host Controller Doorbell 0 (Command Ring)
+        (cap_base.add(dboff) as *mut u32).write_volatile(0);
+
+        // 8. Poll Event Ring TRB 0 for Cycle bit = 1
+        let evt_trb = (evt_phys + hhdm) as *const u32;
+        let mut t4 = 0u32;
+        let mut dw3 = 0u32;
+        while t4 < 5_000_000 {
+            dw3 = evt_trb.add(3).read_volatile();
+            if (dw3 & 1) == 1 {
+                break;
+            }
+            core::hint::spin_loop();
+            t4 += 1;
+        }
+        if (dw3 & 1) != 1 {
+            let _ = writeln!(out, "  [XHCI RING] NO-OP event timeout");
+            return false;
+        }
+        let trb_type = (dw3 >> 10) & 0x3F;
+        let cc = (evt_trb.add(2).read_volatile() >> 24) & 0xFF;
+        let ok = trb_type == TRB_TYPE_CMD_COMPLETION && cc == 1;
+        let _ = writeln!(
+            out,
+            "  [XHCI RING] NO-OP {} | TYPE={} CC={} SLOTS={}",
+            if ok { "PASS" } else { "FAIL" },
+            trb_type,
+            cc,
+            max_slots
+        );
+        ok
+    }
 }
