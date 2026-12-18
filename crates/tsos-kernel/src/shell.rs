@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v2.0.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v2.1.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V2.0.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V2.1.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -91,7 +91,7 @@ pub fn run_shell(
 
         match cmd {
             "help" => {
-                let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - lspci | storage | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";
+                let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - lspci | storage | ahci-read [lba] | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
             }
@@ -266,6 +266,10 @@ pub fn run_shell(
                         let _ = writeln!(f, "  00:{:02X} [{:04X}:{:04X}] {}", d.slot, d.vendor_id, d.device_id, d.label());
                     }
                 }
+            }
+            "ahci-read" => {
+                let lba: u64 = arg.parse().unwrap_or(0);
+                crate::hal::x86_64::ahci::read_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, &mut serial);
             }
             "storage" => {
                 crate::hal::x86_64::ahci::probe_and_identify(pci_devs, mem, profile.hhdm_offset, &mut serial, &mut fb);
