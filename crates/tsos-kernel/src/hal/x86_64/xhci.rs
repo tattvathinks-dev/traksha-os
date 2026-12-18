@@ -492,13 +492,17 @@ pub fn init_and_noop<W: Write>(
                 let cfg = core::slice::from_raw_parts(desc_buf, 64);
                 let mut off = 0usize;
                 let mut found_if = false;
+                let mut cfg_val = 0u8;
+                let mut found_ep = false;
                 while off + 2 <= cfg.len() {
                     let dlen = cfg[off] as usize;
                     let dtype = cfg[off + 1];
                     if dlen < 2 || off + dlen > cfg.len() {
                         break;
                     }
-                    if dtype == 4 && dlen >= 9 {
+                    if dtype == 2 && dlen >= 9 && cfg_val == 0 {
+                        cfg_val = cfg[off + 5];
+                    } else if dtype == 4 && dlen >= 9 && !found_if {
                         let ic = cfg[off + 5];
                         let isc = cfg[off + 6];
                         let ip = cfg[off + 7];
@@ -517,7 +521,26 @@ pub fn init_and_noop<W: Write>(
                             role, ic, isc, ip
                         );
                         found_if = true;
-                        break;
+                    } else if dtype == 5 && dlen >= 7 && !found_ep {
+                        let ep_addr = cfg[off + 2];
+                        let ep_attr = cfg[off + 3] & 0x03;
+                        let max_pkt = u16::from_le_bytes([cfg[off + 4], cfg[off + 5]]);
+                        let interval = cfg[off + 6];
+                        let is_in = (ep_addr & 0x80) != 0;
+                        let ep_type = match ep_attr {
+                            0 => "CTRL",
+                            1 => "ISOC",
+                            2 => "BULK",
+                            _ => "INTR",
+                        };
+                        if is_in {
+                            let _ = writeln!(
+                                out,
+                                "  [USB EP] IN={:#04X} TYPE={} MAXPKT={}B INTERVAL={} CFG={}",
+                                ep_addr, ep_type, max_pkt, interval, cfg_val
+                            );
+                            found_ep = true;
+                        }
                     }
                     off += dlen;
                 }

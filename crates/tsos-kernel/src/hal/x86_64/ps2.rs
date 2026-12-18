@@ -27,7 +27,15 @@ pub fn try_read_byte() -> Option<u8> {
             None
         }
         s if (s & 0x80) != 0 => None,
-        s => scancode_to_ascii(s, SHIFT_HELD.load(Ordering::Relaxed)),
+        s => {
+            let shift = SHIFT_HELD.load(Ordering::Relaxed);
+            let out = scancode_to_ascii(s, shift);
+            if let Some(ch) = out {
+                let mods = if shift { 0x02 } else { 0 };
+                let _ = crate::input::push_key(s, ch, true, mods, crate::input::InputSource::Ps2);
+            }
+            out
+        }
     }
 }
 

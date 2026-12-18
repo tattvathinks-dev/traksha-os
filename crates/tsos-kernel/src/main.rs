@@ -5,6 +5,7 @@ extern crate alloc;
 
 mod discovery;
 mod fb;
+mod input;
 mod hal;
 mod heap;
 mod memory;
@@ -152,6 +153,8 @@ pub extern "C" fn _start() -> ! {
         let nvme_id_boot = crate::hal::x86_64::nvme::identify_first(pci_devs, &mut mem, profile.hhdm_offset, f);
         let _ = crate::hal::x86_64::xhci::init_and_noop(pci_devs, &mut mem, profile.hhdm_offset, f);
         crate::hal::x86_64::tigerlake::probe_summary(pci_devs, profile.hhdm_offset, f);
+        let input_ok = input::self_test();
+        let _ = writeln!(f, "  [INPUT] Queue 64-slot + HID Boot decoder: {}", if input_ok { "PASS" } else { "FAIL" });
         let nist_ok = tsos_vm::sha256::self_test();
         let mut tsvm_ok = 0usize;
         for (bytes, expected) in [
