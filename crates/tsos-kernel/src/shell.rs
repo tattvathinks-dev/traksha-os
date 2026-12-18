@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v2.9.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v3.0.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V2.9.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V3.0.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -270,14 +270,32 @@ pub fn run_shell(
             "ahci-write" => {
                 let mut parts = arg.splitn(2, ' ');
                 let lba: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(100);
-                let text = parts.next().unwrap_or("Traksha OS v2.9.0 AHCI OK");
+                let text = parts.next().unwrap_or("Traksha OS v3.0.0 AHCI OK");
                 crate::hal::x86_64::ahci::write_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, text, &mut serial);
             }
             "ahci-read" => {
                 let lba: u64 = arg.parse().unwrap_or(0);
                 crate::hal::x86_64::ahci::read_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, &mut serial);
             }
-            "verify" => {
+            "cert" => {
+            let nist_ok = tsos_vm::sha256::self_test();
+            let mut apps_ok = 0usize;
+            for (bytes, expected) in [
+                (&tsos_vm::APP_CALC[..], tsos_vm::sha256::HASH_CALC),
+                (&tsos_vm::APP_ADAPT[..], tsos_vm::sha256::HASH_ADAPT),
+                (&tsos_vm::APP_SYSINFO[..], tsos_vm::sha256::HASH_SYSINFO),
+            ] {
+                if tsos_vm::sha256::verify_bytes(bytes, expected) {
+                    apps_ok += 1;
+                }
+            }
+            let ready = nist_ok && apps_ok == 3;
+            let _ = writeln!(serial, "=== Traksha OS (TSOS) v3.0.0 Release Certification ===");
+            let _ = writeln!(serial, "  [CRYPTO]  FIPS 180-4 SHA-256 : {}", if nist_ok { "PASS" } else { "FAIL" });
+            let _ = writeln!(serial, "  [TSVM]    Pinned App Gate    : {}/3 VERIFIED", apps_ok);
+            let _ = writeln!(serial, "  [STATUS]  {}", if ready { "CERTIFIED MARKET-READY RC" } else { "CHECK FAILED" });
+        }
+        "verify" => {
             let ok = tsos_vm::sha256::self_test();
             let _ = writeln!(serial, "=== Traksha OS Cryptographic Integrity Verifier ===");
             let _ = writeln!(serial, "  [NIST]    SHA-256('abc') self-test : {}", if ok { "PASS" } else { "FAIL" });
