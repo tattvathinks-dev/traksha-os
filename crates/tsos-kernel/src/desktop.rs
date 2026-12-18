@@ -160,7 +160,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     fill_circle_aa(&mut bar, 20, 17, 6, 0xF5_9E_0B, 255);
     font::draw_text(&mut bar, 34, 8, "Traksha OS", 0xF8_FA_FC);
     let mut nb = [0u8; 16];
-    let status_right = "x86_64   |   v6.2.0";
+    let status_right = "x86_64   |   v6.3.0";
     let rw = font::measure_text(status_right) as isize;
     font::draw_text(&mut bar, (cw as isize) - rw - 20, 8, status_right, 0xCB_D5_E1);
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };

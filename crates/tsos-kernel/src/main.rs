@@ -10,6 +10,7 @@ mod font;
 mod gfx;
 mod gpt;
 mod input;
+mod ipc;
 mod hal;
 mod heap;
 mod memory;
