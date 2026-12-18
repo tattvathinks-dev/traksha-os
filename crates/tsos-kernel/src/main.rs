@@ -4,6 +4,7 @@
 extern crate alloc;
 
 mod discovery;
+mod desktop;
 mod fb;
 mod font;
 mod gfx;
