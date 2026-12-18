@@ -87,6 +87,10 @@ impl PciDevice {
             (0x1234, 0x1111) => "QEMU Bochs VGA Display",
             (0x1AF4, 0x1000) | (0x1AF4, 0x1041) => "VirtIO Network Adapter",
             (0x8086, 0x100E) => "Intel e1000 Gigabit NIC",
+            (0x8086, 0x9A49) => "Intel Iris Xe Graphics",
+            (0x8086, 0xA0ED) => "Intel USB 3.1 xHCI",
+            (0x8086, 0xA0F0) => "Intel Wi-Fi 6 AX201",
+            (0x8086, 0xA0E8) | (0x8086, 0xA0E9) => "Intel LPSS I2C (HID)",
             _ => match (self.class_id, self.subclass_id) {
                 (0x01, 0x06) => "AHCI SATA Controller",
                 (0x01, 0x08) => "NVMe SSD Controller",
@@ -104,6 +108,7 @@ impl PciDevice {
     }
 }
 
+#[allow(dead_code)]
 pub fn scan_bus0(out: &mut [PciDevice; 16]) -> usize {
     let mut count = 0;
     for slot in 0..32u8 {
@@ -136,5 +141,59 @@ pub fn scan_bus0(out: &mut [PciDevice; 16]) -> usize {
             }
         }
     }
+    count
+}
+
+fn scan_bus_recursive(bus: u8, out: &mut [PciDevice], count: &mut usize, visited: &mut [bool; 256]) {
+    if visited[bus as usize] {
+        return;
+    }
+    visited[bus as usize] = true;
+
+    for slot in 0..32u8 {
+        let hdr = read_u32(bus, slot, 0, 0x0C);
+        let max_funcs: u8 = if ((hdr >> 16) & 0x80) != 0 { 8 } else { 1 };
+        for func in 0..max_funcs {
+            let id = read_u32(bus, slot, func, 0x00);
+            let vendor_id = (id & 0xFFFF) as u16;
+            if vendor_id == 0xFFFF {
+                continue;
+            }
+            let device_id = ((id >> 16) & 0xFFFF) as u16;
+            let class_reg = read_u32(bus, slot, func, 0x08);
+            let class_id = ((class_reg >> 24) & 0xFF) as u8;
+            let subclass_id = ((class_reg >> 16) & 0xFF) as u8;
+            let bar0 = read_u32(bus, slot, func, 0x10);
+
+            if *count < out.len() {
+                out[*count] = PciDevice {
+                    bus,
+                    slot,
+                    func,
+                    vendor_id,
+                    device_id,
+                    class_id,
+                    subclass_id,
+                    bar0,
+                };
+                *count += 1;
+            }
+
+            // Follow PCI-to-PCI bridges (class 0x06, subclass 0x04)
+            if class_id == 0x06 && subclass_id == 0x04 {
+                let buses = read_u32(bus, slot, func, 0x18);
+                let secondary = ((buses >> 8) & 0xFF) as u8;
+                if secondary != 0 && secondary != bus {
+                    scan_bus_recursive(secondary, out, count, visited);
+                }
+            }
+        }
+    }
+}
+
+pub fn scan_all(out: &mut [PciDevice]) -> usize {
+    let mut count = 0usize;
+    let mut visited = [false; 256];
+    scan_bus_recursive(0, out, &mut count, &mut visited);
     count
 }

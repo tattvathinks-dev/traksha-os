@@ -50,8 +50,8 @@ pub extern "C" fn _start() -> ! {
 
     let mut pci_buf = [pci::PciDevice {
         bus: 0, slot: 0, func: 0, vendor_id: 0, device_id: 0, class_id: 0, subclass_id: 0, bar0: 0,
-    }; 16];
-    let pci_count = pci::scan_bus0(&mut pci_buf);
+    }; 64];
+    let pci_count = pci::scan_all(&mut pci_buf);
     let pci_devs = &pci_buf[..pci_count];
     let _ahci_mounted = vfs.try_mount_ahci(pci_devs, &mut mem, profile.hhdm_offset);
 
@@ -99,8 +99,8 @@ pub extern "C" fn _start() -> ! {
             };
             let _ = writeln!(
                 f,
-                "  00:{:02X}.{}  [{:04X}:{:04X}]  C={:02X}:{:02X}  {}",
-                d.slot, d.func, d.vendor_id, d.device_id, d.class_id, d.subclass_id, tag
+                "  {:02X}:{:02X}.{}  [{:04X}:{:04X}]  C={:02X}:{:02X}  {}",
+                d.bus, d.slot, d.func, d.vendor_id, d.device_id, d.class_id, d.subclass_id, tag
             );
         }
         let nist_ok = tsos_vm::sha256::self_test();
