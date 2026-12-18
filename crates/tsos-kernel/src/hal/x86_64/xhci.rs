@@ -452,11 +452,79 @@ pub fn init_and_noop<W: Write>(
                 vid, pid, b[4], b[5], b[6], d_cc
             );
         } else {
-            let _ = writeln!(
-                out,
-                "  [USB DESC] FAIL | TYPE={} CC={}",
-                d_type, d_cc
-            );
+            let _ = writeln!(out, "  [USB DESC] FAIL | TYPE={} CC={}", d_type, d_cc);
+            return false;
+        }
+
+        // 13. Send USB GET_DESCRIPTOR (Configuration, 64 bytes) to classify device role
+        core::ptr::write_bytes(desc_buf, 0, 128);
+        ep0.add(12).write_volatile(0x0200_0680);
+        ep0.add(13).write_volatile(0x0040_0000);
+        ep0.add(14).write_volatile(8);
+        ep0.add(15).write_volatile((3u32 << 16) | (TRB_TYPE_SETUP_STAGE << 10) | (1u32 << 6) | 1);
+
+        ep0.add(16).write_volatile(desc_phys as u32);
+        ep0.add(17).write_volatile((desc_phys >> 32) as u32);
+        ep0.add(18).write_volatile(64);
+        ep0.add(19).write_volatile((1u32 << 16) | (TRB_TYPE_DATA_STAGE << 10) | 1);
+
+        ep0.add(20).write_volatile(0);
+        ep0.add(21).write_volatile(0);
+        ep0.add(22).write_volatile(0);
+        ep0.add(23).write_volatile((TRB_TYPE_STATUS_STAGE << 10) | (1u32 << 5) | 1);
+
+        (cap_base.add(dboff + (slot_id as usize) * 4) as *mut u32).write_volatile(1);
+
+        let mut t8 = 0u32;
+        let mut c_dw3 = 0u32;
+        while t8 < 5_000_000 {
+            c_dw3 = evt_trb.add(19).read_volatile();
+            if (c_dw3 & 1) == 1 {
+                break;
+            }
+            core::hint::spin_loop();
+            t8 += 1;
+        }
+        if (c_dw3 & 1) == 1 {
+            let c_cc = (evt_trb.add(18).read_volatile() >> 24) & 0xFF;
+            (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 80) | (1 << 3));
+            if c_cc == 1 || c_cc == 13 {
+                let cfg = core::slice::from_raw_parts(desc_buf, 64);
+                let mut off = 0usize;
+                let mut found_if = false;
+                while off + 2 <= cfg.len() {
+                    let dlen = cfg[off] as usize;
+                    let dtype = cfg[off + 1];
+                    if dlen < 2 || off + dlen > cfg.len() {
+                        break;
+                    }
+                    if dtype == 4 && dlen >= 9 {
+                        let ic = cfg[off + 5];
+                        let isc = cfg[off + 6];
+                        let ip = cfg[off + 7];
+                        let role = match (ic, isc, ip) {
+                            (0x03, 0x01, 0x01) => "HID KEYBOARD",
+                            (0x03, 0x01, 0x02) => "HID MOUSE",
+                            (0x03, _, _) => "HID DEVICE",
+                            (0x08, _, _) => "USB STORAGE",
+                            (0x09, _, _) => "USB HUB",
+                            (0xE0, 0x01, 0x01) => "BLUETOOTH",
+                            _ => "OTHER USB",
+                        };
+                        let _ = writeln!(
+                            out,
+                            "  [USB IFACE] {} ({:02X}:{:02X}:{:02X})",
+                            role, ic, isc, ip
+                        );
+                        found_if = true;
+                        break;
+                    }
+                    off += dlen;
+                }
+                if !found_if {
+                    let _ = writeln!(out, "  [USB IFACE] No interface descriptor in 64B");
+                }
+            }
         }
         d_ok
     }
