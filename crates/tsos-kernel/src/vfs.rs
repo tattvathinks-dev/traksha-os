@@ -1,6 +1,7 @@
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec;
 use alloc::vec::Vec;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 use tsos_vm::{APP_ADAPT, APP_CALC, APP_SYSINFO};
@@ -9,8 +10,11 @@ use crate::discovery::{BootMode, HardwareProfile};
 use crate::hal::x86_64::{ahci::AhciDisk, ata, pci::PciDevice};
 use crate::memory::AdaptiveMemoryManager;
 
-const TSFS_MAGIC: &[u8; 8] = b"TSFS0001";
+const TSFS_MAGIC_V1: &[u8; 8] = b"TSFS0001";
+const TSFS_MAGIC_V2: &[u8; 8] = b"TSFS0002";
 const MAX_DISK_FILES: usize = 32;
+const DATA_START_LBA: u32 = 33;
+const MAX_FILE_BYTES: usize = 65536; // 64 KiB max per file
 
 pub struct Vfs {
     files: BTreeMap<String, Vec<u8>>,
@@ -21,6 +25,74 @@ pub struct Vfs {
 }
 
 impl Vfs {
+    fn read_raw(&self, lba: u32, buf: &mut [u8; 512]) -> bool {
+        if let Some(ref d) = self.ahci_disk {
+            d.read_sector(lba as u64, buf)
+        } else {
+            ata::read_sector(lba, buf)
+        }
+    }
+
+    fn write_raw(&self, lba: u32, buf: &[u8; 512]) -> bool {
+        if let Some(ref d) = self.ahci_disk {
+            d.write_sector(lba as u64, buf)
+        } else {
+            ata::write_sector(lba, buf)
+        }
+    }
+
+    fn load_from_backend(&mut self) {
+        let mut sb = [0u8; 512];
+        if !self.read_raw(0, &mut sb) {
+            return;
+        }
+        if &sb[0..8] == TSFS_MAGIC_V2 {
+            let count = u32::from_le_bytes([sb[8], sb[9], sb[10], sb[11]]) as usize;
+            for idx in 0..core::cmp::min(count, MAX_DISK_FILES) {
+                let mut dir = [0u8; 512];
+                if self.read_raw((idx + 1) as u32, &mut dir) {
+                    let name_end = dir[0..64].iter().position(|&b| b == 0).unwrap_or(64);
+                    if let Ok(name) = core::str::from_utf8(&dir[0..name_end]) {
+                        let size = u32::from_le_bytes([dir[64], dir[65], dir[66], dir[67]]) as usize;
+                        let start_lba = u32::from_le_bytes([dir[68], dir[69], dir[70], dir[71]]);
+                        let sec_count = u32::from_le_bytes([dir[72], dir[73], dir[74], dir[75]]) as usize;
+                        let dlen = core::cmp::min(size, MAX_FILE_BYTES);
+                        if !name.is_empty() && name != "/etc/identity" && start_lba >= DATA_START_LBA {
+                            let mut data = vec![0u8; 0];
+                            data.reserve(sec_count * 512);
+                            for s in 0..sec_count {
+                                let mut blk = [0u8; 512];
+                                if self.read_raw(start_lba + s as u32, &mut blk) {
+                                    data.extend_from_slice(&blk);
+                                }
+                            }
+                            data.truncate(dlen);
+                            self.files.insert(name.to_string(), data);
+                            self.loaded_from_disk += 1;
+                        }
+                    }
+                }
+            }
+        } else if &sb[0..8] == TSFS_MAGIC_V1 {
+            // Backward-compatible TSFS0001 reader (auto-upgrades to TSFS0002 on next write)
+            let count = u32::from_le_bytes([sb[8], sb[9], sb[10], sb[11]]) as usize;
+            for idx in 0..core::cmp::min(count, MAX_DISK_FILES) {
+                let mut sec = [0u8; 512];
+                if self.read_raw((idx + 1) as u32, &mut sec) {
+                    let name_end = sec[0..64].iter().position(|&b| b == 0).unwrap_or(64);
+                    if let Ok(name) = core::str::from_utf8(&sec[0..name_end]) {
+                        let len = u32::from_le_bytes([sec[64], sec[65], sec[66], sec[67]]) as usize;
+                        let data_len = core::cmp::min(len, 444);
+                        if !name.is_empty() && name != "/etc/identity" {
+                            self.files.insert(name.to_string(), sec[68..68 + data_len].to_vec());
+                            self.loaded_from_disk += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     pub fn init(profile: &HardwareProfile) -> Self {
         let max_files = match profile.boot_mode {
             BootMode::Embedded => 16,
@@ -42,44 +114,23 @@ impl Vfs {
             )
             .into_bytes(),
         );
-        // Universal TSVM apps (same binary runs on x86_64, RISC-V 64, and ARM64)
         files.insert("/apps/sysinfo.tsos".to_string(), APP_SYSINFO.to_vec());
         files.insert("/apps/calc.tsvm".to_string(), APP_CALC[..19].to_vec());
         files.insert("/apps/adapt.tsvm".to_string(), APP_ADAPT.to_vec());
 
         let disk_backed = ata::disk_present();
-        let mut loaded_from_disk = 0;
-
-        if disk_backed {
-            let mut sb = [0u8; 512];
-            if ata::read_sector(0, &mut sb) && &sb[0..8] == TSFS_MAGIC {
-                let count = u32::from_le_bytes([sb[8], sb[9], sb[10], sb[11]]) as usize;
-                for idx in 0..core::cmp::min(count, MAX_DISK_FILES) {
-                    let mut sec = [0u8; 512];
-                    if ata::read_sector((idx + 1) as u32, &mut sec) {
-                        let name_end = sec[0..64].iter().position(|&b| b == 0).unwrap_or(64);
-                        if let Ok(name) = core::str::from_utf8(&sec[0..name_end]) {
-                            let len = u32::from_le_bytes([sec[64], sec[65], sec[66], sec[67]]) as usize;
-                            let data_len = core::cmp::min(len, 444);
-                            if !name.is_empty() && name != "/etc/identity" {
-                                files.insert(name.to_string(), sec[68..68 + data_len].to_vec());
-                                loaded_from_disk += 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Self {
+        let mut vfs = Self {
             files,
             max_files,
             disk_backed,
-            loaded_from_disk,
+            loaded_from_disk: 0,
             ahci_disk: None,
+        };
+        if disk_backed {
+            vfs.load_from_backend();
         }
+        vfs
     }
-
 
     pub fn try_mount_ahci(
         &mut self,
@@ -94,26 +145,9 @@ impl Vfs {
             Some(d) => d,
             None => return false,
         };
-        let mut sb = [0u8; 512];
-        if disk.read_sector(0, &mut sb) && &sb[0..8] == TSFS_MAGIC {
-            let count = u32::from_le_bytes([sb[8], sb[9], sb[10], sb[11]]) as usize;
-            for idx in 0..core::cmp::min(count, MAX_DISK_FILES) {
-                let mut sec = [0u8; 512];
-                if disk.read_sector((idx + 1) as u64, &mut sec) {
-                    let name_end = sec[0..64].iter().position(|&b| b == 0).unwrap_or(64);
-                    if let Ok(name) = core::str::from_utf8(&sec[0..name_end]) {
-                        let len = u32::from_le_bytes([sec[64], sec[65], sec[66], sec[67]]) as usize;
-                        let data_len = core::cmp::min(len, 444);
-                        if !name.is_empty() && name != "/etc/identity" {
-                            self.files.insert(name.to_string(), sec[68..68 + data_len].to_vec());
-                            self.loaded_from_disk += 1;
-                        }
-                    }
-                }
-            }
-        }
         self.ahci_disk = Some(disk);
         self.disk_backed = true;
+        self.load_from_backend();
         true
     }
 
@@ -122,6 +156,8 @@ impl Vfs {
             return false;
         }
         let mut count: usize = 0;
+        let mut next_lba: u32 = DATA_START_LBA;
+
         for (path, data) in &self.files {
             if path.starts_with("/etc/") || path.starts_with("/apps/") {
                 continue;
@@ -129,21 +165,34 @@ impl Vfs {
             if count >= MAX_DISK_FILES {
                 break;
             }
-            let mut sec = [0u8; 512];
+            let dlen = core::cmp::min(data.len(), MAX_FILE_BYTES);
+            let sec_count = if dlen == 0 { 0 } else { (dlen + 511) / 512 };
+            let start_lba = next_lba;
+
+            for s in 0..sec_count {
+                let mut blk = [0u8; 512];
+                let off = s * 512;
+                let end = core::cmp::min(off + 512, dlen);
+                blk[..end - off].copy_from_slice(&data[off..end]);
+                self.write_raw(start_lba + s as u32, &blk);
+            }
+            next_lba += sec_count as u32;
+
+            let mut dir = [0u8; 512];
             let name_bytes = path.as_bytes();
             let nlen = core::cmp::min(name_bytes.len(), 63);
-            sec[0..nlen].copy_from_slice(&name_bytes[0..nlen]);
-            let dlen = core::cmp::min(data.len(), 444);
-            sec[64..68].copy_from_slice(&(dlen as u32).to_le_bytes());
-            sec[68..68 + dlen].copy_from_slice(&data[0..dlen]);
-            if let Some(ref d) = self.ahci_disk { d.write_sector((count + 1) as u64, &sec); } else { ata::write_sector((count + 1) as u32, &sec); }
+            dir[0..nlen].copy_from_slice(&name_bytes[0..nlen]);
+            dir[64..68].copy_from_slice(&(dlen as u32).to_le_bytes());
+            dir[68..72].copy_from_slice(&start_lba.to_le_bytes());
+            dir[72..76].copy_from_slice(&(sec_count as u32).to_le_bytes());
+            self.write_raw((count + 1) as u32, &dir);
             count += 1;
         }
 
         let mut sb = [0u8; 512];
-        sb[0..8].copy_from_slice(TSFS_MAGIC);
+        sb[0..8].copy_from_slice(TSFS_MAGIC_V2);
         sb[8..12].copy_from_slice(&(count as u32).to_le_bytes());
-        if let Some(ref d) = self.ahci_disk { d.write_sector(0, &sb) } else { ata::write_sector(0, &sb) }
+        self.write_raw(0, &sb)
     }
 
     pub fn list(&self) -> impl Iterator<Item = (&String, &Vec<u8>)> {

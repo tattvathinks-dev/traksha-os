@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v2.3.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v2.4.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V2.3.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V2.4.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -270,7 +270,7 @@ pub fn run_shell(
             "ahci-write" => {
                 let mut parts = arg.splitn(2, ' ');
                 let lba: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(100);
-                let text = parts.next().unwrap_or("Traksha OS v2.3.0 AHCI OK");
+                let text = parts.next().unwrap_or("Traksha OS v2.4.0 AHCI OK");
                 crate::hal::x86_64::ahci::write_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, text, &mut serial);
             }
             "ahci-read" => {
