@@ -8,6 +8,7 @@ mod desktop;
 mod fb;
 mod font;
 mod gfx;
+mod gpt;
 mod input;
 mod hal;
 mod heap;

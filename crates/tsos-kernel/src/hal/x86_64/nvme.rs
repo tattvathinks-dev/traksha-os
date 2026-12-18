@@ -311,6 +311,48 @@ pub fn identify_first<W: Write>(
                             "  [NVME IO] READ LBA=0 PASS | HEX={:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X} {:02X}",
                             b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]
                         );
+                        let lba0 = core::slice::from_raw_parts(data_ptr, 512);
+                        let kind = crate::gpt::inspect_lba0(lba0);
+                        let kind_s = match kind {
+                            crate::gpt::TableKind::ProtectiveGpt => "PROTECTIVE-MBR (GPT)",
+                            crate::gpt::TableKind::LegacyMbr => "LEGACY-MBR",
+                            crate::gpt::TableKind::None => "RAW/NO-MBR",
+                        };
+                        let _ = writeln!(out, "  [NVME MBR] {}", kind_s);
+
+                        // Read LBA 1 (GPT header, read-only opcode=0x02)
+                        let s1 = iosq.add(16);
+                        s1.add(0).write_volatile(0x02 | (6u32 << 16));
+                        s1.add(1).write_volatile(1);
+                        s1.add(6).write_volatile((data_phys + 512) as u32);
+                        s1.add(7).write_volatile(((data_phys + 512) >> 32) as u32);
+                        s1.add(10).write_volatile(1); // SLBA=1
+                        s1.add(11).write_volatile(0);
+                        s1.add(12).write_volatile(0);
+                        (base.add(NVME_SQ0TDBL + 2 * dstrd) as *mut u32).write_volatile(2);
+                        let mut w5 = 0u32;
+                        let mut d5 = 0u32;
+                        while w5 < 5_000_000 {
+                            d5 = iocq.add(4 + 3).read_volatile();
+                            if ((d5 >> 16) & 1) == 1 { break; }
+                            core::hint::spin_loop();
+                            w5 += 1;
+                        }
+                        if ((d5 >> 16) & 1) == 1 {
+                            (base.add(NVME_SQ0TDBL + 3 * dstrd) as *mut u32).write_volatile(2);
+                            if ((d5 >> 17) & 0x7FFF) == 0 {
+                                let lba1 = core::slice::from_raw_parts(data_ptr.add(512), 512);
+                                if let Some(gh) = crate::gpt::parse_gpt_header(lba1) {
+                                    let _ = writeln!(
+                                        out,
+                                        "  [NVME GPT] PASS | REV={:#x} ENTRIES={} ENTRY_SZ={}B USABLE={}..{}",
+                                        gh.revision, gh.num_entries, gh.entry_size, gh.first_usable_lba, gh.last_usable_lba
+                                    );
+                                } else {
+                                    let _ = writeln!(out, "  [NVME GPT] No EFI PART header at LBA 1");
+                                }
+                            }
+                        }
                     } else {
                         let _ = writeln!(out, "  [NVME IO] READ LBA=0 FAIL | ST={:#x}", (d4 >> 17) & 0x7FFF);
                     }
