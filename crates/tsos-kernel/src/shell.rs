@@ -32,9 +32,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v4.2.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v4.3.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V4.2.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V4.3.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -270,7 +270,7 @@ pub fn run_shell(
             "ahci-write" => {
                 let mut parts = arg.splitn(2, ' ');
                 let lba: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(100);
-                let text = parts.next().unwrap_or("Traksha OS v4.2.0 AHCI OK");
+                let text = parts.next().unwrap_or("Traksha OS v4.3.0 AHCI OK");
                 crate::hal::x86_64::ahci::write_lba_cmd(pci_devs, mem, profile.hhdm_offset, lba, text, &mut serial);
             }
             "ahci-read" => {
@@ -295,7 +295,7 @@ pub fn run_shell(
                 }
             }
             let ready = nist_ok && apps_ok == 3;
-            let _ = writeln!(serial, "=== Traksha OS (TSOS) v4.2.0 Release Certification ===");
+            let _ = writeln!(serial, "=== Traksha OS (TSOS) v4.3.0 Release Certification ===");
             let _ = writeln!(serial, "  [CRYPTO]  FIPS 180-4 SHA-256 : {}", if nist_ok { "PASS" } else { "FAIL" });
             let _ = writeln!(serial, "  [TSVM]    Pinned App Gate    : {}/3 VERIFIED", apps_ok);
             let _ = writeln!(serial, "  [STATUS]  {}", if ready { "CERTIFIED MARKET-READY RC" } else { "CHECK FAILED" });
@@ -336,6 +336,8 @@ pub fn run_shell(
             "nvme" => {
                 if crate::hal::x86_64::nvme::probe(pci_devs, profile.hhdm_offset, &mut serial, &mut fb) == 0 {
                     let _ = writeln!(serial, "  [NVMe]    No NVMe PCIe controllers detected.");
+                } else {
+                    let _ = crate::hal::x86_64::nvme::identify_first(pci_devs, mem, profile.hhdm_offset, &mut serial);
                 }
             }
             "storage" => {
