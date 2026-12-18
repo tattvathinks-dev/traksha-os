@@ -1,3 +1,4 @@
+pub mod ahci;
 pub mod ata;
 pub mod gdt;
 pub mod pci;

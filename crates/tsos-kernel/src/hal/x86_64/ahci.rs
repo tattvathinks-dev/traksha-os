@@ -1,0 +1,280 @@
+use core::fmt::Write;
+use core::sync::atomic::{fence, Ordering};
+use crate::fb::FbConsole;
+use crate::hal::x86_64::pci::{self, PciDevice};
+use crate::memory::AdaptiveMemoryManager;
+
+const HBA_CAP: usize = 0x00;
+const HBA_GHC: usize = 0x04;
+const HBA_PI: usize = 0x0C;
+const HBA_VS: usize = 0x10;
+
+const PORT_CLB: usize = 0x00;
+const PORT_CLBU: usize = 0x04;
+const PORT_FB: usize = 0x08;
+const PORT_FBU: usize = 0x0C;
+const PORT_IS: usize = 0x10;
+const PORT_CMD: usize = 0x18;
+const PORT_TFD: usize = 0x20;
+const PORT_SIG: usize = 0x24;
+const PORT_SSTS: usize = 0x28;
+const PORT_CI: usize = 0x38;
+
+const CMD_ST: u32 = 1 << 0;
+const CMD_FRE: u32 = 1 << 4;
+const CMD_FR: u32 = 1 << 14;
+const CMD_CR: u32 = 1 << 15;
+const TFD_DRQ: u32 = 1 << 3;
+const TFD_BSY: u32 = 1 << 7;
+const IS_TFES: u32 = 1 << 30;
+
+const SIG_ATA: u32 = 0x0000_0101;
+const SIG_ATAPI: u32 = 0xEB14_0101;
+const SIG_SEMB: u32 = 0xC33C_0101;
+const SIG_PM: u32 = 0x9669_0101;
+
+#[repr(C)]
+struct CmdHeader {
+    flags: u16,
+    prdtl: u16,
+    prdbc: u32,
+    ctba: u32,
+    ctbau: u32,
+    _rsv: [u32; 4],
+}
+
+#[repr(C)]
+struct PrdtEntry {
+    dba: u32,
+    dbau: u32,
+    _rsv: u32,
+    dbc: u32,
+}
+
+#[repr(C)]
+struct FisRegH2D {
+    fis_type: u8,
+    pm_c: u8,
+    command: u8,
+    feature_lo: u8,
+    lba0: u8,
+    lba1: u8,
+    lba2: u8,
+    device: u8,
+    lba3: u8,
+    lba4: u8,
+    lba5: u8,
+    feature_hi: u8,
+    count_lo: u8,
+    count_hi: u8,
+    icc: u8,
+    control: u8,
+    _rsv: [u8; 4],
+}
+
+fn port_base(mmio: *mut u32, port: u32) -> *mut u32 {
+    unsafe { mmio.byte_add((0x100 + port * 0x80) as usize) }
+}
+
+unsafe fn stop_cmd(pbase: *mut u32) {
+    let mut cmd = pbase.byte_add(PORT_CMD).read_volatile();
+    cmd &= !(CMD_ST | CMD_FRE);
+    pbase.byte_add(PORT_CMD).write_volatile(cmd);
+    for _ in 0..1_000_000 {
+        if (pbase.byte_add(PORT_CMD).read_volatile() & (CMD_FR | CMD_CR)) == 0 {
+            return;
+        }
+        core::hint::spin_loop();
+    }
+}
+
+unsafe fn start_cmd(pbase: *mut u32) {
+    for _ in 0..1_000_000 {
+        if (pbase.byte_add(PORT_CMD).read_volatile() & CMD_CR) == 0 {
+            break;
+        }
+        core::hint::spin_loop();
+    }
+    let mut cmd = pbase.byte_add(PORT_CMD).read_volatile();
+    cmd |= CMD_FRE | CMD_ST;
+    pbase.byte_add(PORT_CMD).write_volatile(cmd);
+}
+
+fn decode_ata_string(words: &[u16], out: &mut [u8]) -> usize {
+    let mut len = 0usize;
+    for &w in words {
+        if len + 2 > out.len() { break; }
+        out[len] = (w >> 8) as u8;
+        out[len + 1] = (w & 0xFF) as u8;
+        len += 2;
+    }
+    while len > 0 && (out[len - 1] == b' ' || out[len - 1] == 0) {
+        len -= 1;
+    }
+    len
+}
+
+fn identify_sata_port(
+    pbase: *mut u32,
+    mem: &mut AdaptiveMemoryManager,
+    hhdm: u64,
+) -> Result<([u8; 40], usize, [u8; 20], usize, u64), &'static str> {
+    let clb_phys = mem.alloc_frame().ok_or("out of DMA frames (CLB)")?;
+    let fb_phys = mem.alloc_frame().ok_or("out of DMA frames (FB)")?;
+    let ct_phys = mem.alloc_frame().ok_or("out of DMA frames (CT)")?;
+    let buf_phys = ct_phys + 0x200;
+
+    unsafe {
+        core::ptr::write_bytes((clb_phys + hhdm) as *mut u8, 0, 4096);
+        core::ptr::write_bytes((fb_phys + hhdm) as *mut u8, 0, 4096);
+        core::ptr::write_bytes((ct_phys + hhdm) as *mut u8, 0, 4096);
+
+        stop_cmd(pbase);
+        pbase.byte_add(PORT_CLB).write_volatile(clb_phys as u32);
+        pbase.byte_add(PORT_CLBU).write_volatile((clb_phys >> 32) as u32);
+        pbase.byte_add(PORT_FB).write_volatile(fb_phys as u32);
+        pbase.byte_add(PORT_FBU).write_volatile((fb_phys >> 32) as u32);
+        pbase.byte_add(PORT_IS).write_volatile(u32::MAX);
+
+        let hdr = (clb_phys + hhdm) as *mut CmdHeader;
+        (*hdr).flags = (core::mem::size_of::<FisRegH2D>() / 4) as u16;
+        (*hdr).prdtl = 1;
+        (*hdr).prdbc = 0;
+        (*hdr).ctba = ct_phys as u32;
+        (*hdr).ctbau = (ct_phys >> 32) as u32;
+
+        let prdt = (ct_phys + hhdm + 0x80) as *mut PrdtEntry;
+        (*prdt).dba = buf_phys as u32;
+        (*prdt).dbau = (buf_phys >> 32) as u32;
+        (*prdt).dbc = 511;
+
+        let fis = (ct_phys + hhdm) as *mut FisRegH2D;
+        (*fis).fis_type = 0x27;
+        (*fis).pm_c = 0x80;
+        (*fis).command = 0xEC;
+
+        start_cmd(pbase);
+
+        let mut ready = false;
+        for _ in 0..1_000_000 {
+            if (pbase.byte_add(PORT_TFD).read_volatile() & (TFD_BSY | TFD_DRQ)) == 0 {
+                ready = true;
+                break;
+            }
+            core::hint::spin_loop();
+        }
+        if !ready { return Err("port busy timeout"); }
+
+        fence(Ordering::SeqCst);
+        pbase.byte_add(PORT_CI).write_volatile(1);
+
+        let mut done = false;
+        for _ in 0..5_000_000 {
+            if (pbase.byte_add(PORT_IS).read_volatile() & IS_TFES) != 0 {
+                return Err("AHCI task file error");
+            }
+            if (pbase.byte_add(PORT_CI).read_volatile() & 1) == 0 {
+                done = true;
+                break;
+            }
+            core::hint::spin_loop();
+        }
+        if !done { return Err("AHCI DMA timeout"); }
+
+        fence(Ordering::SeqCst);
+        let words = core::slice::from_raw_parts((buf_phys + hhdm) as *const u16, 256);
+
+        let mut model = [0u8; 40];
+        let model_len = decode_ata_string(&words[27..47], &mut model);
+
+        let mut serial_no = [0u8; 20];
+        let serial_len = decode_ata_string(&words[10..20], &mut serial_no);
+
+        let lba48 = (words[100] as u64)
+            | ((words[101] as u64) << 16)
+            | ((words[102] as u64) << 32)
+            | ((words[103] as u64) << 48);
+        let lba28 = (words[60] as u64) | ((words[61] as u64) << 16);
+        let sectors = if lba48 != 0 { lba48 } else { lba28 };
+
+        Ok((model, model_len, serial_no, serial_len, sectors))
+    }
+}
+
+pub fn probe_and_identify<W: Write>(
+    pci_devs: &[PciDevice],
+    mem: &mut AdaptiveMemoryManager,
+    hhdm: u64,
+    out: &mut W,
+    fb: &mut Option<&mut FbConsole>,
+) {
+    let mut found = 0usize;
+    for d in pci_devs {
+        if let Some(kind) = d.storage_kind() {
+            found += 1;
+            if d.subclass_id == 0x06 {
+                let abar = d.read_bar(5) & !0xF;
+                let _ = writeln!(out, "  [STORAGE] 00:{:02x}.{} [{:04x}:{:04x}] {} | ABAR(BAR5)={:#x} IRQ={}",
+                    d.slot, d.func, d.vendor_id, d.device_id, kind, abar, d.irq_line());
+                if let Some(ref mut f) = fb { let _ = writeln!(f, "STORAGE: {} @ {:#X}", kind, abar); }
+                if abar != 0 {
+                    pci::enable_bus_master(d);
+                    let mmio = (abar as u64 + hhdm) as *mut u32;
+                    unsafe {
+                        let ghc = mmio.byte_add(HBA_GHC).read_volatile();
+                        if (ghc & (1 << 31)) == 0 {
+                            mmio.byte_add(HBA_GHC).write_volatile(ghc | (1 << 31));
+                        }
+                        let cap = mmio.byte_add(HBA_CAP).read_volatile();
+                        let pi = mmio.byte_add(HBA_PI).read_volatile();
+                        let vs = mmio.byte_add(HBA_VS).read_volatile();
+                        let _ = writeln!(out, "    [AHCI]  v{}.{:02x} | ports={} slots={} dma64={} PI={:#x}",
+                            (vs >> 16) & 0xFFFF, vs & 0xFFFF, (cap & 0x1F) + 1, ((cap >> 8) & 0x1F) + 1, (cap >> 31) & 1, pi);
+                        for port in 0..32u32 {
+                            if (pi & (1 << port)) != 0 {
+                                let pbase = port_base(mmio, port);
+                                if (pbase.byte_add(PORT_SSTS).read_volatile() & 0x0F) == 3 {
+                                    let sig = pbase.byte_add(PORT_SIG).read_volatile();
+                                    let dtype = match sig {
+                                        SIG_ATA => "SATA Drive",
+                                        SIG_ATAPI => "SATAPI (CD/DVD)",
+                                        SIG_SEMB => "Enclosure (SEMB)",
+                                        SIG_PM => "Port Multiplier",
+                                        _ => "Unknown Device",
+                                    };
+                                    let _ = writeln!(out, "    [PORT {}] ONLINE -> {} (SIG={:#010x})", port, dtype, sig);
+                                    if sig == SIG_ATA {
+                                        match identify_sata_port(pbase, mem, hhdm) {
+                                            Ok((model, mlen, ser, slen, sectors)) => {
+                                                let m_str = core::str::from_utf8(&model[..mlen]).unwrap_or("?");
+                                                let s_str = core::str::from_utf8(&ser[..slen]).unwrap_or("?");
+                                                let mib = (sectors * 512) / (1024 * 1024);
+                                                let _ = writeln!(out, "      [ID]  Model='{}' Serial='{}' Size={} MiB ({} sectors)",
+                                                    m_str, s_str, mib, sectors);
+                                                if let Some(ref mut f) = fb {
+                                                    let _ = writeln!(f, "SATA {}: {} ({} MIB)", port, m_str, mib);
+                                                }
+                                            }
+                                            Err(e) => {
+                                                let _ = writeln!(out, "      [ID]  IDENTIFY failed: {}", e);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                let b0 = d.read_bar(0) & !0xF;
+                let _ = writeln!(out, "  [STORAGE] 00:{:02x}.{} [{:04x}:{:04x}] {} | BAR0={:#x} IRQ={}",
+                    d.slot, d.func, d.vendor_id, d.device_id, kind, b0, d.irq_line());
+                if let Some(ref mut f) = fb { let _ = writeln!(f, "STORAGE: {} @ {:#X}", kind, b0); }
+            }
+        }
+    }
+    if found == 0 {
+        let _ = writeln!(out, "  [STORAGE] No PCI storage controllers on Bus 0.");
+    }
+    let _ = writeln!(out, "  [TSFS]    ATA PIO disk online: {}", crate::hal::x86_64::ata::disk_present());
+}
