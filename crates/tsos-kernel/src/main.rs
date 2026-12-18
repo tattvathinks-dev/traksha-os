@@ -125,13 +125,12 @@ pub extern "C" fn _start() -> ! {
                         );
                     }
                 } else {
-                    let _ = writeln!(f, "  [NVME {:02X}:{:02X}.{}] BAR0={:#x} (64-bit/skipped)", d.bus, d.slot, d.func, bar);
+                    let _ = writeln!(f, "  [NVME {:02X}:{:02X}.{}] BAR0={:#x} (unmapped)", d.bus, d.slot, d.func, bar);
                 }
             }
             if d.class_id == 0x0C && d.subclass_id == 0x03 {
                 let bar = d.read_bar64(0);
-                if bar != 0 && bar < 0x1_0000_0000 {
-                    let mmio = (bar + profile.hhdm_offset) as *const u8;
+                if let Some(mmio) = crate::hal::x86_64::mmio::map_mmio(bar, 0x1000, &mut mem, profile.hhdm_offset) {
                     unsafe {
                         let cap_len = mmio.add(0x00).read_volatile();
                         let ver = (mmio.add(0x02) as *const u16).read_volatile();
@@ -145,7 +144,7 @@ pub extern "C" fn _start() -> ! {
                         );
                     }
                 } else {
-                    let _ = writeln!(f, "  [XHCI {:02X}:{:02X}.{}] BAR0={:#x} (64-bit/skipped)", d.bus, d.slot, d.func, bar);
+                    let _ = writeln!(f, "  [XHCI {:02X}:{:02X}.{}] BAR0={:#x} (unmapped)", d.bus, d.slot, d.func, bar);
                 }
             }
         }
