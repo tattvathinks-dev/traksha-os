@@ -5,6 +5,8 @@ use crate::memory::AdaptiveMemoryManager;
 
 const TRB_TYPE_ENABLE_SLOT: u32 = 9;
 const TRB_TYPE_ADDRESS_DEVICE: u32 = 11;
+const TRB_TYPE_CONFIGURE_ENDPOINT: u32 = 12;
+const TRB_TYPE_NORMAL: u32 = 1;
 const TRB_TYPE_NOOP_CMD: u32 = 23;
 const TRB_TYPE_SETUP_STAGE: u32 = 2;
 const TRB_TYPE_DATA_STAGE: u32 = 3;
@@ -494,6 +496,10 @@ pub fn init_and_noop<W: Write>(
                 let mut found_if = false;
                 let mut cfg_val = 0u8;
                 let mut found_ep = false;
+                let mut is_hid_kbd = false;
+                let mut ep_addr_found = 0u8;
+                let mut ep_max_pkt = 8u16;
+                let mut ep_interval = 7u8;
                 while off + 2 <= cfg.len() {
                     let dlen = cfg[off] as usize;
                     let dtype = cfg[off + 1];
@@ -520,6 +526,9 @@ pub fn init_and_noop<W: Write>(
                             "  [USB IFACE] {} ({:02X}:{:02X}:{:02X})",
                             role, ic, isc, ip
                         );
+                        if ic == 0x03 && isc == 0x01 && ip == 0x01 {
+                            is_hid_kbd = true;
+                        }
                         found_if = true;
                     } else if dtype == 5 && dlen >= 7 && !found_ep {
                         let ep_addr = cfg[off + 2];
@@ -539,10 +548,131 @@ pub fn init_and_noop<W: Write>(
                                 "  [USB EP] IN={:#04X} TYPE={} MAXPKT={}B INTERVAL={} CFG={}",
                                 ep_addr, ep_type, max_pkt, interval, cfg_val
                             );
+                            ep_addr_found = ep_addr;
+                            ep_max_pkt = max_pkt;
+                            ep_interval = interval;
                             found_ep = true;
                         }
                     }
                     off += dlen;
+                }
+                // 14. Open Interrupt IN pipe for HID Keyboard: SET_CONFIGURATION + SET_PROTOCOL(Boot) + CONFIGURE_ENDPOINT
+                if is_hid_kbd && found_ep && cfg_val != 0 {
+                    // 14a. SET_CONFIGURATION(cfg_val) — no data stage (TRT=0)
+                    ep0.add(24).write_volatile(0x0000_0900 | ((cfg_val as u32) << 16));
+                    ep0.add(25).write_volatile(0);
+                    ep0.add(26).write_volatile(8);
+                    ep0.add(27).write_volatile((TRB_TYPE_SETUP_STAGE << 10) | (1u32 << 6) | 1);
+                    ep0.add(28).write_volatile(0);
+                    ep0.add(29).write_volatile(0);
+                    ep0.add(30).write_volatile(0);
+                    ep0.add(31).write_volatile((TRB_TYPE_STATUS_STAGE << 10) | (1u32 << 16) | (1u32 << 5) | 1);
+                    (cap_base.add(dboff + (slot_id as usize) * 4) as *mut u32).write_volatile(1);
+
+                    let mut t9 = 0u32;
+                    let mut sc_dw3 = 0u32;
+                    while t9 < 5_000_000 {
+                        sc_dw3 = evt_trb.add(23).read_volatile();
+                        if (sc_dw3 & 1) == 1 { break; }
+                        core::hint::spin_loop();
+                        t9 += 1;
+                    }
+                    let sc_cc = (evt_trb.add(22).read_volatile() >> 24) & 0xFF;
+                    if (sc_dw3 & 1) == 1 {
+                        (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 96) | (1 << 3));
+                    }
+                    let sc_ok = (sc_dw3 & 1) == 1 && sc_cc == 1;
+                    let _ = writeln!(out, "  [USB CFG] SET_CONFIGURATION({}) {} | CC={}", cfg_val, if sc_ok { "PASS" } else { "FAIL" }, sc_cc);
+
+                    // 14b. HID SET_PROTOCOL(0 = Boot Protocol)
+                    if sc_ok {
+                        ep0.add(32).write_volatile(0x0000_0B21);
+                        ep0.add(33).write_volatile(0);
+                        ep0.add(34).write_volatile(8);
+                        ep0.add(35).write_volatile((TRB_TYPE_SETUP_STAGE << 10) | (1u32 << 6) | 1);
+                        ep0.add(36).write_volatile(0);
+                        ep0.add(37).write_volatile(0);
+                        ep0.add(38).write_volatile(0);
+                        ep0.add(39).write_volatile((TRB_TYPE_STATUS_STAGE << 10) | (1u32 << 16) | (1u32 << 5) | 1);
+                        (cap_base.add(dboff + (slot_id as usize) * 4) as *mut u32).write_volatile(1);
+
+                        let mut t10 = 0u32;
+                        let mut pr_dw3 = 0u32;
+                        while t10 < 5_000_000 {
+                            pr_dw3 = evt_trb.add(27).read_volatile();
+                            if (pr_dw3 & 1) == 1 { break; }
+                            core::hint::spin_loop();
+                            t10 += 1;
+                        }
+                        let pr_cc = (evt_trb.add(26).read_volatile() >> 24) & 0xFF;
+                        if (pr_dw3 & 1) == 1 {
+                            (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 112) | (1 << 3));
+                        }
+                        let pr_ok = (pr_dw3 & 1) == 1 && pr_cc == 1;
+                        let _ = writeln!(out, "  [HID BOOT] SET_PROTOCOL(0) {} | CC={}", if pr_ok { "PASS" } else { "FAIL" }, pr_cc);
+                    }
+
+                    // 14c. Allocate Interrupt IN ring + configure DCI endpoint
+                    if sc_ok {
+                        let ep_num = (ep_addr_found & 0x0F) as usize;
+                        let dci = ep_num * 2 + 1;
+                        let intr_phys = match mem.alloc_frame() {
+                            Some(f) => f,
+                            None => 0,
+                        };
+                        if intr_phys != 0 && dci >= 3 && dci < 32 {
+                            let intr_ring = (intr_phys + hhdm) as *mut u8;
+                            core::ptr::write_bytes(intr_ring, 0, 4096);
+
+                            // Update Input Control Context: Add Slot (bit 0) + Add EP (bit dci)
+                            let icc = in_ctx as *mut u32;
+                            icc.add(0).write_volatile(0);
+                            icc.add(1).write_volatile((1u32 << 0) | (1u32 << dci));
+
+                            // Update Slot Context Context Entries = dci
+                            let slot_ctx = in_ctx.add(ctx_size) as *mut u32;
+                            let dw0 = slot_ctx.add(0).read_volatile();
+                            slot_ctx.add(0).write_volatile((dw0 & !(0x1F << 27)) | ((dci as u32) << 27));
+
+                            // Configure Interrupt IN Endpoint Context
+                            let ep_ctx = in_ctx.add(ctx_size * (dci + 1)) as *mut u32;
+                            core::ptr::write_bytes(ep_ctx as *mut u8, 0, ctx_size);
+                            let x_interval = if ep_interval >= 1 && ep_interval <= 15 { ep_interval as u32 } else { 6u32 };
+                            ep_ctx.add(0).write_volatile(x_interval << 16);
+                            ep_ctx.add(1).write_volatile((3u32 << 1) | (7u32 << 3) | ((ep_max_pkt as u32) << 16));
+                            ep_ctx.add(2).write_volatile((intr_phys as u32) | 1);
+                            ep_ctx.add(3).write_volatile((intr_phys >> 32) as u32);
+                            ep_ctx.add(4).write_volatile((ep_max_pkt as u32) | ((ep_max_pkt as u32) << 16));
+
+                            // Issue CONFIGURE_ENDPOINT command TRB (slot 3 -> index 12..16)
+                            cmd_trb.add(12).write_volatile(in_ctx_phys as u32);
+                            cmd_trb.add(13).write_volatile((in_ctx_phys >> 32) as u32);
+                            cmd_trb.add(14).write_volatile(0);
+                            cmd_trb.add(15).write_volatile((slot_id << 24) | (TRB_TYPE_CONFIGURE_ENDPOINT << 10) | 1);
+                            (cap_base.add(dboff) as *mut u32).write_volatile(0);
+
+                            let mut t11 = 0u32;
+                            let mut ce_dw3 = 0u32;
+                            while t11 < 5_000_000 {
+                                ce_dw3 = evt_trb.add(31).read_volatile();
+                                if (ce_dw3 & 1) == 1 { break; }
+                                core::hint::spin_loop();
+                                t11 += 1;
+                            }
+                            let ce_type = (ce_dw3 >> 10) & 0x3F;
+                            let ce_cc = (evt_trb.add(30).read_volatile() >> 24) & 0xFF;
+                            if (ce_dw3 & 1) == 1 {
+                                (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 128) | (1 << 3));
+                            }
+                            let ce_ok = (ce_dw3 & 1) == 1 && ce_type == TRB_TYPE_CMD_COMPLETION && ce_cc == 1;
+                            let _ = writeln!(
+                                out,
+                                "  [XHCI EP] CONFIGURE_ENDPOINT {} | DCI={} INTR_IN={:#04X} MAXPKT={}B CC={}",
+                                if ce_ok { "PASS" } else { "FAIL" },
+                                dci, ep_addr_found, ep_max_pkt, ce_cc
+                            );
+                        }
+                    }
                 }
                 if !found_if {
                     let _ = writeln!(out, "  [USB IFACE] No interface descriptor in 64B");
