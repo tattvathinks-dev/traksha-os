@@ -176,12 +176,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[3] = b'0' + ((dt.minute / 10) % 10);
     clk_buf[4] = b'0' + (dt.minute % 10);
     clk_buf[5] = b' ';
-    clk_buf[6] = b'U';
+    clk_buf[6] = b'R';
     clk_buf[7] = b'T';
     clk_buf[8] = b'C';
-    let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 UTC");
+    let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v7.3.0";
+    let status_right = "x86_64  |  v7.4.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -204,8 +204,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let sec_app = crate::wm::AppId::from_u8((active_top as u8).wrapping_add(1));
     let sec_win_w = 330usize.min(cw.saturating_sub(60));
     let sec_win_h = 196usize.min(h.saturating_sub(210));
-    let sec_x = ((cw.saturating_sub(sec_win_w)) / 2).saturating_add(175).min(cw.saturating_sub(sec_win_w + 18));
-    let sec_y = (BAR_H + 34).min(h.saturating_sub(sec_win_h + 120));
+    let sec_x = ((cw.saturating_sub(sec_win_w)) / 2).saturating_add(115).min(cw.saturating_sub(sec_win_w + 18));
+    let sec_y = (h / 2).saturating_sub(sec_win_h / 2 + 125).max(BAR_H + 24);
     let sec_buf = &mut *core::ptr::addr_of_mut!(BAND_BUF);
     let ssw = sec_win_w.min(640);
     let mut ssy = 0usize;
@@ -223,7 +223,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         }
         let mut ssrf = Surface::new(ssw, ssh, &mut sec_buf[..ssw * ssh]);
         let sly = -(ssy as isize);
-        fill_round_rect_aa(&mut ssrf, 0, sly, sec_win_w as isize, sec_win_h as isize, 12, 0x0F_17_2A, 130);
+        fill_round_rect_aa(&mut ssrf, 0, sly, sec_win_w as isize, sec_win_h as isize, 12, 0x33_41_55, 190);
+        fill_round_rect_aa(&mut ssrf, 1, sly + 1, (sec_win_w as isize) - 2, (sec_win_h as isize) - 2, 11, 0x0F_17_2A, 168);
         fill_round_rect_aa(&mut ssrf, 12, sly + 1, sec_win_w as isize - 24, 1, 0, 0xFF_FF_FF, 24);
         fill_round_rect_aa(&mut ssrf, 1, sly + 32, sec_win_w as isize - 2, 1, 0, 0xFF_FF_FF, 14);
         fill_circle_aa(&mut ssrf, 18, sly + 16, 4, 0x47_55_69, 170);
@@ -450,7 +451,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     for i in 0..4 {
         let ix = (i * step + (step - 30) / 2) as isize;
         let is_act = i == crate::wm::active_app().index();
-        let (hx, hy) = crate::wm::cursor_pos();
+        crate::wm::init_cursor_if_unset(cw / 2 + 140, h / 2 + 25, cw, h);
+    let (hx, hy) = crate::wm::cursor_pos();
         let is_hov = crate::wm::dock_hit_test(hx, hy, cw, h).map(|a| a.index()) == Some(i);
         if is_hov && !is_act {
             fill_round_rect_aa(&mut dk, ix - 3, 7, 36, 36, 10, 0xFF_FF_FF, 38);

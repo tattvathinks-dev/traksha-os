@@ -180,6 +180,13 @@ pub fn term_recent(slot: usize) -> Option<&'static str> {
 
 static CURSOR_X: AtomicU32 = AtomicU32::new(620);
 static CURSOR_Y: AtomicU32 = AtomicU32::new(340);
+static CURSOR_INIT: AtomicU32 = AtomicU32::new(0);
+
+pub fn init_cursor_if_unset(x: usize, y: usize, max_w: usize, max_h: usize) {
+    if CURSOR_INIT.compare_exchange(0, 1, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+        set_cursor(x, y, max_w, max_h);
+    }
+}
 static CLICK_COUNT: AtomicU32 = AtomicU32::new(0);
 
 pub fn cursor_pos() -> (usize, usize) {
