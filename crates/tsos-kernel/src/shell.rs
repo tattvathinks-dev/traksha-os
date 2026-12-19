@@ -517,16 +517,18 @@ pub fn run_shell(
             }
             "net" => {
                 if profile.boot_mode == BootMode::Embedded {
+                    crate::wm::sync_net_ui(false);
                     let _ = writeln!(serial, "[TSOS-NET]  Disabled in Embedded Mode (power/RAM policy).");
                     if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: DISABLED (EMBEDDED MODE)"); }
                 } else if let Some(ref dev) = nic {
+                    crate::wm::sync_net_ui(true);
+                    let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                     let m = dev.mac;
-                    let _ = writeln!(serial, "[TSOS-NET]  VirtIO-Net UP | IP 10.0.2.15 | GW 10.0.2.2 | MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}", m[0], m[1], m[2], m[3], m[4], m[5]);
-                    if let Some(ref mut f) = fb {
-                        let _ = writeln!(f, "NET UP 10.0.2.15 - MAC {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}", m[0], m[1], m[2], m[3], m[4], m[5]);
-                    }
+                    let _ = writeln!(serial, "[TSOS-NET]  VirtIO-Net UP | IP 10.0.2.15 | GW 10.0.2.2 | MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | Redraw={}", m[0], m[1], m[2], m[3], m[4], m[5], redrawn);
                 } else {
-                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net adapter found.");
+                    crate::wm::sync_net_ui(false);
+                    let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net adapter found. | Redraw={}", redrawn);
                 }
             }
             "ring3" => {

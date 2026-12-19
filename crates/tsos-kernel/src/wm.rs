@@ -269,3 +269,13 @@ pub fn fs_ui_state() -> (u32, bool) {
         FS_READ_ONLY.load(Ordering::Relaxed) != 0,
     )
 }
+
+static NET_ONLINE: AtomicU32 = AtomicU32::new(0);
+
+pub fn sync_net_ui(online: bool) {
+    NET_ONLINE.store(if online { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn net_online() -> bool {
+    NET_ONLINE.load(Ordering::Relaxed) != 0
+}
