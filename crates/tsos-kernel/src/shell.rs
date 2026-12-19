@@ -19,9 +19,16 @@ fn read_input_byte() -> u8 {
         if let Some(b) = ps2::try_read_byte() {
             return b;
         }
-        if let Some(crate::input::InputEvent::Key(k)) = crate::input::pop() {
-            if k.pressed && k.ascii != 0 {
-                return k.ascii;
+        if let Some(ev) = crate::input::pop() {
+            match ev {
+                crate::input::InputEvent::Key(k) if k.pressed && k.ascii != 0 => return k.ascii,
+                crate::input::InputEvent::Mouse(m) => {
+                    crate::wm::move_cursor(m.dx as isize, m.dy as isize, 1280, 720);
+                    if (m.buttons & 0x01) != 0 {
+                        let _ = crate::wm::click_at_cursor(1280, 720);
+                    }
+                }
+                _ => {}
             }
         }
         unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
@@ -344,6 +351,12 @@ pub fn run_shell(
             };
             let wr = crate::wm::window_for(target);
             let _ = writeln!(serial, "  [APP] Focused={} Switches={} Z={:#x}", wr.title, crate::wm::switch_count(), wr.z_order);
+        }
+        "mouse" => {
+            let ok = crate::input::mouse_self_test();
+            let _ = writeln!(serial, "=== Traksha OS HID Boot Mouse Decoder (Phase 11) ===");
+            let _ = writeln!(serial, "  [MOUSE] Report Decode + Push/Pop : {}", if ok { "PASS" } else { "FAIL" });
+            let _ = writeln!(serial, "  [MOUSE] Sample=[0x01,0x0C,0xFB] -> L=1 dx=+12 dy=-5");
         }
         "pointer" => {
             let ok = crate::wm::pointer_self_test();

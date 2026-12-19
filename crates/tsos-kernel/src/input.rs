@@ -183,3 +183,39 @@ pub fn self_test() -> bool {
         _ => false,
     }
 }
+
+/// Decode a standard USB HID Boot Protocol Mouse report (3+ bytes: buttons, dx, dy).
+pub fn decode_boot_mouse_report(report: &[u8]) -> Option<MouseEvent> {
+    if report.len() < 3 {
+        return None;
+    }
+    Some(MouseEvent {
+        buttons: report[0] & 0x07,
+        dx: (report[1] as i8) as i16,
+        dy: (report[2] as i8) as i16,
+        source: InputSource::UsbHid,
+    })
+}
+
+pub fn push_boot_mouse_report(report: &[u8]) -> bool {
+    match decode_boot_mouse_report(report) {
+        Some(m) => push_mouse(m.dx, m.dy, m.buttons, m.source),
+        None => false,
+    }
+}
+
+pub fn mouse_self_test() -> bool {
+    // Left-click down (0x01), dx=+12 (0x0C), dy=-5 (0xFB)
+    let sample = [0x01u8, 0x0Cu8, 0xFBu8];
+    let ok_dec = match decode_boot_mouse_report(&sample) {
+        Some(m) => m.buttons == 1 && m.dx == 12 && m.dy == -5,
+        None => false,
+    };
+    let ok_short = decode_boot_mouse_report(&[0x00, 0x01]).is_none();
+    let ok_push = push_boot_mouse_report(&sample);
+    let ok_pop = match pop() {
+        Some(InputEvent::Mouse(m)) => m.buttons == 1 && m.dx == 12 && m.dy == -5,
+        _ => false,
+    };
+    ok_dec && ok_short && ok_push && ok_pop
+}
