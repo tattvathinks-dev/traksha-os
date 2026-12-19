@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v7.5.0";
+    let status_right = "x86_64  |  v7.6.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -356,12 +356,28 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx + 274, ly + 157, "Read-Only", 0x34_D3_99);
                 font::draw_text(&mut srf, tx + 394, ly + 157, "GPT LBA 2", 0xCB_D5_E1);
 
+                let (vfs_cnt, vfs_ro) = crate::wm::fs_ui_state();
+                let (vfs_mode_txt, vfs_mode_col) = if vfs_ro {
+                    ("RO GUARD", 0x34_D3_99)
+                } else {
+                    ("RW TEST", 0xF5_9E_0B)
+                };
+                let mut fcb = [b' '; 8];
+                fcb[0] = b'F';
+                fcb[1] = b'i';
+                fcb[2] = b'l';
+                fcb[3] = b'e';
+                fcb[4] = b's';
+                fcb[5] = b':';
+                fcb[6] = b'0' + ((vfs_cnt / 10) % 10) as u8;
+                fcb[7] = b'0' + (vfs_cnt % 10) as u8;
+                let fc_str = core::str::from_utf8(&fcb).unwrap_or("Files:--");
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 192, win_w as isize - 48, 36, 7, 0x1E_29_3B, 145);
-                font::draw_text(&mut srf, tx + 4, ly + 201, "Traksha Data", 0xF8_FA_FC);
+                font::draw_text(&mut srf, tx + 4, ly + 201, "TSFS0002 VFS", 0xF8_FA_FC);
                 fill_round_rect_aa(&mut srf, tx + 164, ly + 199, 62, 22, 6, 0x47_55_69, 220);
-                font::draw_text(&mut srf, tx + 172, ly + 201, "DATA", 0xE2_E8_F0);
-                font::draw_text(&mut srf, tx + 274, ly + 201, "Read-Only", 0x34_D3_99);
-                font::draw_text(&mut srf, tx + 394, ly + 201, "GPT LBA 2", 0xCB_D5_E1);
+                font::draw_text(&mut srf, tx + 172, ly + 201, "TSFS", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx + 274, ly + 201, vfs_mode_txt, vfs_mode_col);
+                font::draw_text(&mut srf, tx + 394, ly + 201, fc_str, 0xCB_D5_E1);
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 236, win_w as isize - 48, 28, 6, 0x06_4E_3B, 140);
                 font::draw_text(&mut srf, tx + 6, ly + 241, "Host Guard ACTIVE  |  Internal NVMe restricted to opcode 0x02 READ", 0x6E_E7_B7);

@@ -114,14 +114,44 @@ pub fn run_shell(
 
         match cmd {
             "fsguard" => {
-                let ok = vfs.self_test_rw_and_guard();
-                let _ = writeln!(
-                    serial,
-                    "[FS] TSFS0002 RW + Append + RO-Guard : {} (backend={}, mode={})",
-                    if ok { "PASS" } else { "FAIL" },
-                    vfs.backend_name(),
-                    vfs.mode_str()
-                );
+                match arg.trim() {
+                    "ro" => {
+                        vfs.set_read_only(true);
+                        let cnt = vfs.list().count();
+                        crate::wm::sync_fs_ui(cnt, vfs.read_only);
+                        let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        let _ = writeln!(
+                            serial,
+                            "[FS] Mode=RO GUARD Files={} Redraw={}",
+                            cnt, redrawn
+                        );
+                    }
+                    "rw" => {
+                        vfs.set_read_only(false);
+                        let cnt = vfs.list().count();
+                        crate::wm::sync_fs_ui(cnt, vfs.read_only);
+                        let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        let _ = writeln!(
+                            serial,
+                            "[FS] Mode=RW Files={} Redraw={}",
+                            cnt, redrawn
+                        );
+                    }
+                    _ => {
+                        let ok = vfs.self_test_rw_and_guard();
+                        let cnt = vfs.list().count();
+                        crate::wm::sync_fs_ui(cnt, vfs.read_only);
+                        let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        let _ = writeln!(
+                            serial,
+                            "[FS] TSFS0002 RW + Append + RO-Guard : {} (backend={}, mode={}, files={})",
+                            if ok { "PASS" } else { "FAIL" },
+                            vfs.backend_name(),
+                            vfs.mode_str(),
+                            cnt
+                        );
+                    }
+                }
             }
             "help" => {
                 let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - hw | lspci | storage | ahci-read/ahci-write | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";

@@ -254,3 +254,18 @@ pub fn pointer_self_test() -> bool {
     set_cursor(ox, oy, 1280, 720);
     hit0 && hit1 && hit2 && hit3 && miss && move_ok
 }
+
+static FS_FILE_COUNT: AtomicU32 = AtomicU32::new(5);
+static FS_READ_ONLY: AtomicU32 = AtomicU32::new(0);
+
+pub fn sync_fs_ui(count: usize, read_only: bool) {
+    FS_FILE_COUNT.store(count as u32, Ordering::Relaxed);
+    FS_READ_ONLY.store(if read_only { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn fs_ui_state() -> (u32, bool) {
+    (
+        FS_FILE_COUNT.load(Ordering::Relaxed),
+        FS_READ_ONLY.load(Ordering::Relaxed) != 0,
+    )
+}
