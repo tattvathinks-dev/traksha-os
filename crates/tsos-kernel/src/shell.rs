@@ -345,6 +345,13 @@ pub fn run_shell(
             let wr = crate::wm::window_for(target);
             let _ = writeln!(serial, "  [APP] Focused={} Switches={} Z={:#x}", wr.title, crate::wm::switch_count(), wr.z_order);
         }
+        "pointer" => {
+            let ok = crate::wm::pointer_self_test();
+            let (cx, cy) = crate::wm::cursor_pos();
+            let _ = writeln!(serial, "=== Traksha OS Live Pointer & Hit-Test (Phase 11) ===");
+            let _ = writeln!(serial, "  [PTR] Move + 4-Icon Dock Hit-Test : {}", if ok { "PASS" } else { "FAIL" });
+            let _ = writeln!(serial, "  [PTR] Pos=({},{}) Clicks={}", cx, cy, crate::wm::click_count());
+        }
         "wm" => {
             let pass = crate::wm::self_test();
             let cur = crate::wm::active_app();

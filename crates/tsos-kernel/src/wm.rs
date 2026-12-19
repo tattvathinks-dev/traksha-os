@@ -177,3 +177,73 @@ pub fn term_recent(slot: usize) -> Option<&'static str> {
         core::str::from_utf8(&TERM_HIST[idx][..len]).ok()
     }
 }
+
+static CURSOR_X: AtomicU32 = AtomicU32::new(620);
+static CURSOR_Y: AtomicU32 = AtomicU32::new(340);
+static CLICK_COUNT: AtomicU32 = AtomicU32::new(0);
+
+pub fn cursor_pos() -> (usize, usize) {
+    (
+        CURSOR_X.load(Ordering::Relaxed) as usize,
+        CURSOR_Y.load(Ordering::Relaxed) as usize,
+    )
+}
+
+pub fn set_cursor(x: usize, y: usize, max_w: usize, max_h: usize) {
+    let cx = x.min(max_w.saturating_sub(20));
+    let cy = y.min(max_h.saturating_sub(24));
+    CURSOR_X.store(cx as u32, Ordering::Relaxed);
+    CURSOR_Y.store(cy as u32, Ordering::Relaxed);
+}
+
+pub fn move_cursor(dx: isize, dy: isize, max_w: usize, max_h: usize) -> (usize, usize) {
+    let (ox, oy) = cursor_pos();
+    let nx = (ox as isize + dx).clamp(0, max_w.saturating_sub(20) as isize) as usize;
+    let ny = (oy as isize + dy).clamp(0, max_h.saturating_sub(24) as isize) as usize;
+    set_cursor(nx, ny, max_w, max_h);
+    (nx, ny)
+}
+
+/// Returns which dock app icon sits under (x, y) for the centered 340x72 bottom dock.
+pub fn dock_hit_test(x: usize, y: usize, cw: usize, h: usize) -> Option<AppId> {
+    let dock_w = 340usize.min(cw.saturating_sub(32));
+    let dock_h = 72usize;
+    let dock_x = (cw.saturating_sub(dock_w)) / 2;
+    let dock_y = h.saturating_sub(dock_h + 18);
+    if x < dock_x || x >= dock_x + dock_w || y < dock_y || y >= dock_y + dock_h {
+        return None;
+    }
+    let rel_x = x - dock_x;
+    let step = (dock_w / APP_COUNT).max(1);
+    let idx = (rel_x / step).min(APP_COUNT - 1);
+    Some(AppId::from_u8(idx as u8))
+}
+
+pub fn click_at_cursor(cw: usize, h: usize) -> Option<AppId> {
+    let (x, y) = cursor_pos();
+    if let Some(app) = dock_hit_test(x, y, cw, h) {
+        CLICK_COUNT.fetch_add(1, Ordering::Relaxed);
+        focus(app);
+        return Some(app);
+    }
+    None
+}
+
+pub fn click_count() -> u32 {
+    CLICK_COUNT.load(Ordering::Relaxed)
+}
+
+pub fn pointer_self_test() -> bool {
+    let (ox, oy) = cursor_pos();
+    // Test centered dock hit-test at 1280x720 (dock_x=470..810, dock_y=630..702)
+    let hit0 = dock_hit_test(490, 660, 1280, 720) == Some(AppId::Files);
+    let hit1 = dock_hit_test(580, 660, 1280, 720) == Some(AppId::Terminal);
+    let hit2 = dock_hit_test(665, 660, 1280, 720) == Some(AppId::System);
+    let hit3 = dock_hit_test(760, 660, 1280, 720) == Some(AppId::Settings);
+    let miss = dock_hit_test(100, 100, 1280, 720).is_none();
+    set_cursor(600, 300, 1280, 720);
+    let (mx, my) = move_cursor(25, -10, 1280, 720);
+    let move_ok = mx == 625 && my == 290;
+    set_cursor(ox, oy, 1280, 720);
+    hit0 && hit1 && hit2 && hit3 && miss && move_ok
+}

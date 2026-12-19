@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 UTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v7.1.0";
+    let status_right = "x86_64  |  v7.2.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -450,6 +450,11 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     for i in 0..4 {
         let ix = (i * step + (step - 30) / 2) as isize;
         let is_act = i == crate::wm::active_app().index();
+        let (hx, hy) = crate::wm::cursor_pos();
+        let is_hov = crate::wm::dock_hit_test(hx, hy, cw, h).map(|a| a.index()) == Some(i);
+        if is_hov && !is_act {
+            fill_round_rect_aa(&mut dk, ix - 3, 7, 36, 36, 10, 0xFF_FF_FF, 38);
+        }
         fill_round_rect_aa(&mut dk, ix, 10, 30, 30, 8, colors[i], if is_act { 235 } else { 140 });
         match i {
             // Files: crisp Folder glyph
@@ -494,8 +499,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     }
 
     // 5. Crisp Software Arrow Cursor
-    let cur_x = (win_x + win_w - 72).min(w.saturating_sub(20));
-    let cur_y = (win_y + 168).min(h.saturating_sub(24));
+    let (raw_cx, raw_cy) = crate::wm::cursor_pos();
+    let cur_x = raw_cx.min(w.saturating_sub(20));
+    let cur_y = raw_cy.min(h.saturating_sub(24));
     let cur_buf = &mut *core::ptr::addr_of_mut!(CUR_BUF);
     for py in 0..24 {
         for px in 0..20 {
