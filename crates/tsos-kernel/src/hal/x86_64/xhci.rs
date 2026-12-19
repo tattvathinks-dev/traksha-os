@@ -494,6 +494,7 @@ pub fn init_and_noop<W: Write>(
                 let cfg = core::slice::from_raw_parts(desc_buf, 64);
                 let mut off = 0usize;
                 let mut found_if = false;
+                let mut is_hid_mouse = false;
                 let mut cfg_val = 0u8;
                 let mut found_ep = false;
                 let mut is_hid_kbd = false;
@@ -512,6 +513,7 @@ pub fn init_and_noop<W: Write>(
                         let ic = cfg[off + 5];
                         let isc = cfg[off + 6];
                         let ip = cfg[off + 7];
+                        is_hid_mouse = ic == 0x03 && isc == 0x01 && ip == 0x02;
                         let role = match (ic, isc, ip) {
                             (0x03, 0x01, 0x01) => "HID KEYBOARD",
                             (0x03, 0x01, 0x02) => "HID MOUSE",
@@ -700,19 +702,32 @@ pub fn init_and_noop<W: Write>(
                                     let ir_cc = (evt_trb.add(34).read_volatile() >> 24) & 0xFF;
                                     (ir0.add(0x18) as *mut u64).write_volatile((evt_phys + 144) | (1 << 3));
                                     let rep = core::slice::from_raw_parts(rep_buf, 8);
-                                    let mods = rep[0];
-                                    let shift = (mods & 0x22) != 0;
-                                    let usage = rep[2];
-                                    let ch = crate::input::hid_usage_to_ascii(usage, shift);
-                                    if usage != 0 && ch != 0 {
-                                        let _ = crate::input::push_key(usage, ch, true, mods, crate::input::InputSource::UsbHid);
+                                    if is_hid_mouse {
+                                        let _ = crate::input::push_boot_mouse_report(&rep[..4]);
+                                        if let Some(m) = crate::input::decode_boot_mouse_report(&rep[..4]) {
+                                            let _ = writeln!(
+                                                out,
+                                                "  [USB MOUSE] PASS | TYPE={} CC={} REPORT=[{:02X},{:02X},{:02X},{:02X}] BTN={} DX={} DY={}",
+                                                ir_type, ir_cc, rep[0], rep[1], rep[2], rep[3], m.buttons, m.dx, m.dy
+                                            );
+                                        }
+                                    } else {
+                                        let mods = rep[0];
+                                        let shift = (mods & 0x22) != 0;
+                                        let usage = rep[2];
+                                        let ch = crate::input::hid_usage_to_ascii(usage, shift);
+                                        if usage != 0 && ch != 0 {
+                                            let _ = crate::input::push_key(usage, ch, true, mods, crate::input::InputSource::UsbHid);
+                                        }
+                                        let _ = writeln!(
+                                            out,
+                                            "  [USB KBD] PASS | TYPE={} CC={} REPORT=[{:02X},{:02X},{:02X},{:02X}] USAGE={:#04X} CHAR='{}'",
+                                            ir_type, ir_cc, rep[0], rep[1], rep[2], rep[3], usage,
+                                            if ch >= 0x20 && ch <= 0x7E { ch as char } else { '?' }
+                                        );
                                     }
-                                    let _ = writeln!(
-                                        out,
-                                        "  [USB KBD] PASS | TYPE={} CC={} REPORT=[{:02X},{:02X},{:02X},{:02X}] USAGE={:#04X} CHAR='{}'",
-                                        ir_type, ir_cc, rep[0], rep[1], rep[2], rep[3], usage,
-                                        if ch >= 0x20 && ch <= 0x7E { ch as char } else { '?' }
-                                    );
+                                } else if is_hid_mouse {
+                                    let _ = writeln!(out, "  [USB MOUSE] Interrupt IN armed (waiting for move/click)");
                                 } else {
                                     let _ = writeln!(out, "  [USB KBD] Interrupt IN armed (waiting for key)");
                                 }
