@@ -292,6 +292,21 @@ pub fn run_shell(
             let _ = writeln!(serial, "=== Traksha OS Syscall ABI v1.0 Gate (Phase 7) ===");
             let _ = writeln!(serial, "  [SYSCALL] ABI={:#x} SEND={} RECV_LEN={} BAD={:#x} -> {}", ver, s_rc, r_len, bad, if ok { "PASS" } else { "FAIL" });
         }
+        "app" => {
+            let target = match arg.trim() {
+                "files" => { crate::wm::focus(crate::wm::AppId::Files); crate::wm::active_app() }
+                "terminal" => { crate::wm::focus(crate::wm::AppId::Terminal); crate::wm::active_app() }
+                "system" => { crate::wm::focus(crate::wm::AppId::System); crate::wm::active_app() }
+                "settings" => { crate::wm::focus(crate::wm::AppId::Settings); crate::wm::active_app() }
+                "next" | "" => crate::wm::cycle_next(),
+                other => {
+                    let _ = writeln!(serial, "  [APP] Usage: app <files|terminal|system|settings|next> (got '{}')", other);
+                    crate::wm::active_app()
+                }
+            };
+            let wr = crate::wm::window_for(target);
+            let _ = writeln!(serial, "  [APP] Focused={} Switches={} Z={:#x}", wr.title, crate::wm::switch_count(), wr.z_order);
+        }
         "wm" => {
             let pass = crate::wm::self_test();
             let cur = crate::wm::active_app();

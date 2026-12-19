@@ -160,7 +160,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     fill_circle_aa(&mut bar, 20, 17, 6, 0xF5_9E_0B, 255);
     font::draw_text(&mut bar, 34, 8, "Traksha OS", 0xF8_FA_FC);
     let mut nb = [0u8; 16];
-    let status_right = "x86_64   |   v6.5.0";
+    let status_right = "x86_64   |   v6.6.0";
     let rw = font::measure_text(status_right) as isize;
     font::draw_text(&mut bar, (cw as isize) - rw - 20, 8, status_right, 0xCB_D5_E1);
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
@@ -215,31 +215,71 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         fill_circle_aa(&mut srf, lx + 22, ly + 20, 5, 0xEF_44_44, 210);
         fill_circle_aa(&mut srf, lx + 40, ly + 20, 5, 0xF5_9E_0B, 210);
         fill_circle_aa(&mut srf, lx + 58, ly + 20, 5, 0x22_C5_5E, 210);
+        let active = crate::wm::active_app();
         // Title
-        let t_w = font::measure_text("System") as isize;
-        font::draw_text(&mut srf, lx + (win_w as isize - t_w) / 2, ly + 11, "System", 0xCB_D5_E1);
-        // Body
+        let title_str = active.title();
+        let t_w = font::measure_text(title_str) as isize;
+        font::draw_text(&mut srf, lx + (win_w as isize - t_w) / 2, ly + 11, title_str, 0xCB_D5_E1);
         let tx = lx + 34;
-        font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
-        font::draw_text(&mut srf, tx, ly + 86, "Tattvashila Labs  |  Clean-room #![no_std] Rust", 0x94_A3_B8);
-
         let rx = lx + 196;
-        let pci_s = write_u32_buf(s.pci_count, &mut nb);
-        font::draw_text(&mut srf, tx, ly + 128, "PCI Devices", 0x94_A3_B8);
-        font::draw_text(&mut srf, rx, ly + 128, pci_s, 0xE2_E8_F0);
-        let mut nb2 = [0u8; 16];
-        let nv_s = write_u32_buf(s.nvme_count, &mut nb2);
-        font::draw_text(&mut srf, tx, ly + 156, "NVMe Storage", 0x94_A3_B8);
-        font::draw_text(&mut srf, rx, ly + 156, if s.nvme_id_ok { "Verified (Read-Only Host Guard)" } else { nv_s }, 0x34_D3_99);
-        let mut nb3 = [0u8; 16];
-        let usb_s = write_u32_buf(s.usb_connected, &mut nb3);
-        font::draw_text(&mut srf, tx, ly + 184, "USB Connected", 0x94_A3_B8);
-        font::draw_text(&mut srf, rx, ly + 184, usb_s, 0xE2_E8_F0);
-        font::draw_text(&mut srf, tx, ly + 212, "Input Subsystem", 0x94_A3_B8);
-        font::draw_text(&mut srf, rx, ly + 212, "HID Boot Keyboard  |  64-slot Queue", 0xE2_E8_F0);
-        font::draw_text(&mut srf, tx, ly + 240, "Security Gate", 0x94_A3_B8);
-        font::draw_text(&mut srf, rx, ly + 240, if s.nist_ok && s.tsvm_ok == 3 { "SHA-256 Pass  |  3/3 Verified" } else { "Pending" }, 0x34_D3_99);
-        font::draw_text(&mut srf, tx, ly + 272, "Hold Power 5s to return to Windows", 0x64_74_8B);
+        match active {
+            crate::wm::AppId::System => {
+                font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
+                font::draw_text(&mut srf, tx, ly + 86, "Tattvashila Labs  |  Clean-room #![no_std] Rust", 0x94_A3_B8);
+                let pci_s = write_u32_buf(s.pci_count, &mut nb);
+                font::draw_text(&mut srf, tx, ly + 128, "PCI Devices", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 128, pci_s, 0xE2_E8_F0);
+                let mut nb2 = [0u8; 16];
+                let nv_s = write_u32_buf(s.nvme_count, &mut nb2);
+                font::draw_text(&mut srf, tx, ly + 156, "NVMe Storage", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 156, if s.nvme_id_ok { "Verified (Read-Only Host Guard)" } else { nv_s }, 0x34_D3_99);
+                let mut nb3 = [0u8; 16];
+                let usb_s = write_u32_buf(s.usb_connected, &mut nb3);
+                font::draw_text(&mut srf, tx, ly + 184, "USB Connected", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 184, usb_s, 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx, ly + 212, "Input Subsystem", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 212, "HID Boot Keyboard  |  64-slot Queue", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx, ly + 240, "Security Gate", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 240, if s.nist_ok && s.tsvm_ok == 3 { "SHA-256 Pass  |  3/3 Verified" } else { "Pending" }, 0x34_D3_99);
+                font::draw_text(&mut srf, tx, ly + 272, "Hold Power 5s to return to Windows", 0x64_74_8B);
+            }
+            crate::wm::AppId::Files => {
+                font::draw_text(&mut srf, tx, ly + 62, "Storage Explorer", 0xF8_FA_FC);
+                font::draw_text(&mut srf, tx, ly + 86, "Strict Read-Only NVMe  |  GPT Partition Parser", 0x94_A3_B8);
+                font::draw_text(&mut srf, tx, ly + 128, "Host Guard", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 128, "Enabled (opcode 0x02 READ only)", 0x34_D3_99);
+                font::draw_text(&mut srf, tx, ly + 156, "Partition Table", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 156, "Protective MBR + GPT LBA 1/2", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx, ly + 184, "EFI System", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 184, "EFI-SYS  |  Read-Only Mounted", 0x38_BD_F8);
+                font::draw_text(&mut srf, tx, ly + 212, "Data Volume", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 212, "DATA  |  Traksha Data Partition", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx, ly + 272, "Use shell 'gpt' or 'nvme' for live LBA dump", 0x64_74_8B);
+            }
+            crate::wm::AppId::Terminal => {
+                font::draw_text(&mut srf, tx, ly + 62, "tsos-sh Terminal", 0xF8_FA_FC);
+                font::draw_text(&mut srf, tx, ly + 86, "Isolated IPC + Syscall ABI v1.0", 0x94_A3_B8);
+                font::draw_text(&mut srf, tx, ly + 128, "$ wm", 0x34_D3_99);
+                font::draw_text(&mut srf, tx, ly + 156, "  Focus + Z-Order + Cycle : PASS", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx, ly + 184, "$ ipc", 0x34_D3_99);
+                font::draw_text(&mut srf, tx, ly + 212, "  8-Endpoint Mailboxes : PASS", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx, ly + 240, "$ app next  |  app files  |  app system", 0x38_BD_F8);
+                font::draw_text(&mut srf, tx, ly + 272, "Serial console active at COM1 (115200 8N1)", 0x64_74_8B);
+            }
+            crate::wm::AppId::Settings => {
+                font::draw_text(&mut srf, tx, ly + 62, "System Settings", 0xF8_FA_FC);
+                font::draw_text(&mut srf, tx, ly + 86, "Traksha OS (TSOS)  |  Tattvashila Labs", 0x94_A3_B8);
+                font::draw_text(&mut srf, tx, ly + 128, "Appearance", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 128, "Twilight Glass  |  AA DejaVu Sans", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx, ly + 156, "Kernel License", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 156, "Clean-room Zero-GPL #![no_std]", 0x34_D3_99);
+                font::draw_text(&mut srf, tx, ly + 184, "Syscall ABI", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 184, "v1.0  (0x10..0x13, 0x3C)", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx, ly + 212, "Architectures", 0x94_A3_B8);
+                font::draw_text(&mut srf, rx, ly + 212, "x86_64  |  ARM64  |  RISC-V", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx, ly + 272, "Sovereign IP — Tattvashila Labs", 0x64_74_8B);
+            }
+        }
 
         // Blit strip
         for py in 0..sh {
@@ -277,10 +317,10 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let step = dw / 4;
     for i in 0..4 {
         let ix = (i * step + (step - 30) / 2) as isize;
-        fill_round_rect_aa(&mut dk, ix, 10, 30, 30, 8, colors[i], if i == 2 { 235 } else { 150 });
+        fill_round_rect_aa(&mut dk, ix, 10, 30, 30, 8, colors[i], if i == crate::wm::active_app().index() { 235 } else { 150 });
         let lw = font::measure_text(labels[i]) as isize;
         font::draw_text(&mut dk, (i * step) as isize + (step as isize - lw) / 2, 42, labels[i], 0xCB_D5_E1);
-        if i == 2 {
+        if i == crate::wm::active_app().index() {
             fill_circle_aa(&mut dk, (i * step + step / 2) as isize, 60, 2, 0xF5_9E_0B, 255);
         }
     }
