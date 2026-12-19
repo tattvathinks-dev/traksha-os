@@ -168,12 +168,34 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         mx += font::measure_text(ml) as isize + 22;
     }
     let mut nb = [0u8; 16];
-    let status_right = "x86_64   |   v6.9.0";
+    let dt = crate::hal::x86_64::rtc::now_utc();
+    let mut clk_buf = [b'0'; 9];
+    clk_buf[0] = b'0' + ((dt.hour / 10) % 10);
+    clk_buf[1] = b'0' + (dt.hour % 10);
+    clk_buf[2] = b':';
+    clk_buf[3] = b'0' + ((dt.minute / 10) % 10);
+    clk_buf[4] = b'0' + (dt.minute % 10);
+    clk_buf[5] = b' ';
+    clk_buf[6] = b'U';
+    clk_buf[7] = b'T';
+    clk_buf[8] = b'C';
+    let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 UTC");
+    let clkw = font::measure_text(clk_str) as isize;
+    let status_right = "x86_64  |  v7.0.0";
     let rw = font::measure_text(status_right) as isize;
-    font::draw_text(&mut bar, (cw as isize) - rw - 20, 8, status_right, 0xCB_D5_E1);
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
-    font::draw_text(&mut bar, (cw as isize) - rw - nw - 48, 8, nv_txt, if s.nvme_id_ok { 0x34_D3_99 } else { 0x94_A3_B8 });
+
+    let clk_x = (cw as isize) - clkw - 20;
+    fill_round_rect_aa(&mut bar, clk_x - 10, 5, clkw + 20, 24, 7, 0x1E_29_3B, 210);
+    font::draw_text(&mut bar, clk_x, 8, clk_str, 0xF8_FA_FC);
+
+    let rx_bar = clk_x - rw - 28;
+    font::draw_text(&mut bar, rx_bar, 8, status_right, 0xCB_D5_E1);
+
+    let nx_bar = rx_bar - nw - 26;
+    fill_round_rect_aa(&mut bar, nx_bar - 8, 6, nw + 16, 22, 7, if s.nvme_id_ok { 0x06_4E_3B } else { 0x33_41_55 }, 200);
+    font::draw_text(&mut bar, nx_bar, 8, nv_txt, if s.nvme_id_ok { 0x34_D3_99 } else { 0x94_A3_B8 });
     bar.dirty.include(0, 0, cw, BAR_H);
     bar.present_dirty(fb, w, h, stride);
 
