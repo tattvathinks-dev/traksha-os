@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 UTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v7.0.0";
+    let status_right = "x86_64  |  v7.1.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -199,7 +199,52 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     bar.dirty.include(0, 0, cw, BAR_H);
     bar.present_dirty(fb, w, h, stride);
 
-    // 3. Single Clean Centered Window (NO 4-card PPT!)
+    // 2b. Secondary Background Window (spatial multi-window depth layer)
+    let active_top = crate::wm::active_app();
+    let sec_app = crate::wm::AppId::from_u8((active_top as u8).wrapping_add(1));
+    let sec_win_w = 330usize.min(cw.saturating_sub(60));
+    let sec_win_h = 196usize.min(h.saturating_sub(210));
+    let sec_x = ((cw.saturating_sub(sec_win_w)) / 2).saturating_add(175).min(cw.saturating_sub(sec_win_w + 18));
+    let sec_y = (BAR_H + 34).min(h.saturating_sub(sec_win_h + 120));
+    let sec_buf = &mut *core::ptr::addr_of_mut!(BAND_BUF);
+    let ssw = sec_win_w.min(640);
+    let mut ssy = 0usize;
+    while ssy < sec_win_h {
+        let ssh = 24usize.min(sec_win_h - ssy);
+        for py in 0..ssh {
+            let gy = sec_y + ssy + py;
+            if gy >= h { continue; }
+            for px in 0..ssw {
+                let gx = sec_x + px;
+                if gx < w {
+                    sec_buf[py * ssw + px] = fb.add(gy * stride + gx).read_volatile();
+                }
+            }
+        }
+        let mut ssrf = Surface::new(ssw, ssh, &mut sec_buf[..ssw * ssh]);
+        let sly = -(ssy as isize);
+        fill_round_rect_aa(&mut ssrf, 0, sly, sec_win_w as isize, sec_win_h as isize, 12, 0x0F_17_2A, 130);
+        fill_round_rect_aa(&mut ssrf, 12, sly + 1, sec_win_w as isize - 24, 1, 0, 0xFF_FF_FF, 24);
+        fill_round_rect_aa(&mut ssrf, 1, sly + 32, sec_win_w as isize - 2, 1, 0, 0xFF_FF_FF, 14);
+        fill_circle_aa(&mut ssrf, 18, sly + 16, 4, 0x47_55_69, 170);
+        fill_circle_aa(&mut ssrf, 32, sly + 16, 4, 0x47_55_69, 170);
+        fill_circle_aa(&mut ssrf, 46, sly + 16, 4, 0x47_55_69, 170);
+        let stw = font::measure_text(sec_app.title()) as isize;
+        font::draw_text(&mut ssrf, (sec_win_w as isize - stw) / 2, sly + 8, sec_app.title(), 0x64_74_8B);
+        for py in 0..ssh {
+            let gy = sec_y + ssy + py;
+            if gy >= h { continue; }
+            for px in 0..ssw {
+                let gx = sec_x + px;
+                if gx < w {
+                    fb.add(gy * stride + gx).write_volatile(ssrf.buf[py * ssw + px]);
+                }
+            }
+        }
+        ssy += ssh;
+    }
+
+    // 3. Focused Active Foreground Window
     let win_w = 560usize.min(cw.saturating_sub(48));
     let win_h = 310usize.min(h.saturating_sub(170));
     let win_x = (cw.saturating_sub(win_w)) / 2;
@@ -326,10 +371,20 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx, ly + 86, "Isolated IPC + Syscall ABI v1.0", 0x94_A3_B8);
                 fill_round_rect_aa(&mut srf, tx - 10, ly + 112, win_w as isize - 44, 152, 8, 0x02_06_17, 230);
                 fill_round_rect_aa(&mut srf, tx - 10, ly + 112, win_w as isize - 44, 1, 0, 0x33_41_55, 200);
-                font::draw_text(&mut srf, tx + 6, ly + 124, "tsos> wm", 0x34_D3_99);
-                font::draw_text(&mut srf, tx + 6, ly + 148, "[WM] Focus + Z-Order + Cycle : PASS", 0xE2_E8_F0);
-                font::draw_text(&mut srf, tx + 6, ly + 174, "tsos> ipc", 0x34_D3_99);
-                font::draw_text(&mut srf, tx + 6, ly + 198, "[IPC] 8-Endpoint Mailboxes : PASS", 0xE2_E8_F0);
+                if crate::wm::term_count() == 0 {
+                    font::draw_text(&mut srf, tx + 6, ly + 124, "tsos> wm", 0x34_D3_99);
+                    font::draw_text(&mut srf, tx + 6, ly + 148, "[WM] Focus + Z-Order + Cycle : PASS", 0xE2_E8_F0);
+                    font::draw_text(&mut srf, tx + 6, ly + 174, "tsos> ipc", 0x34_D3_99);
+                    font::draw_text(&mut srf, tx + 6, ly + 198, "[IPC] 8-Endpoint Mailboxes : PASS", 0xE2_E8_F0);
+                } else {
+                    for slot in 0..4usize {
+                        if let Some(cmd_line) = crate::wm::term_recent(slot) {
+                            let ry = ly + 124 + (slot as isize) * 24;
+                            font::draw_text(&mut srf, tx + 6, ry, "tsos>", 0x34_D3_99);
+                            font::draw_text(&mut srf, tx + 54, ry, cmd_line, 0xE2_E8_F0);
+                        }
+                    }
+                }
                 font::draw_text(&mut srf, tx + 6, ly + 226, "tsos>", 0x38_BD_F8);
                 fill_round_rect_aa(&mut srf, tx + 56, ly + 229, 9, 15, 2, 0xF5_9E_0B, 240);
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "COM1 115200 8N1  |  Live Key Hotkeys Active", 0x64_74_8B);

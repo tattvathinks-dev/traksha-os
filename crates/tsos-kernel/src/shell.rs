@@ -99,6 +99,7 @@ pub fn run_shell(
             continue;
         }
 
+        crate::wm::push_term_line(line);
         let (cmd, arg) = match line.split_once(' ') {
             Some((c, a)) => (c, a.trim()),
             None => (line, ""),

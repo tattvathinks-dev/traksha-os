@@ -141,3 +141,39 @@ pub fn handle_hotkey(ascii: u8) -> Option<AppId> {
     focus(target);
     Some(target)
 }
+
+const TERM_ROWS: usize = 4;
+const TERM_COLS: usize = 42;
+static TERM_COUNT: AtomicU32 = AtomicU32::new(0);
+static mut TERM_HIST: [[u8; TERM_COLS]; TERM_ROWS] = [[0u8; TERM_COLS]; TERM_ROWS];
+static mut TERM_LEN: [usize; TERM_ROWS] = [0usize; TERM_ROWS];
+
+pub fn push_term_line(line: &str) {
+    let idx = (TERM_COUNT.fetch_add(1, Ordering::Relaxed) as usize) % TERM_ROWS;
+    let bytes = line.as_bytes();
+    let n = bytes.len().min(TERM_COLS);
+    unsafe {
+        TERM_HIST[idx] = [0u8; TERM_COLS];
+        TERM_HIST[idx][..n].copy_from_slice(&bytes[..n]);
+        TERM_LEN[idx] = n;
+    }
+}
+
+pub fn term_count() -> u32 {
+    TERM_COUNT.load(Ordering::Relaxed)
+}
+
+/// Returns up to 4 most recent commands (oldest first -> newest last).
+pub fn term_recent(slot: usize) -> Option<&'static str> {
+    let total = TERM_COUNT.load(Ordering::Relaxed) as usize;
+    let show = total.min(TERM_ROWS);
+    if slot >= show {
+        return None;
+    }
+    let start = total - show;
+    let idx = (start + slot) % TERM_ROWS;
+    unsafe {
+        let len = TERM_LEN[idx];
+        core::str::from_utf8(&TERM_HIST[idx][..len]).ok()
+    }
+}
