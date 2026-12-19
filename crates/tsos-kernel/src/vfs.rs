@@ -22,6 +22,7 @@ pub struct Vfs {
     pub disk_backed: bool,
     pub loaded_from_disk: usize,
     ahci_disk: Option<AhciDisk>,
+    pub read_only: bool,
 }
 
 impl Vfs {
@@ -125,6 +126,7 @@ impl Vfs {
             disk_backed,
             loaded_from_disk: 0,
             ahci_disk: None,
+            read_only: false,
         };
         if disk_backed {
             vfs.load_from_backend();
@@ -236,7 +238,18 @@ impl Vfs {
         self.files.get(path).map(|v| v.as_slice())
     }
 
+    pub fn set_read_only(&mut self, ro: bool) {
+        self.read_only = ro;
+    }
+
+    pub fn mode_str(&self) -> &'static str {
+        if self.read_only { "RO GUARD" } else { "RW" }
+    }
+
     pub fn write(&mut self, path: &str, data: &[u8]) -> Result<bool, &'static str> {
+        if self.read_only {
+            return Err("Read-only protected media");
+        }
         if path == "/etc/identity" {
             return Err("Permission denied: /etc/identity is immutable");
         }
@@ -247,7 +260,51 @@ impl Vfs {
         Ok(self.sync_disk())
     }
 
+    pub fn append(&mut self, path: &str, extra: &[u8]) -> Result<bool, &'static str> {
+        if self.read_only {
+            return Err("Read-only protected media");
+        }
+        if path == "/etc/identity" {
+            return Err("Permission denied: /etc/identity is immutable");
+        }
+        if let Some(existing) = self.files.get_mut(path) {
+            if existing.len() + extra.len() > MAX_FILE_BYTES {
+                return Err("File exceeds MAX_FILE_BYTES");
+            }
+            existing.extend_from_slice(extra);
+        } else {
+            if self.files.len() >= self.max_files {
+                return Err("VFS limit reached for active BootMode");
+            }
+            if extra.len() > MAX_FILE_BYTES {
+                return Err("File exceeds MAX_FILE_BYTES");
+            }
+            self.files.insert(path.to_string(), extra.to_vec());
+        }
+        Ok(self.sync_disk())
+    }
+
+    pub fn self_test_rw_and_guard(&mut self) -> bool {
+        let prev_ro = self.read_only;
+        let probe = "/tmp/.tsos_rw_probe";
+        self.read_only = false;
+        let ok_w = self.write(probe, b"TSOS-").is_ok();
+        let ok_a = self.append(probe, b"OK").is_ok();
+        let ok_r = self.read(probe) == Some(&b"TSOS-OK"[..]);
+        self.read_only = true;
+        let ok_blk_w = self.write(probe, b"BLOCKED").is_err();
+        let ok_blk_a = self.append(probe, b"!").is_err();
+        let ok_blk_r = self.remove(probe).is_err();
+        self.read_only = false;
+        let ok_del = self.remove(probe).is_ok();
+        self.read_only = prev_ro;
+        ok_w && ok_a && ok_r && ok_blk_w && ok_blk_a && ok_blk_r && ok_del
+    }
+
     pub fn remove(&mut self, path: &str) -> Result<bool, &'static str> {
+        if self.read_only {
+            return Err("Read-only protected media");
+        }
         if path == "/etc/identity" {
             return Err("Permission denied: /etc/identity is immutable");
         }

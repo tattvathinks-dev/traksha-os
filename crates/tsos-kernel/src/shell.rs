@@ -113,6 +113,16 @@ pub fn run_shell(
         };
 
         match cmd {
+            "fsguard" => {
+                let ok = vfs.self_test_rw_and_guard();
+                let _ = writeln!(
+                    serial,
+                    "[FS] TSFS0002 RW + Append + RO-Guard : {} (backend={}, mode={})",
+                    if ok { "PASS" } else { "FAIL" },
+                    vfs.backend_name(),
+                    vfs.mode_str()
+                );
+            }
             "help" => {
                 let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - hw | lspci | storage | ahci-read/ahci-write | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";
                 let _ = writeln!(serial, "{}", msg);
