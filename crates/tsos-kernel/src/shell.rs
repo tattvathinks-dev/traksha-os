@@ -19,6 +19,11 @@ fn read_input_byte() -> u8 {
         if let Some(b) = ps2::try_read_byte() {
             return b;
         }
+        if let Some(crate::input::InputEvent::Key(k)) = crate::input::pop() {
+            if k.pressed && k.ascii != 0 {
+                return k.ascii;
+            }
+        }
         unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
     }
 }
@@ -48,6 +53,16 @@ pub fn run_shell(
 
         loop {
             let b = read_input_byte();
+            if b == b'\t' || (len == 0 && matches!(b, b'1' | b'2' | b'3' | b'4')) {
+                if let Some(app) = crate::wm::handle_hotkey(b) {
+                    let redrawn = match fb.as_deref_mut() {
+                        Some(f) => f.redraw_desktop(),
+                        None => false,
+                    };
+                    let _ = writeln!(serial, "\n  [LIVE-KEY] -> App={} Redraw={} TotalRedraws={}", app.title(), redrawn, crate::wm::redraw_count());
+                    continue;
+                }
+            }
             match b {
                 b'\r' | b'\n' => {
                     let _ = writeln!(serial);

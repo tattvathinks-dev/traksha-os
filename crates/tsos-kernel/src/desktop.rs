@@ -11,7 +11,7 @@ use crate::gfx::{alpha_blend, Surface};
 const MAX_W: usize = 2560;
 const BAND_MAX_H: usize = 72;
 static mut BAND_BUF: [u32; MAX_W * 34] = [0u32; MAX_W * 34];
-static mut DOCK_BUF: [u32; 380 * BAND_MAX_H] = [0u32; 380 * BAND_MAX_H];
+static mut DOCK_BUF: [u32; 380 * 80] = [0u32; 380 * 80];
 static mut CUR_BUF: [u32; 20 * 24] = [0u32; 20 * 24];
 
 #[inline]
@@ -160,7 +160,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     fill_circle_aa(&mut bar, 20, 17, 6, 0xF5_9E_0B, 255);
     font::draw_text(&mut bar, 34, 8, "Traksha OS", 0xF8_FA_FC);
     let mut nb = [0u8; 16];
-    let status_right = "x86_64   |   v6.7.0";
+    let status_right = "x86_64   |   v6.8.0";
     let rw = font::measure_text(status_right) as isize;
     font::draw_text(&mut bar, (cw as isize) - rw - 20, 8, status_right, 0xCB_D5_E1);
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
@@ -297,7 +297,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
     // 4. Floating Bottom Dock (4 clean app icons: Files, Terminal, System, Settings)
     let dock_w = 340usize.min(cw.saturating_sub(32));
-    let dock_h = 64usize;
+    let dock_h = 72usize;
     let dock_x = (cw.saturating_sub(dock_w)) / 2;
     let dock_y = h.saturating_sub(dock_h + 18);
     let dock_buf = &mut *core::ptr::addr_of_mut!(DOCK_BUF);
@@ -311,7 +311,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     }
     let mut dk = Surface::new(dw, dock_h, &mut dock_buf[..dw * dock_h]);
     fill_round_rect_aa(&mut dk, 0, 0, dw as isize, dock_h as isize, 18, 0x0F_17_2A, 195);
-    fill_round_rect_aa(&mut dk, 1, 1, dw as isize - 2, 1, 0, 0xFF_FF_FF, 30);
+    fill_round_rect_aa(&mut dk, 18, 1, dw as isize - 36, 1, 0, 0xFF_FF_FF, 30);
     let labels = ["Files", "Terminal", "System", "Settings"];
     let colors = [0x38_BD_F8u32, 0x34_D3_99u32, 0xF5_9E_0Bu32, 0x94_A3_B8u32];
     let step = dw / 4;
@@ -321,7 +321,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         let lw = font::measure_text(labels[i]) as isize;
         font::draw_text(&mut dk, (i * step) as isize + (step as isize - lw) / 2, 42, labels[i], 0xCB_D5_E1);
         if i == crate::wm::active_app().index() {
-            fill_circle_aa(&mut dk, (i * step + step / 2) as isize, 60, 2, 0xF5_9E_0B, 255);
+            fill_circle_aa(&mut dk, (i * step + step / 2) as isize, 66, 2, 0xF5_9E_0B, 255);
         }
     }
     for py in 0..dock_h {
