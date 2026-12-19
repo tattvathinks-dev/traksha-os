@@ -292,6 +292,28 @@ pub fn run_shell(
             let _ = writeln!(serial, "=== Traksha OS Syscall ABI v1.0 Gate (Phase 7) ===");
             let _ = writeln!(serial, "  [SYSCALL] ABI={:#x} SEND={} RECV_LEN={} BAD={:#x} -> {}", ver, s_rc, r_len, bad, if ok { "PASS" } else { "FAIL" });
         }
+        "hotkey" => {
+            let key = match arg.trim() {
+                "1" => b'1',
+                "2" => b'2',
+                "3" => b'3',
+                "4" => b'4',
+                "tab" | "TAB" => b'\t',
+                _ => 0,
+            };
+            match crate::wm::handle_hotkey(key) {
+                Some(app) => {
+                    let redrawn = match fb.as_deref_mut() {
+                        Some(f) => f.redraw_desktop(),
+                        None => false,
+                    };
+                    let _ = writeln!(serial, "  [HOTKEY] Key='{}' -> App={} Redraw={} TotalRedraws={}", arg.trim(), app.title(), redrawn, crate::wm::redraw_count());
+                }
+                None => {
+                    let _ = writeln!(serial, "  [HOTKEY] Usage: hotkey <1|2|3|4|tab>");
+                }
+            }
+        }
         "app" => {
             let target = match arg.trim() {
                 "files" => { crate::wm::focus(crate::wm::AppId::Files); crate::wm::active_app() }

@@ -117,3 +117,27 @@ pub fn self_test() -> bool {
 
     ok_files && ok_term && ok_z
 }
+
+static REDRAW_COUNT: AtomicU32 = AtomicU32::new(0);
+
+pub fn mark_redrawn() {
+    REDRAW_COUNT.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn redraw_count() -> u32 {
+    REDRAW_COUNT.load(Ordering::Relaxed)
+}
+
+/// Map keyboard ASCII hotkey ('1'..'4' or '\t') to a live window focus switch.
+pub fn handle_hotkey(ascii: u8) -> Option<AppId> {
+    let target = match ascii {
+        b'1' => AppId::Files,
+        b'2' => AppId::Terminal,
+        b'3' => AppId::System,
+        b'4' => AppId::Settings,
+        b'\t' => return Some(cycle_next()),
+        _ => return None,
+    };
+    focus(target);
+    Some(target)
+}

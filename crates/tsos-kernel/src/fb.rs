@@ -106,6 +106,7 @@ static FONT_5X7: [[u8; 7]; 64] = [
 ];
 
 #[allow(dead_code)]
+#[derive(Copy, Clone)]
 pub struct DashboardState {
     pub pci_count: usize,
     pub nvme_count: usize,
@@ -119,6 +120,13 @@ pub struct DashboardState {
     pub tsvm_ok: usize,
     pub net_up: bool,
 }
+
+
+static LAST_DASH_VALID: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static mut LAST_DASH: DashboardState = DashboardState {
+    pci_count: 0, nvme_count: 0, nvme_id_ok: false, xhci_count: 0, usb_connected: 0,
+    has_wifi: false, has_audio: false, has_sd: false, nist_ok: false, tsvm_ok: 0, net_up: false,
+};
 
 pub struct FbConsole {
     base: *mut u8,
@@ -298,7 +306,19 @@ impl FbConsole {
         }
     }
 
+    pub fn redraw_desktop(&mut self) -> bool {
+        if !LAST_DASH_VALID.load(core::sync::atomic::Ordering::Acquire) {
+            return false;
+        }
+        let snap = unsafe { LAST_DASH };
+        self.render_dashboard(&snap);
+        true
+    }
+
     pub fn render_dashboard(&mut self, s: &DashboardState) {
+        unsafe { LAST_DASH = *s; }
+        LAST_DASH_VALID.store(true, core::sync::atomic::Ordering::Release);
+        crate::wm::mark_redrawn();
         self.dashboard_active = true;
         unsafe {
             crate::desktop::render(self.base as *mut u32, self.width, self.height, self.pitch, s);
