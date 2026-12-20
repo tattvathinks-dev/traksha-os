@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.93";
+pub const VERSION: &str = "8.0.94";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.93")
+    is_valid_semver("8.0.94")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.93")
+        && !is_valid_semver("v8.0.94")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -491,4 +491,68 @@ pub fn identity_tlv_codec_self_test() -> bool {
     let mut tiny = [0u8; 3];
     let ok_oom = tlv_encode(&mut tiny, 0x01, b"ABCD").is_none();
     ok_rt && ok_short && ok_oom
+}
+
+/// Maximum encoded length of a 64-bit unsigned LEB128 varint.
+pub const TSOS_ULEB128_MAX_BYTES: usize = 10;
+
+/// Encodes `value` as unsigned LEB128 into `out`, returning bytes written.
+pub fn uleb128_encode(out: &mut [u8], mut value: u64) -> Option<usize> {
+    let mut i = 0;
+    loop {
+        if i >= out.len() {
+            return None;
+        }
+        let mut byte = (value & 0x7F) as u8;
+        value >>= 7;
+        if value != 0 {
+            byte |= 0x80;
+        }
+        out[i] = byte;
+        i += 1;
+        if value == 0 {
+            return Some(i);
+        }
+    }
+}
+
+/// Decodes an unsigned LEB128 `u64` from `buf`, returning `(value, bytes_read)`.
+pub fn uleb128_decode(buf: &[u8]) -> Option<(u64, usize)> {
+    let mut result: u64 = 0;
+    let mut shift: u32 = 0;
+    let mut i = 0;
+    while i < buf.len() && i < TSOS_ULEB128_MAX_BYTES {
+        let byte = buf[i];
+        let payload = (byte & 0x7F) as u64;
+        if shift == 63 && payload > 1 {
+            return None;
+        }
+        result |= payload << shift;
+        i += 1;
+        if (byte & 0x80) == 0 {
+            return Some((result, i));
+        }
+        shift += 7;
+    }
+    None
+}
+
+/// Self-test for shared cross-arch zero-alloc ULEB128 varint encoder/decoder.
+pub fn identity_varint_leb128_self_test() -> bool {
+    let mut buf = [0u8; 16];
+    let cases: [u64; 5] = [0, 127, 128, 624_485, u64::MAX];
+    for &v in &cases {
+        let Some(n) = uleb128_encode(&mut buf, v) else { return false; };
+        if n == 0 || n > TSOS_ULEB128_MAX_BYTES {
+            return false;
+        }
+        if uleb128_decode(&buf[..n]) != Some((v, n)) {
+            return false;
+        }
+    }
+    let ok_trunc = uleb128_decode(&[0x80]).is_none() && uleb128_decode(&[]).is_none();
+    let ok_ovf = uleb128_decode(&[0xFF; 10]).is_none();
+    let mut tiny = [0u8; 1];
+    let ok_oom = uleb128_encode(&mut tiny, 128).is_none();
+    ok_trunc && ok_ovf && ok_oom
 }
