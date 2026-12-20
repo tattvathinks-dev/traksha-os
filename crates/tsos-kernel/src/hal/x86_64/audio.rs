@@ -250,3 +250,96 @@ pub fn hda_ring_self_test() -> bool {
     let ok_bdl = bdl.addr == 0x10_0000 && bdl.length == 4096 && bdl.ioc == 1;
     ok_align && ok_corb && ok_full && ok_reset && ok_rirb && ok_bdl
 }
+
+/// Supported base sample rates for Intel HDA Stream Format (`SDnFMT`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HdaSampleRate {
+    Hz48000,
+    Hz44100,
+}
+
+impl HdaSampleRate {
+    pub const fn hz(self) -> u32 {
+        match self {
+            Self::Hz48000 => 48_000,
+            Self::Hz44100 => 44_100,
+        }
+    }
+    pub const fn fmt_base_bit(self) -> u16 {
+        match self {
+            Self::Hz48000 => 0,
+            Self::Hz44100 => 1 << 14,
+        }
+    }
+}
+
+/// Supported PCM bit depths for Intel HDA Stream Format (`SDnFMT`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HdaBitDepth {
+    Bits16,
+    Bits24,
+    Bits32,
+}
+
+impl HdaBitDepth {
+    pub const fn container_bytes(self) -> usize {
+        match self {
+            Self::Bits16 => 2,
+            Self::Bits24 | Self::Bits32 => 4,
+        }
+    }
+    pub const fn fmt_bits(self) -> u16 {
+        match self {
+            Self::Bits16 => 0b001 << 4,
+            Self::Bits24 => 0b011 << 4,
+            Self::Bits32 => 0b100 << 4,
+        }
+    }
+}
+
+/// Encodes the 16-bit Intel HDA `SDnFMT` register value (Spec Rev 1.0a §3.7.1).
+pub const fn encode_hda_stream_fmt(rate: HdaSampleRate, bits: HdaBitDepth, channels: u8) -> Option<u16> {
+    if channels == 0 || channels > 16 {
+        return None;
+    }
+    Some(rate.fmt_base_bit() | bits.fmt_bits() | ((channels - 1) as u16))
+}
+
+/// Calculates DMA buffer byte size for `duration_ms` milliseconds of interleaved PCM.
+pub const fn pcm_buffer_bytes(rate: HdaSampleRate, bits: HdaBitDepth, channels: u8, duration_ms: u32) -> usize {
+    let frames = (rate.hz() as usize * duration_ms as usize) / 1000;
+    frames * bits.container_bytes() * (channels as usize)
+}
+
+/// Pure integer `#![no_std]` triangle waveform generator (`phase` in `0..=65535`).
+pub const fn pcm_triangle_i16(phase: u16, amp: i16) -> i16 {
+    let a = amp as i32;
+    let p = phase as i32;
+    let sample = if p < 16_384 {
+        (a * p) / 16_384
+    } else if p < 49_152 {
+        a - (a * (p - 16_384)) / 16_384
+    } else {
+        -a + (a * (p - 49_152)) / 16_384
+    };
+    sample as i16
+}
+
+/// Pure software self-test for HDA `SDnFMT` PCM format encoding, buffer sizing & integer waveform.
+pub fn hda_fmt_self_test() -> bool {
+    let fmt_48k_16_2 = encode_hda_stream_fmt(HdaSampleRate::Hz48000, HdaBitDepth::Bits16, 2);
+    let fmt_44k_24_2 = encode_hda_stream_fmt(HdaSampleRate::Hz44100, HdaBitDepth::Bits24, 2);
+    let fmt_48k_32_1 = encode_hda_stream_fmt(HdaSampleRate::Hz48000, HdaBitDepth::Bits32, 1);
+    let ok_fmt = fmt_48k_16_2 == Some(0x0011)
+        && fmt_44k_24_2 == Some(0x4031)
+        && fmt_48k_32_1 == Some(0x0040)
+        && encode_hda_stream_fmt(HdaSampleRate::Hz48000, HdaBitDepth::Bits16, 0).is_none()
+        && encode_hda_stream_fmt(HdaSampleRate::Hz48000, HdaBitDepth::Bits16, 17).is_none();
+    let ok_buf = pcm_buffer_bytes(HdaSampleRate::Hz48000, HdaBitDepth::Bits16, 2, 10) == 1920
+        && pcm_buffer_bytes(HdaSampleRate::Hz44100, HdaBitDepth::Bits24, 2, 10) == 3528;
+    let ok_wave = pcm_triangle_i16(0, 1000) == 0
+        && pcm_triangle_i16(16_384, 1000) == 1000
+        && pcm_triangle_i16(32_768, 1000) == 0
+        && pcm_triangle_i16(49_152, 1000) == -1000;
+    ok_fmt && ok_buf && ok_wave
+}
