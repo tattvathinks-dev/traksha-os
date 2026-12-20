@@ -967,3 +967,128 @@ pub fn tcp_abi_self_test() -> bool {
     let _ = (IP_PROTO_TCP, TCP_FLAG_FIN, TCP_FLAG_RST);
     ok_syn && ok_psh && ok_guard
 }
+
+/// Computes RFC 793 TCP checksum over the 12-byte IPv4 pseudo-header + TCP segment.
+pub fn tcp_checksum_ipv4(src_ip: [u8; 4], dst_ip: [u8; 4], tcp_seg: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    sum += u16::from_be_bytes([src_ip[0], src_ip[1]]) as u32;
+    sum += u16::from_be_bytes([src_ip[2], src_ip[3]]) as u32;
+    sum += u16::from_be_bytes([dst_ip[0], dst_ip[1]]) as u32;
+    sum += u16::from_be_bytes([dst_ip[2], dst_ip[3]]) as u32;
+    sum += IP_PROTO_TCP as u32;
+    sum += tcp_seg.len() as u32;
+    let mut i = 0usize;
+    while i + 1 < tcp_seg.len() {
+        sum += u16::from_be_bytes([tcp_seg[i], tcp_seg[i + 1]]) as u32;
+        i += 2;
+    }
+    if i < tcp_seg.len() {
+        sum += (tcp_seg[i] as u32) << 8;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+/// Minimal RFC 793 client TCP connection states.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TcpState {
+    Closed,
+    SynSent,
+    Established,
+    FinWait1,
+}
+
+/// Deterministic zero-alloc TCP client handshake & teardown state machine.
+#[derive(Clone, Copy)]
+pub struct TcpConn {
+    pub state: TcpState,
+    pub snd_nxt: u32,
+    pub rcv_nxt: u32,
+}
+
+impl TcpConn {
+    pub const fn new() -> Self {
+        Self { state: TcpState::Closed, snd_nxt: 0, rcv_nxt: 0 }
+    }
+
+    /// Initiates active open (`Closed -> SynSent`), returning `(seq, SYN)`.
+    pub fn start_connect(&mut self, isn: u32) -> Option<(u32, u8)> {
+        if self.state != TcpState::Closed {
+            return None;
+        }
+        self.state = TcpState::SynSent;
+        self.snd_nxt = isn.wrapping_add(1);
+        Some((isn, TCP_FLAG_SYN))
+    }
+
+    /// Processes an incoming TCP header, optionally returning `(seq, ack, flags)` reply.
+    pub fn on_segment(&mut self, hdr: &TcpHeader) -> Option<(u32, u32, u8)> {
+        if (hdr.flags & TCP_FLAG_RST) != 0 {
+            self.state = TcpState::Closed;
+            return None;
+        }
+        match self.state {
+            TcpState::SynSent => {
+                if (hdr.flags & (TCP_FLAG_SYN | TCP_FLAG_ACK)) == (TCP_FLAG_SYN | TCP_FLAG_ACK)
+                    && hdr.ack == self.snd_nxt
+                {
+                    self.rcv_nxt = hdr.seq.wrapping_add(1);
+                    self.state = TcpState::Established;
+                    Some((self.snd_nxt, self.rcv_nxt, TCP_FLAG_ACK))
+                } else {
+                    None
+                }
+            }
+            TcpState::Established | TcpState::FinWait1 => {
+                if (hdr.flags & TCP_FLAG_FIN) != 0 {
+                    self.rcv_nxt = hdr.seq.wrapping_add(1);
+                    self.state = TcpState::Closed;
+                    Some((self.snd_nxt, self.rcv_nxt, TCP_FLAG_ACK))
+                } else {
+                    None
+                }
+            }
+            TcpState::Closed => None,
+        }
+    }
+
+    /// Initiates graceful close (`Established -> FinWait1`), returning `(seq, ack, FIN|ACK)`.
+    pub fn start_close(&mut self) -> Option<(u32, u32, u8)> {
+        if self.state != TcpState::Established {
+            return None;
+        }
+        let seq = self.snd_nxt;
+        self.snd_nxt = self.snd_nxt.wrapping_add(1);
+        self.state = TcpState::FinWait1;
+        Some((seq, self.rcv_nxt, TCP_FLAG_FIN | TCP_FLAG_ACK))
+    }
+}
+
+/// Self-test for TCP pseudo-header checksum, 3-way handshake, FIN close & RST abort.
+pub fn tcp_fsm_self_test() -> bool {
+    let mut seg = [0u8; 32];
+    let Some(n) = encode_tcp_segment(49152, 80, 1000, 0, TCP_FLAG_SYN, 65535, &[], &mut seg) else {
+        return false;
+    };
+    let csum = tcp_checksum_ipv4([10, 0, 2, 15], [93, 184, 216, 34], &seg[..n]);
+    seg[16..18].copy_from_slice(&csum.to_be_bytes());
+    let ok_csum = tcp_checksum_ipv4([10, 0, 2, 15], [93, 184, 216, 34], &seg[..n]) == 0;
+
+    let mut c = TcpConn::new();
+    let ok_syn = c.start_connect(1000) == Some((1000, TCP_FLAG_SYN)) && c.state == TcpState::SynSent;
+    let synack = TcpHeader { src_port: 80, dst_port: 49152, seq: 5000, ack: 1001, data_offset_bytes: 20, flags: TCP_FLAG_SYN | TCP_FLAG_ACK, window: 65535 };
+    let ok_est = c.on_segment(&synack) == Some((1001, 5001, TCP_FLAG_ACK)) && c.state == TcpState::Established;
+    let ok_fin_tx = c.start_close() == Some((1001, 5001, TCP_FLAG_FIN | TCP_FLAG_ACK)) && c.state == TcpState::FinWait1;
+    let fin_rx = TcpHeader { src_port: 80, dst_port: 49152, seq: 5001, ack: 1002, data_offset_bytes: 20, flags: TCP_FLAG_FIN | TCP_FLAG_ACK, window: 65535 };
+    let ok_closed = c.on_segment(&fin_rx) == Some((1002, 5002, TCP_FLAG_ACK)) && c.state == TcpState::Closed;
+
+    let mut c2 = TcpConn::new();
+    let _ = c2.start_connect(2000);
+    let rst = TcpHeader { src_port: 80, dst_port: 49152, seq: 0, ack: 0, data_offset_bytes: 20, flags: TCP_FLAG_RST, window: 0 };
+    let _ = c2.on_segment(&rst);
+    let ok_rst = c2.state == TcpState::Closed;
+
+    ok_csum && ok_syn && ok_est && ok_fin_tx && ok_closed && ok_rst
+}
