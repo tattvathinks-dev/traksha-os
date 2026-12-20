@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.94";
+pub const VERSION: &str = "8.0.95";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.94")
+    is_valid_semver("8.0.95")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.94")
+        && !is_valid_semver("v8.0.95")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -555,4 +555,112 @@ pub fn identity_varint_leb128_self_test() -> bool {
     let mut tiny = [0u8; 1];
     let ok_oom = uleb128_encode(&mut tiny, 128).is_none();
     ok_trunc && ok_ovf && ok_oom
+}
+
+/// Encodes `src` using COBS (no `0x00` bytes in output) into `out`, returning bytes written.
+pub fn cobs_encode(src: &[u8], out: &mut [u8]) -> Option<usize> {
+    if out.is_empty() {
+        return None;
+    }
+    let mut read_idx = 0usize;
+    let mut write_idx = 1usize;
+    let mut code_idx = 0usize;
+    let mut code: u8 = 1;
+
+    while read_idx < src.len() {
+        let b = src[read_idx];
+        read_idx += 1;
+        if b == 0 {
+            out[code_idx] = code;
+            if write_idx >= out.len() {
+                return None;
+            }
+            code_idx = write_idx;
+            write_idx += 1;
+            code = 1;
+        } else {
+            if write_idx >= out.len() {
+                return None;
+            }
+            out[write_idx] = b;
+            write_idx += 1;
+            code = code.wrapping_add(1);
+            if code == 0xFF {
+                out[code_idx] = code;
+                if read_idx < src.len() {
+                    if write_idx >= out.len() {
+                        return None;
+                    }
+                    code_idx = write_idx;
+                    write_idx += 1;
+                }
+                code = 1;
+            }
+        }
+    }
+    out[code_idx] = code;
+    Some(write_idx)
+}
+
+/// Decodes a COBS frame from `src` (without trailing `0x00` delimiter) into `out`.
+pub fn cobs_decode(src: &[u8], out: &mut [u8]) -> Option<usize> {
+    if src.is_empty() {
+        return None;
+    }
+    let mut read_idx = 0usize;
+    let mut write_idx = 0usize;
+
+    while read_idx < src.len() {
+        let code = src[read_idx];
+        if code == 0 {
+            return None;
+        }
+        read_idx += 1;
+        let run = (code - 1) as usize;
+        if read_idx + run > src.len() {
+            return None;
+        }
+        let mut i = 0usize;
+        while i < run {
+            let b = src[read_idx + i];
+            if b == 0 || write_idx >= out.len() {
+                return None;
+            }
+            out[write_idx] = b;
+            write_idx += 1;
+            i += 1;
+        }
+        read_idx += run;
+        if code < 0xFF && read_idx < src.len() {
+            if write_idx >= out.len() {
+                return None;
+            }
+            out[write_idx] = 0;
+            write_idx += 1;
+        }
+    }
+    Some(write_idx)
+}
+
+/// Self-test for shared cross-arch zero-alloc COBS frame encoder/decoder.
+pub fn identity_cobs_frame_self_test() -> bool {
+    let mut enc = [0u8; 32];
+    let mut dec = [0u8; 32];
+    let samples: [&[u8]; 4] = [b"", &[0x00, 0x00], &[0x11, 0x00, 0x22, 0x33], b"TSOS"];
+    for &s in &samples {
+        let Some(en) = cobs_encode(s, &mut enc) else { return false; };
+        if enc[..en].iter().any(|&b| b == 0) {
+            return false;
+        }
+        let Some(dn) = cobs_decode(&enc[..en], &mut dec) else { return false; };
+        if &dec[..dn] != s {
+            return false;
+        }
+    }
+    let ok_bad = cobs_decode(&[], &mut dec).is_none()
+        && cobs_decode(&[0x00], &mut dec).is_none()
+        && cobs_decode(&[0x04, 0x11, 0x22], &mut dec).is_none();
+    let mut tiny = [0u8; 2];
+    let ok_oom = cobs_encode(&[0x11, 0x22, 0x33], &mut tiny).is_none();
+    ok_bad && ok_oom
 }
