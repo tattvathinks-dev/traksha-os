@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v8.0.59";
+    let status_right = "x86_64  |  v8.0.60";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -529,4 +529,77 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             fb.add((cur_y + py) * stride + (cur_x + px)).write_volatile(cs.buf[py * 20 + px]);
         }
     }
+}
+
+/// Typed UI dispatch target for the top menu bar and 4-icon floating dock.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DesktopAction {
+    None,
+    OpenFiles,
+    OpenTerminal,
+    OpenSystem,
+    OpenSettings,
+}
+
+/// Maps a pointer click inside the top bar strip (`Files`, `Terminal`, `System`, `Settings`).
+pub fn topbar_action_for_point(x: u32, y: u32, topbar_h: u32) -> DesktopAction {
+    if y >= topbar_h {
+        return DesktopAction::None;
+    }
+    match x {
+        16..=80 => DesktopAction::OpenFiles,
+        88..=172 => DesktopAction::OpenTerminal,
+        180..=252 => DesktopAction::OpenSystem,
+        260..=340 => DesktopAction::OpenSettings,
+        _ => DesktopAction::None,
+    }
+}
+
+/// Maps a pointer click inside the centered 4-icon floating dock at the bottom edge.
+pub fn dock_action_for_point(x: u32, y: u32, screen_w: u32, screen_h: u32) -> DesktopAction {
+    let icon_w: u32 = 48;
+    let gap: u32 = 12;
+    let dock_h: u32 = 64;
+    let total_w: u32 = 4 * icon_w + 3 * gap;
+    if screen_w < total_w || screen_h < dock_h + 12 {
+        return DesktopAction::None;
+    }
+    let dock_x0 = (screen_w - total_w) / 2;
+    let dock_y0 = screen_h - dock_h - 12;
+    if y < dock_y0 || y >= dock_y0 + dock_h || x < dock_x0 || x >= dock_x0 + total_w {
+        return DesktopAction::None;
+    }
+    let rel = x - dock_x0;
+    let stride = icon_w + gap;
+    let idx = rel / stride;
+    let inside = rel % stride;
+    if inside >= icon_w {
+        return DesktopAction::None;
+    }
+    match idx {
+        0 => DesktopAction::OpenFiles,
+        1 => DesktopAction::OpenTerminal,
+        2 => DesktopAction::OpenSystem,
+        3 => DesktopAction::OpenSettings,
+        _ => DesktopAction::None,
+    }
+}
+
+/// Self-test for desktop top-bar & centered 4-icon floating dock hit-testing.
+pub fn desktop_dispatch_self_test() -> bool {
+    let ok_top = topbar_action_for_point(40, 12, 28) == DesktopAction::OpenFiles
+        && topbar_action_for_point(120, 12, 28) == DesktopAction::OpenTerminal
+        && topbar_action_for_point(210, 12, 28) == DesktopAction::OpenSystem
+        && topbar_action_for_point(295, 12, 28) == DesktopAction::OpenSettings
+        && topbar_action_for_point(40, 40, 28) == DesktopAction::None;
+
+    // On 1280x720: total_w=228, dock_x0=526, dock_y0=644
+    let ok_dock = dock_action_for_point(540, 670, 1280, 720) == DesktopAction::OpenFiles
+        && dock_action_for_point(600, 670, 1280, 720) == DesktopAction::OpenTerminal
+        && dock_action_for_point(660, 670, 1280, 720) == DesktopAction::OpenSystem
+        && dock_action_for_point(720, 670, 1280, 720) == DesktopAction::OpenSettings
+        && dock_action_for_point(578, 670, 1280, 720) == DesktopAction::None // in gap
+        && dock_action_for_point(100, 400, 1280, 720) == DesktopAction::None;
+
+    ok_top && ok_dock
 }
