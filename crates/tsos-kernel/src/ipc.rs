@@ -223,3 +223,31 @@ pub fn router_self_test() -> bool {
     let _ = (MSG_INPUT, MSG_FS_STAT, MSG_NET_STATE);
     ok_deny && ok_allow && ok_ping && ok_all
 }
+
+/// Sends a TLV-encoded typed record (`[tag, len, payload..]`) over the existing IPC mailbox.
+pub fn send_tlv(sender_pid: usize, target_pid: usize, kind: u16, tag: u8, payload: &[u8]) -> bool {
+    let mut frame = [0u8; MSG_PAYLOAD_LEN];
+    let Some(n) = tsos_identity::tlv_encode(&mut frame, tag, payload) else {
+        return false;
+    };
+    send(sender_pid, target_pid, kind, &frame[..n])
+}
+
+/// Decodes a TLV payload stored inside an `IpcMessage`, returning `(tag, slice)`.
+pub fn decode_msg_tlv(msg: &IpcMessage) -> Option<(u8, &[u8])> {
+    let mlen = (msg.len as usize).min(MSG_PAYLOAD_LEN);
+    let (tag, val, _rest) = tsos_identity::tlv_decode(&msg.payload[..mlen])?;
+    Some((tag, val))
+}
+
+/// Self-test proving `ipc.rs` TLV helpers delegate to `tsos_identity::{tlv_encode,tlv_decode}`.
+pub fn ipc_tlv_wired_self_test() -> bool {
+    let mut frame = [0u8; MSG_PAYLOAD_LEN];
+    let Some(n) = tsos_identity::tlv_encode(&mut frame, 0x42, b"TSOS-IPC") else {
+        return false;
+    };
+    let msg = IpcMessage::from_bytes(1, 7, &frame[..n]);
+    let ok_dec = decode_msg_tlv(&msg) == Some((0x42, &b"TSOS-IPC"[..]));
+    let ok_bad = !send_tlv(0, 1, 7, 0x01, &[0xAA; MSG_PAYLOAD_LEN]);
+    ok_dec && ok_bad
+}

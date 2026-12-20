@@ -22,12 +22,10 @@ impl BootMode {
 }
 
 pub fn select_boot_mode(usable_ram_mib: u64, cpu_count: u64) -> BootMode {
-    if usable_ram_mib < 512 || cpu_count <= 1 {
-        BootMode::Embedded
-    } else if usable_ram_mib >= 7680 {
-        BootMode::ComputeFullParallel
-    } else {
-        BootMode::ComputeStandard
+    match tsos_identity::SharedBootMode::classify(usable_ram_mib, cpu_count) {
+        tsos_identity::SharedBootMode::Embedded => BootMode::Embedded,
+        tsos_identity::SharedBootMode::Compute if usable_ram_mib >= 7680 => BootMode::ComputeFullParallel,
+        tsos_identity::SharedBootMode::Compute => BootMode::ComputeStandard,
     }
 }
 
