@@ -432,3 +432,32 @@ pub fn pci_msix_abi_self_test() -> bool {
 
     ok_pcie && ok_msix && ok_guard
 }
+
+/// Computes an overflow-safe `AddrSpan` for a PCIe MSI-X vector table (16 bytes per entry).
+pub const fn pci_msix_table_span(
+    bar_base: u64,
+    table_offset: u32,
+    table_size: u16,
+) -> Option<tsos_identity::AddrSpan> {
+    if bar_base == 0 || table_size == 0 {
+        return None;
+    }
+    let Some(base) = bar_base.checked_add(table_offset as u64) else {
+        return None;
+    };
+    let Some(bytes) = (table_size as u64).checked_mul(16) else {
+        return None;
+    };
+    tsos_identity::AddrSpan::new(base, bytes)
+}
+
+/// Self-test proving `pci.rs` validates MSI-X table bounds via `tsos_identity::AddrSpan`.
+pub fn pci_msix_span_self_test() -> bool {
+    let ok_valid = pci_msix_table_span(0xFE00_0000, 0x2000, 8)
+        .map(|s| s.base == 0xFE00_2000 && s.len == 128)
+        .unwrap_or(false);
+    let ok_bad = pci_msix_table_span(0, 0x1000, 4).is_none()
+        && pci_msix_table_span(0xFE00_0000, 0x1000, 0).is_none()
+        && pci_msix_table_span(u64::MAX - 8, 16, 2).is_none();
+    ok_valid && ok_bad
+}

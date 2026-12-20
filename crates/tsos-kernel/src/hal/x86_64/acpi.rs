@@ -394,3 +394,26 @@ pub fn mcfg_abi_self_test() -> bool {
 
     ok_valid && ok_ecam && ok_guard
 }
+
+/// Computes an overflow-safe `AddrSpan` for a PCIe MCFG ECAM bus range (1 MiB per bus).
+pub const fn ecam_window_span(base: u64, start_bus: u8, end_bus: u8) -> Option<tsos_identity::AddrSpan> {
+    if base == 0 || start_bus > end_bus {
+        return None;
+    }
+    let buses = (end_bus as u64 - start_bus as u64) + 1;
+    let Some(bytes) = buses.checked_mul(1024 * 1024) else {
+        return None;
+    };
+    tsos_identity::AddrSpan::new(base, bytes)
+}
+
+/// Self-test proving `acpi.rs` validates ECAM windows via `tsos_identity::AddrSpan`.
+pub fn acpi_ecam_span_self_test() -> bool {
+    let ok_full = ecam_window_span(0xE000_0000, 0, 255)
+        .map(|s| s.len == 256 * 1024 * 1024)
+        .unwrap_or(false);
+    let ok_bad = ecam_window_span(0, 0, 15).is_none()
+        && ecam_window_span(0xE000_0000, 10, 5).is_none()
+        && ecam_window_span(u64::MAX - 1024, 0, 1).is_none();
+    ok_full && ok_bad
+}
