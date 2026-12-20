@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.16 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.17 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.16 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.17 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -335,9 +335,13 @@ pub fn run_shell(
             }
             "ps" => {
                 task::list_tasks(&mut serial);
-                if let Some(ref mut f) = fb {
-                    task::list_tasks(*f);
+                let act = crate::task::active_task_count();
+                let sw = crate::task::total_switches();
+                crate::wm::push_term_out("[PS] Task table refreshed");
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                 }
+                let _ = writeln!(serial, "[PS] Active={} Switches={}", act, sw);
             }
             "ping" => {
                 if profile.boot_mode == BootMode::Embedded {
