@@ -399,3 +399,22 @@ pub fn syscall_abi_self_test() -> bool {
 
     ok_ids && ok_ptr
 }
+
+/// Enforces non-escalating capability checks on Ring-3 syscalls via `tsos_identity`.
+pub const fn check_syscall_cap(held_caps: u64, required_cap: u64) -> bool {
+    tsos_identity::cap_has_all(held_caps, required_cap)
+}
+
+/// Strictly attenuates a child process capability set via `tsos_identity::cap_attenuate`.
+pub const fn attenuate_user_caps(parent: u64, child_req: u64) -> Option<u64> {
+    tsos_identity::cap_attenuate(parent, child_req)
+}
+
+/// Self-test proving `usermode.rs` enforces capability isolation through `tsos_identity`.
+pub fn syscall_cap_wired_self_test() -> bool {
+    let parent = tsos_identity::TSOS_CAP_IPC_SEND | tsos_identity::TSOS_CAP_UI_DRAW;
+    check_syscall_cap(parent, tsos_identity::TSOS_CAP_IPC_SEND)
+        && !check_syscall_cap(parent, tsos_identity::TSOS_CAP_NET_TX)
+        && attenuate_user_caps(parent, tsos_identity::TSOS_CAP_UI_DRAW) == Some(tsos_identity::TSOS_CAP_UI_DRAW)
+        && attenuate_user_caps(parent, tsos_identity::TSOS_CAP_READ_STORAGE).is_none()
+}

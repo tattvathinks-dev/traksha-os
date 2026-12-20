@@ -120,3 +120,23 @@ pub fn runtime_abi_self_test() -> bool {
         && !is_fault_fatal(TrapClass::Breakpoint)
         && !is_fault_fatal(TrapClass::PageFault)
 }
+
+/// Formats a compact `#![no_std]` trap summary (`VEC=xx RIP=xxxxxxxxxxxxxxxx`) with zero heap allocation.
+pub fn format_trap_hex(vector: u8, rip: u64, out: &mut tsos_identity::FixedBuf<48>) -> bool {
+    out.clear();
+    let mut vhex = [0u8; 2];
+    let mut rhex = [0u8; 16];
+    let Some(vn) = tsos_identity::hex_encode_lower(&[vector], &mut vhex) else { return false; };
+    let Some(rn) = tsos_identity::hex_encode_lower(&rip.to_be_bytes(), &mut rhex) else { return false; };
+    out.extend_from(b"VEC=")
+        && out.extend_from(&vhex[..vn])
+        && out.extend_from(b" RIP=")
+        && out.extend_from(&rhex[..rn])
+}
+
+/// Self-test proving `runtime.rs` formats trap diagnostics using `tsos_identity::{FixedBuf,hex_encode_lower}`.
+pub fn runtime_diag_wired_self_test() -> bool {
+    let mut buf: tsos_identity::FixedBuf<48> = tsos_identity::FixedBuf::new();
+    format_trap_hex(0x0E, 0xFFFF_8000_0010_2030, &mut buf)
+        && buf.as_slice() == b"VEC=0e RIP=ffff800000102030"
+}
