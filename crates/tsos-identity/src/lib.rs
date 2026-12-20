@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.90";
+pub const VERSION: &str = "8.0.91";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.90")
+    is_valid_semver("8.0.91")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.90")
+        && !is_valid_semver("v8.0.91")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -328,4 +328,68 @@ pub fn identity_page_align_self_test() -> bool {
         && page_count_u64(4097) == Some(2)
         && page_count_u64(u64::MAX).is_none();
     ok_down && ok_up && ok_pages
+}
+
+/// Half-open `[base, base + len)` physical/virtual address span with overflow guards.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AddrSpan {
+    pub base: u64,
+    pub len: u64,
+}
+
+impl AddrSpan {
+    /// Creates a validated non-empty span whose exclusive end fits in `u64`.
+    pub const fn new(base: u64, len: u64) -> Option<Self> {
+        if len == 0 || base.checked_add(len).is_none() {
+            return None;
+        }
+        Some(Self { base, len })
+    }
+
+    /// Returns the exclusive end address (`base + len`).
+    pub const fn end(&self) -> Option<u64> {
+        self.base.checked_add(self.len)
+    }
+
+    /// Returns `true` if `addr` lies within `[base, end)`.
+    pub const fn contains_addr(&self, addr: u64) -> bool {
+        match self.end() {
+            Some(e) => addr >= self.base && addr < e,
+            None => false,
+        }
+    }
+
+    /// Returns `true` if `inner` is completely contained within `self`.
+    pub const fn contains_span(&self, inner: AddrSpan) -> bool {
+        match (self.end(), inner.end()) {
+            (Some(se), Some(ie)) => inner.base >= self.base && ie <= se,
+            _ => false,
+        }
+    }
+
+    /// Returns `true` if `self` and `other` share at least one byte address.
+    pub const fn overlaps(&self, other: AddrSpan) -> bool {
+        match (self.end(), other.end()) {
+            (Some(se), Some(oe)) => self.base < oe && other.base < se,
+            _ => false,
+        }
+    }
+}
+
+/// Self-test for shared cross-arch overflow-safe `AddrSpan` bounds & overlap guards.
+pub fn identity_span_guard_self_test() -> bool {
+    let bad_empty = AddrSpan::new(0x1000, 0).is_none();
+    let bad_ovf = AddrSpan::new(u64::MAX - 8, 16).is_none();
+    let (Some(a), Some(b), Some(c), Some(sub)) = (
+        AddrSpan::new(0x1000, 0x2000),
+        AddrSpan::new(0x2000, 0x2000),
+        AddrSpan::new(0x3000, 0x1000),
+        AddrSpan::new(0x1800, 0x0800),
+    ) else {
+        return false;
+    };
+    let ok_addr = a.contains_addr(0x1000) && a.contains_addr(0x2FFF) && !a.contains_addr(0x3000);
+    let ok_sub = a.contains_span(sub) && !a.contains_span(b);
+    let ok_ov = a.overlaps(b) && !a.overlaps(c) && b.overlaps(c);
+    bad_empty && bad_ovf && ok_addr && ok_sub && ok_ov
 }
