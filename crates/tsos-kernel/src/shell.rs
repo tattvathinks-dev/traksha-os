@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.34 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.35 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.34 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.35 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -581,6 +581,9 @@ pub fn run_shell(
                 } else {
                     let _ = crate::hal::x86_64::nvme::identify_first(pci_devs, mem, profile.hhdm_offset, &mut serial);
                 }
+            let ro_ok = crate::hal::x86_64::nvme::ro_queue_abi_self_test();
+            crate::wm::push_term_out(if ro_ok { "[NVME] RO-Guard SQE/CQE PASS" } else { "[NVME] RO-Guard SQE/CQE FAIL" });
+            let _ = writeln!(serial, "  [NVME] Read-Only SQE/CQE ABI & Guard : {}", if ro_ok { "PASS" } else { "FAIL" });
             }
             "storage" => {
                 crate::hal::x86_64::ahci::probe_and_identify(pci_devs, mem, profile.hhdm_offset, &mut serial, &mut fb);

@@ -401,3 +401,109 @@ pub fn identify_first<W: Write>(
         true
     }
 }
+
+/// Strictly READ-ONLY NVMe opcodes allowed by Traksha OS host-safety guard.
+pub const NVME_NVM_OP_READ: u8 = 0x02;
+pub const NVME_ADMIN_OP_IDENTIFY: u8 = 0x06;
+
+/// Standard 64-byte NVMe Submission Queue Entry (NVMe Base Spec 1.4).
+#[repr(C, align(64))]
+#[derive(Clone, Copy)]
+pub struct NvmeSqEntry {
+    pub cdw0: u32,
+    pub nsid: u32,
+    pub cdw2: u32,
+    pub cdw3: u32,
+    pub mptr: u64,
+    pub prp1: u64,
+    pub prp2: u64,
+    pub cdw10: u32,
+    pub cdw11: u32,
+    pub cdw12: u32,
+    pub cdw13: u32,
+    pub cdw14: u32,
+    pub cdw15: u32,
+}
+
+impl NvmeSqEntry {
+    /// Builds a strictly READ-ONLY NVM Read (0x02) command descriptor.
+    pub const fn new_read_cmd(cid: u16, nsid: u32, lba: u64, blocks_minus_1: u16, prp1: u64) -> Self {
+        Self {
+            cdw0: (NVME_NVM_OP_READ as u32) | ((cid as u32) << 16),
+            nsid,
+            cdw2: 0,
+            cdw3: 0,
+            mptr: 0,
+            prp1,
+            prp2: 0,
+            cdw10: (lba & 0xFFFF_FFFF) as u32,
+            cdw11: (lba >> 32) as u32,
+            cdw12: blocks_minus_1 as u32,
+            cdw13: 0,
+            cdw14: 0,
+            cdw15: 0,
+        }
+    }
+
+    pub const fn opcode(&self) -> u8 {
+        (self.cdw0 & 0xFF) as u8
+    }
+
+    /// Host-safety guard: permits ONLY READ (0x02) and IDENTIFY (0x06).
+    pub const fn is_read_only_safe(&self) -> bool {
+        let op = self.opcode();
+        op == NVME_NVM_OP_READ || op == NVME_ADMIN_OP_IDENTIFY
+    }
+}
+
+/// Standard 16-byte NVMe Completion Queue Entry (NVMe Base Spec 1.4).
+#[repr(C, align(16))]
+#[derive(Clone, Copy)]
+pub struct NvmeCqEntry {
+    pub dw0: u32,
+    pub dw1: u32,
+    pub sq_head_id: u32,
+    pub cid_status: u32,
+}
+
+impl NvmeCqEntry {
+    pub const fn cid(&self) -> u16 {
+        (self.cid_status & 0xFFFF) as u16
+    }
+
+    pub const fn phase(&self) -> bool {
+        ((self.cid_status >> 16) & 1) != 0
+    }
+
+    pub const fn status_code(&self) -> u8 {
+        ((self.cid_status >> 17) & 0xFF) as u8
+    }
+}
+
+/// Self-test for strictly read-only NVMe 64B SQE / 16B CQE ABI & opcode guard.
+pub fn ro_queue_abi_self_test() -> bool {
+    let ok_sizes = core::mem::size_of::<NvmeSqEntry>() == 64
+        && core::mem::size_of::<NvmeCqEntry>() == 16;
+
+    let lba: u64 = 0x0000_0002_0000_0080;
+    let sq = NvmeSqEntry::new_read_cmd(0x1234, 1, lba, 7, 0x0010_0000);
+    let ok_read = sq.opcode() == NVME_NVM_OP_READ
+        && sq.is_read_only_safe()
+        && sq.cdw10 == 0x0000_0080
+        && sq.cdw11 == 0x0000_0002
+        && sq.cdw12 == 7;
+
+    let mut blocked = sq;
+    blocked.cdw0 = 0x99 | ((0x1234u32) << 16);
+    let ok_guard = !blocked.is_read_only_safe();
+
+    let cq = NvmeCqEntry {
+        dw0: 0,
+        dw1: 0,
+        sq_head_id: 1,
+        cid_status: 0x1234 | (1 << 16), // phase=1, status_code=0 (Success)
+    };
+    let ok_cq = cq.cid() == 0x1234 && cq.phase() && cq.status_code() == 0;
+
+    ok_sizes && ok_read && ok_guard && ok_cq
+}
