@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.15 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.16 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.15 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.16 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -594,9 +594,12 @@ pub fn run_shell(
             }
             "ring3" => {
                 let _ = writeln!(serial, "[TSOS-RING3] Dropping to CPL=3 User-Space...");
-                if let Some(ref mut f) = fb { let _ = writeln!(f, "[RING3] ENTERING CPL=3 USER-SPACE..."); }
                 let ok = usermode::run_ring3_test(profile, mem);
-                if let Some(ref mut f) = fb { let _ = writeln!(f, "[RING3] SYSCALL + SYS_EXIT OK={}", ok); }
+                crate::wm::push_term_out(if ok { "[RING3] CPL=3 SYSCALL+EXIT PASS" } else { "[RING3] CPL=3 SYSCALL+EXIT FAIL" });
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
+                let _ = writeln!(serial, "[RING3] CPL=3 SYSCALL + SYS_EXIT : {}", if ok { "PASS" } else { "FAIL" });
             }
             "df" => {
                 let (files, sectors, bytes) = vfs.disk_stats();
