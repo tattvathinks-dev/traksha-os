@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.66";
+pub const VERSION: &str = "8.0.67";
 
 #[repr(C)]
 pub struct SysInfo {

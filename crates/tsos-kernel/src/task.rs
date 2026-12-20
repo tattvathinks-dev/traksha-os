@@ -183,3 +183,63 @@ pub fn active_task_count() -> usize {
     }
     n
 }
+
+/// Guarded downward-growing task stack geometry (`guard_end..stack_top`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct StackGuardBounds {
+    pub guard_base: u64,
+    pub guard_size: u64,
+    pub stack_top: u64,
+}
+
+/// Aligns a downward-growing stack pointer to the System V AMD64 16-byte boundary.
+pub fn align_stack_down_16(sp: u64) -> u64 {
+    sp & !0x0Fu64
+}
+
+impl StackGuardBounds {
+    pub const fn new(guard_base: u64, guard_size: u64, usable_size: u64) -> Option<Self> {
+        if guard_size == 0 || usable_size == 0 {
+            return None;
+        }
+        let usable_base = match guard_base.checked_add(guard_size) {
+            Some(v) => v,
+            None => return None,
+        };
+        let stack_top = match usable_base.checked_add(usable_size) {
+            Some(v) => v,
+            None => return None,
+        };
+        Some(Self { guard_base, guard_size, stack_top })
+    }
+
+    pub fn usable_base(&self) -> u64 {
+        self.guard_base.saturating_add(self.guard_size)
+    }
+
+    /// Returns `true` if `sp` is strictly inside usable bounds and 16-byte aligned.
+    pub fn is_sp_safe(&self, sp: u64) -> bool {
+        sp >= self.usable_base() && sp <= self.stack_top && (sp & 0x0F) == 0
+    }
+}
+
+/// Self-test for System V 16-byte stack alignment & guard-page overflow bounds checking.
+pub fn task_abi_self_test() -> bool {
+    let ok_align = align_stack_down_16(0x100F) == 0x1000
+        && align_stack_down_16(0x2000) == 0x2000;
+
+    let sb = match StackGuardBounds::new(0x4000_0000, 0x1000, 0x4000) {
+        Some(s) => s,
+        None => return false,
+    };
+    let ok_bounds = sb.usable_base() == 0x4000_1000
+        && sb.stack_top == 0x4000_5000
+        && sb.is_sp_safe(0x4000_5000)
+        && sb.is_sp_safe(0x4000_1000)
+        && !sb.is_sp_safe(0x4000_0FF0) // inside guard page!
+        && !sb.is_sp_safe(0x4000_1008) // misaligned (not 16B)
+        && !sb.is_sp_safe(0x4000_5010) // above stack top
+        && StackGuardBounds::new(0, 0, 0x4000).is_none();
+
+    ok_align && ok_bounds
+}
