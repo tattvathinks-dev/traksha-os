@@ -129,3 +129,104 @@ pub fn ring_self_test() -> bool {
         && next_ring_idx(RING_SIZE - 1) == 0
         && next_ring_idx(0) == 1
 }
+
+/// 16-byte aligned hardware descriptor rings for Intel e1000 DMA.
+#[repr(C, align(16))]
+pub struct DescriptorRings {
+    pub rx: [RxDesc; RING_SIZE],
+    pub tx: [TxDesc; RING_SIZE],
+}
+
+impl DescriptorRings {
+    pub const fn new() -> Self {
+        Self {
+            rx: [RxDesc::empty(); RING_SIZE],
+            tx: [TxDesc::empty(); RING_SIZE],
+        }
+    }
+}
+
+/// Safe TX/RX queue cursor & backpressure controller over `DescriptorRings`.
+pub struct RingQueue {
+    pub rings: DescriptorRings,
+    pub rx_next: usize,
+    pub tx_head: usize,
+    pub tx_tail: usize,
+    pub tx_in_flight: usize,
+}
+
+impl RingQueue {
+    pub const fn new() -> Self {
+        Self {
+            rings: DescriptorRings::new(),
+            rx_next: 0,
+            tx_head: 0,
+            tx_tail: 0,
+            tx_in_flight: 0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        *self = Self::new();
+    }
+
+    /// Enqueues a TX descriptor if the ring has capacity (leaves 1 slot sentinel).
+    pub fn submit_tx(&mut self, buf_addr: u64, len: u16) -> Option<usize> {
+        if self.tx_in_flight >= RING_SIZE - 1 {
+            return None;
+        }
+        let idx = self.tx_tail;
+        self.rings.tx[idx] = TxDesc::prepare(buf_addr, len);
+        self.tx_tail = next_ring_idx(idx);
+        self.tx_in_flight += 1;
+        Some(idx)
+    }
+
+    /// Reclaims all completed TX descriptors whose DD (Descriptor Done) bit is set.
+    pub fn complete_tx(&mut self) -> usize {
+        let mut reclaimed = 0usize;
+        while self.tx_in_flight > 0 && self.rings.tx[self.tx_head].transmit_done() {
+            self.rings.tx[self.tx_head] = TxDesc::empty();
+            self.tx_head = next_ring_idx(self.tx_head);
+            self.tx_in_flight -= 1;
+            reclaimed += 1;
+        }
+        reclaimed
+    }
+
+    /// Checks the next RX descriptor; if DD is set, clears status and returns `(idx, len)`.
+    pub fn poll_rx(&mut self) -> Option<(usize, u16)> {
+        let idx = self.rx_next;
+        if !self.rings.rx[idx].descriptor_done() {
+            return None;
+        }
+        let len = self.rings.rx[idx].length;
+        self.rings.rx[idx].status = 0;
+        self.rx_next = next_ring_idx(idx);
+        Some((idx, len))
+    }
+}
+
+/// Pure software state-machine self-test for `RingQueue` (zero MMIO/DMA writes).
+pub fn queue_self_test() -> bool {
+    let mut q = RingQueue::new();
+    let aligned = (core::mem::align_of::<DescriptorRings>() == 16)
+        && (core::mem::size_of::<DescriptorRings>() == RING_SIZE * 32);
+    // Fill to capacity (RING_SIZE - 1) and verify backpressure rejects next submit
+    for i in 0..(RING_SIZE - 1) {
+        if q.submit_tx(0x2000 + (i as u64) * 2048, 60).is_none() {
+            return false;
+        }
+    }
+    let full_rejected = q.submit_tx(0x9000, 60).is_none();
+    // Mark first two TX descriptors done and reclaim them
+    q.rings.tx[0].status = 1;
+    q.rings.tx[1].status = 1;
+    let reclaimed = q.complete_tx();
+    // Verify wrap-friendly RX completion
+    q.rings.rx[0].status = 1;
+    q.rings.rx[0].length = 128;
+    let rx_ok = q.poll_rx() == Some((0, 128)) && q.poll_rx().is_none();
+    q.reset();
+    aligned && full_rejected && reclaimed == 2 && rx_ok && q.tx_in_flight == 0
+}
