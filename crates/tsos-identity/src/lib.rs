@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.86";
+pub const VERSION: &str = "8.0.87";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.86")
+    is_valid_semver("8.0.87")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.86")
+        && !is_valid_semver("v8.0.87")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -130,4 +130,39 @@ pub fn identity_path_guard_self_test() -> bool {
         && !is_safe_vfs_path("/etc//conf")
         && !is_safe_vfs_path("/etc\\conf")
         && !is_safe_vfs_path("/etc/bad\0name")
+}
+
+/// Sovereign capability bitmask flags shared across all TSOS architectures.
+pub const TSOS_CAP_READ_STORAGE: u64 = 1 << 0;
+pub const TSOS_CAP_NET_RX: u64       = 1 << 1;
+pub const TSOS_CAP_NET_TX: u64       = 1 << 2;
+pub const TSOS_CAP_IPC_SEND: u64     = 1 << 3;
+pub const TSOS_CAP_UI_DRAW: u64      = 1 << 4;
+pub const TSOS_CAP_ALL_KNOWN: u64    = (1 << 5) - 1;
+
+/// Returns `true` only if `held` contains every requested capability bit and no unknown bits.
+pub const fn cap_has_all(held: u64, required: u64) -> bool {
+    (held & !TSOS_CAP_ALL_KNOWN) == 0
+        && (required & !TSOS_CAP_ALL_KNOWN) == 0
+        && (held & required) == required
+}
+
+/// Strictly attenuates capabilities: returns `Some(requested)` only if it is a subset of `parent`.
+pub const fn cap_attenuate(parent: u64, requested: u64) -> Option<u64> {
+    if cap_has_all(parent, requested) {
+        Some(requested)
+    } else {
+        None
+    }
+}
+
+/// Self-test for shared cross-arch non-escalating capability attenuation guard.
+pub fn identity_cap_guard_self_test() -> bool {
+    let parent = TSOS_CAP_READ_STORAGE | TSOS_CAP_IPC_SEND | TSOS_CAP_NET_RX;
+    let child_ok = cap_attenuate(parent, TSOS_CAP_READ_STORAGE | TSOS_CAP_IPC_SEND)
+        == Some(TSOS_CAP_READ_STORAGE | TSOS_CAP_IPC_SEND);
+    let block_escalate = cap_attenuate(parent, TSOS_CAP_READ_STORAGE | TSOS_CAP_NET_TX).is_none();
+    let block_unknown = cap_attenuate(TSOS_CAP_ALL_KNOWN, 1 << 63).is_none();
+    let block_empty_bad = cap_attenuate(1 << 40, 0).is_none();
+    child_ok && block_escalate && block_unknown && block_empty_bad
 }
