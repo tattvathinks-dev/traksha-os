@@ -243,3 +243,35 @@ pub fn task_abi_self_test() -> bool {
 
     ok_align && ok_bounds
 }
+
+/// O(1) 64-task ID pool backed by shared `tsos_identity::Bitmap64`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TaskSlotPool {
+    slots: tsos_identity::Bitmap64,
+}
+
+impl TaskSlotPool {
+    pub const fn new() -> Self {
+        Self { slots: tsos_identity::Bitmap64::new() }
+    }
+
+    pub fn alloc_tid(&mut self) -> Option<u32> {
+        self.slots.alloc_first_free()
+    }
+
+    pub fn free_tid(&mut self, tid: u32) -> bool {
+        self.slots.clear(tid)
+    }
+
+    pub const fn active_count(&self) -> u32 {
+        self.slots.used_count()
+    }
+}
+
+/// Self-test proving `task.rs` delegates TID allocation to `tsos_identity::Bitmap64`.
+pub fn task_bitmap_wired_self_test() -> bool {
+    let mut pool = TaskSlotPool::new();
+    let ok_a = pool.alloc_tid() == Some(0) && pool.alloc_tid() == Some(1) && pool.active_count() == 2;
+    let ok_reuse = pool.free_tid(0) && pool.alloc_tid() == Some(0) && !pool.free_tid(64);
+    ok_a && ok_reuse
+}

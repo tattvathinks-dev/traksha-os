@@ -343,3 +343,41 @@ pub fn hda_fmt_self_test() -> bool {
         && pcm_triangle_i16(49_152, 1000) == -1000;
     ok_fmt && ok_buf && ok_wave
 }
+
+/// Zero-alloc power-of-two HDA PCM descriptor ring cursor backed by `tsos_identity::RingCursor`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HdaPcmQueue {
+    cursor: tsos_identity::RingCursor,
+}
+
+impl HdaPcmQueue {
+    pub const fn new(depth: usize) -> Option<Self> {
+        match tsos_identity::RingCursor::new(depth) {
+            Some(cursor) => Some(Self { cursor }),
+            None => None,
+        }
+    }
+
+    pub fn enqueue(&mut self) -> Option<usize> {
+        self.cursor.push_slot()
+    }
+
+    pub fn dequeue(&mut self) -> Option<usize> {
+        self.cursor.pop_slot()
+    }
+
+    pub const fn pending(&self) -> usize {
+        self.cursor.len()
+    }
+}
+
+/// Self-test proving `audio.rs` delegates DMA ring indexing to `tsos_identity::RingCursor`.
+pub fn audio_ring_wired_self_test() -> bool {
+    if HdaPcmQueue::new(3).is_some() {
+        return false;
+    }
+    let Some(mut q) = HdaPcmQueue::new(4) else { return false; };
+    let ok_push = q.enqueue() == Some(0) && q.enqueue() == Some(1) && q.pending() == 2;
+    let ok_pop = q.dequeue() == Some(0) && q.dequeue() == Some(1) && q.dequeue().is_none();
+    ok_push && ok_pop
+}
