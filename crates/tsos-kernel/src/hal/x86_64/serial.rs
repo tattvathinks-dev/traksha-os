@@ -59,3 +59,49 @@ impl fmt::Write for SerialPort {
         Ok(())
     }
 }
+
+/// Standard PC 16550A UART base clock after internal /16 prescaler (Hz).
+pub const UART_BASE_BAUD: u32 = 115_200;
+pub const UART_LSR_DATA_READY: u8 = 0x01;
+pub const UART_LSR_THR_EMPTY: u8 = 0x20;
+pub const UART_LCR_8N1: u8 = 0x03;
+
+/// Computes the 16-bit 16550A UART divisor latch `(DLL/DLM)` for a target baud rate.
+pub fn uart_divisor_for_baud(baud: u32) -> Option<u16> {
+    if baud == 0 || baud > UART_BASE_BAUD || UART_BASE_BAUD % baud != 0 {
+        return None;
+    }
+    let div = UART_BASE_BAUD / baud;
+    if div == 0 || div > (u16::MAX as u32) {
+        return None;
+    }
+    Some(div as u16)
+}
+
+/// Returns `true` if `lsr` indicates the transmit holding register is ready (`THRE`).
+pub fn lsr_tx_empty(lsr: u8) -> bool {
+    (lsr & UART_LSR_THR_EMPTY) != 0
+}
+
+/// Returns `true` if `lsr` indicates at least one received byte is ready (`DR`).
+pub fn lsr_rx_ready(lsr: u8) -> bool {
+    (lsr & UART_LSR_DATA_READY) != 0
+}
+
+/// Self-test for 16550A UART baud-divisor math, LCR 8N1 constant & LSR flag helpers.
+pub fn serial_abi_self_test() -> bool {
+    let ok_div = uart_divisor_for_baud(115_200) == Some(1)
+        && uart_divisor_for_baud(38_400) == Some(3)
+        && uart_divisor_for_baud(9_600) == Some(12)
+        && uart_divisor_for_baud(0).is_none()
+        && uart_divisor_for_baud(115_201).is_none()
+        && uart_divisor_for_baud(12_345).is_none(); // non-exact divisor
+
+    let ok_flags = UART_LCR_8N1 == 0x03
+        && lsr_tx_empty(0x60)
+        && !lsr_tx_empty(0x01)
+        && lsr_rx_ready(0x01)
+        && !lsr_rx_ready(0x20);
+
+    ok_div && ok_flags
+}
