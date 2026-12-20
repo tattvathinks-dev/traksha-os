@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "11.0.0";
+pub const VERSION: &str = "12.0.0";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("11.0.0")
+    is_valid_semver("12.0.0")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v11.0.0")
+        && !is_valid_semver("v12.0.0")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -956,4 +956,20 @@ pub fn identity_seq_window_self_test() -> bool {
     let ok_jump = w.check_and_accept(100) && !w.check_and_accept(100);
     let ok_stale = !w.check_and_accept(0) && !w.check_and_accept(36) && w.check_and_accept(37);
     ok_init && ok_ooo && ok_jump && ok_stale
+}
+
+/// Release-gate cross-check across core `tsos_identity` primitives for v12.0.0.
+pub fn identity_full_audit_self_test() -> bool {
+    let tier_ok = matches!(SharedBootMode::classify(256, 2), SharedBootMode::Embedded)
+        && matches!(SharedBootMode::classify(1024, 2), SharedBootMode::Compute);
+    let span_ok = AddrSpan::new(0x1000, 0x2000).map(|s| s.end() == Some(0x3000)).unwrap_or(false)
+        && AddrSpan::new(u64::MAX - 4, 16).is_none();
+    let ring_ok = RingCursor::new(4).map(|mut r| r.push_slot() == Some(0) && r.pop_slot() == Some(0)).unwrap_or(false);
+    let crc_ok = crc32_ieee(b"TSOS") == crc32_ieee(b"TSOS") && crc32_ieee(b"TSOS") != crc32_ieee(b"tsos");
+    let mut bm = Bitmap64::new();
+    let bm_ok = bm.set(7) && bm.is_set(7) && bm.clear(7) && !bm.is_set(7);
+    let mut tb = TokenBucket::new(1, 1, 0);
+    let tb_ok = tb.try_take(1, 0) && !tb.try_take(1, 0) && tb.try_take(1, 1);
+    let ver_ok = VERSION.as_bytes() == b"12.0.0";
+    tier_ok && span_ok && ring_ok && crc_ok && bm_ok && tb_ok && ver_ok
 }
