@@ -260,3 +260,93 @@ pub fn scan_all(out: &mut [PciDevice]) -> usize {
     scan_bus_recursive(0, out, &mut count, &mut visited);
     count
 }
+
+/// Standard PCI capability IDs.
+pub const PCI_CAP_ID_PM: u8 = 0x01;
+pub const PCI_CAP_ID_MSI: u8 = 0x05;
+pub const PCI_CAP_ID_PCIE: u8 = 0x10;
+pub const PCI_CAP_ID_MSIX: u8 = 0x11;
+
+/// Parsed PCI MSI capability metadata (Capability ID `0x05`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PciMsiMeta {
+    pub offset: u8,
+    pub is_64bit: bool,
+    pub per_vec_mask: bool,
+    pub max_vectors: u8,
+}
+
+/// Walks a 256-byte PCI config space capability list with cycle & bounds guards.
+pub fn find_pci_capability(cfg: &[u8], target_id: u8) -> Option<u8> {
+    if cfg.len() < 0x40 {
+        return None;
+    }
+    let status = u16::from_le_bytes([cfg[0x06], cfg[0x07]]);
+    if (status & 0x0010) == 0 {
+        return None; // Capabilities List bit not set
+    }
+    let mut ptr = cfg[0x34] & 0xFC;
+    let mut hops = 0u8;
+    while ptr >= 0x40 && (ptr as usize) + 2 <= cfg.len() && hops < 48 {
+        let cap_id = cfg[ptr as usize];
+        if cap_id == target_id {
+            return Some(ptr);
+        }
+        let next = cfg[(ptr as usize) + 1] & 0xFC;
+        if next == 0 || next == ptr {
+            break;
+        }
+        ptr = next;
+        hops += 1;
+    }
+    None
+}
+
+/// Parses MSI capability fields (`64-bit`, `per-vector masking`, `Multiple Message Capable`).
+pub fn parse_pci_msi(cfg: &[u8]) -> Option<PciMsiMeta> {
+    let off = find_pci_capability(cfg, PCI_CAP_ID_MSI)?;
+    let o = off as usize;
+    if o + 4 > cfg.len() {
+        return None;
+    }
+    let msg_ctrl = u16::from_le_bytes([cfg[o + 2], cfg[o + 3]]);
+    let mmc = ((msg_ctrl >> 1) & 0x07) as u8;
+    let max_vectors = if mmc <= 5 { 1u8 << mmc } else { 32 };
+    Some(PciMsiMeta {
+        offset: off,
+        is_64bit: (msg_ctrl & (1 << 7)) != 0,
+        per_vec_mask: (msg_ctrl & (1 << 8)) != 0,
+        max_vectors,
+    })
+}
+
+/// Self-test for PCI capability chain walking, MSI decoding & self-loop guard.
+pub fn pci_msi_abi_self_test() -> bool {
+    let mut cfg = [0u8; 256];
+    // Status register bit 4 (Capabilities List)
+    cfg[0x06..0x08].copy_from_slice(&0x0010u16.to_le_bytes());
+    cfg[0x34] = 0x40;
+    // Cap @ 0x40: Power Management (0x01) -> next 0x50
+    cfg[0x40] = PCI_CAP_ID_PM;
+    cfg[0x41] = 0x50;
+    // Cap @ 0x50: MSI (0x05) -> end (0x00), ctrl = 64-bit (bit 7) | PVM (bit 8) | MMC=2 (4 vecs)
+    cfg[0x50] = PCI_CAP_ID_MSI;
+    cfg[0x51] = 0x00;
+    let ctrl: u16 = (1 << 7) | (1 << 8) | (2 << 1);
+    cfg[0x52..0x54].copy_from_slice(&ctrl.to_le_bytes());
+
+    let ok_valid = find_pci_capability(&cfg, PCI_CAP_ID_MSIX).is_none()
+        && parse_pci_msi(&cfg)
+            .map(|m| m.offset == 0x50 && m.is_64bit && m.per_vec_mask && m.max_vectors == 4)
+            .unwrap_or(false);
+
+    // Cycle guard: 0x40 -> 0x40
+    let mut looped = [0u8; 256];
+    looped[0x06..0x08].copy_from_slice(&0x0010u16.to_le_bytes());
+    looped[0x34] = 0x40;
+    looped[0x40] = PCI_CAP_ID_PM;
+    looped[0x41] = 0x40;
+    let ok_guard = find_pci_capability(&looped, PCI_CAP_ID_MSI).is_none();
+
+    ok_valid && ok_guard
+}
