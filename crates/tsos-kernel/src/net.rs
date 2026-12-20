@@ -970,3 +970,39 @@ pub fn net_rx_demux_self_test() -> bool {
 
     ok_arp && ok_icmp && ok_drop
 }
+
+/// Combined zero-alloc RX flood throttle and ICMP sequence anti-replay guard.
+#[derive(Clone, Copy)]
+pub struct RxNetGuard {
+    pub rate: tsos_identity::TokenBucket,
+    pub icmp_replay: tsos_identity::ReplayWindow64,
+}
+
+impl RxNetGuard {
+    pub const fn new(burst_cap: u64, refill_per_tick: u64, start_tick: u64) -> Self {
+        Self {
+            rate: tsos_identity::TokenBucket::new(burst_cap, refill_per_tick, start_tick),
+            icmp_replay: tsos_identity::ReplayWindow64::new(),
+        }
+    }
+
+    /// Returns `true` if packet passes rate limiting and (when `seq` is `Some`) anti-replay check.
+    pub fn allow_rx(&mut self, seq: Option<u64>, now_tick: u64) -> bool {
+        if !self.rate.try_take(1, now_tick) {
+            return false;
+        }
+        match seq {
+            Some(s) => self.icmp_replay.check_and_accept(s),
+            None => true,
+        }
+    }
+}
+
+/// Self-test proving `net.rs` integrates `tsos_identity::{TokenBucket,ReplayWindow64}`.
+pub fn net_guard_wired_self_test() -> bool {
+    let mut g = RxNetGuard::new(3, 1, 10);
+    let ok_seq = g.allow_rx(Some(5), 10) && !g.allow_rx(Some(5), 10) && g.allow_rx(Some(6), 10);
+    let ok_rate = !g.allow_rx(Some(7), 10);
+    let ok_refill = g.allow_rx(Some(7), 11);
+    ok_seq && ok_rate && ok_refill
+}

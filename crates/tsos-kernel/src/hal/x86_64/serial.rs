@@ -105,3 +105,36 @@ pub fn serial_abi_self_test() -> bool {
 
     ok_div && ok_flags
 }
+
+/// Encodes `payload` as a `0x00`-terminated COBS frame for deterministic UART diagnostics.
+pub fn encode_uart_cobs_frame(payload: &[u8], out: &mut [u8]) -> Option<usize> {
+    if out.is_empty() {
+        return None;
+    }
+    let cap = out.len() - 1;
+    let n = tsos_identity::cobs_encode(payload, &mut out[..cap])?;
+    out[n] = 0x00;
+    Some(n + 1)
+}
+
+/// Decodes a `0x00`-terminated COBS diagnostic frame back into raw bytes.
+pub fn decode_uart_cobs_frame(frame: &[u8], out: &mut [u8]) -> Option<usize> {
+    let flen = frame.len();
+    if flen < 2 || frame[flen - 1] != 0x00 {
+        return None;
+    }
+    tsos_identity::cobs_decode(&frame[..flen - 1], out)
+}
+
+/// Self-test proving `serial.rs` UART COBS framing delegates to `tsos_identity`.
+pub fn serial_cobs_wired_self_test() -> bool {
+    let mut enc = [0u8; 32];
+    let mut dec = [0u8; 32];
+    let msg = b"TSOS\x00UART";
+    let Some(en) = encode_uart_cobs_frame(msg, &mut enc) else { return false; };
+    if enc[en - 1] != 0x00 || enc[..en - 1].iter().any(|&b| b == 0) {
+        return false;
+    }
+    let Some(dn) = decode_uart_cobs_frame(&enc[..en], &mut dec) else { return false; };
+    &dec[..dn] == msg && decode_uart_cobs_frame(&enc[..en - 1], &mut dec).is_none()
+}
