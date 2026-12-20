@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.9 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.10 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.9 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.10 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -582,11 +582,14 @@ pub fn run_shell(
                     crate::wm::sync_net_ui(true);
                     let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                     let m = dev.mac;
+                    crate::wm::push_term_out("[NET] VirtIO-Net UP (10.0.2.15)");
                     let _ = writeln!(serial, "[TSOS-NET]  VirtIO-Net UP | IP 10.0.2.15 | GW 10.0.2.2 | MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | Redraw={}", m[0], m[1], m[2], m[3], m[4], m[5], redrawn);
                 } else {
-                    crate::wm::sync_net_ui(false);
+                    let e1k = crate::hal::x86_64::e1000::probe(pci_devs, profile.hhdm_offset, &mut serial);
+                    crate::wm::sync_net_ui(e1k > 0);
+                    crate::wm::push_term_out(if e1k > 0 { "[NET] Intel e1000 NIC detected" } else { "[NET] No active NIC detected" });
                     let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
-                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net adapter found. | Redraw={}", redrawn);
+                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net | e1000={} | Redraw={}", e1k, redrawn);
                 }
             }
             "ring3" => {
