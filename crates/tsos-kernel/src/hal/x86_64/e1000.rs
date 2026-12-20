@@ -870,3 +870,100 @@ pub fn dhcp_rx_self_test() -> bool {
     let ok_trunc = parse_dhcp_offer_ack(&pkt[..246], xid).is_none();
     ok_valid && ok_bad_xid && ok_trunc
 }
+
+pub const IP_PROTO_TCP: u8 = 6;
+
+pub const TCP_HEADER_MIN_LEN: usize = 20;
+pub const TCP_FLAG_FIN: u8 = 0x01;
+pub const TCP_FLAG_SYN: u8 = 0x02;
+pub const TCP_FLAG_RST: u8 = 0x04;
+pub const TCP_FLAG_PSH: u8 = 0x08;
+pub const TCP_FLAG_ACK: u8 = 0x10;
+
+/// Parsed RFC 793 TCP header metadata.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TcpHeader {
+    pub src_port: u16,
+    pub dst_port: u16,
+    pub seq: u32,
+    pub ack: u32,
+    pub data_offset_bytes: usize,
+    pub flags: u8,
+    pub window: u16,
+}
+
+/// Encodes a 20-byte RFC 793 TCP header + optional payload into `out`.
+pub fn encode_tcp_segment(
+    src_port: u16,
+    dst_port: u16,
+    seq: u32,
+    ack: u32,
+    flags: u8,
+    window: u16,
+    payload: &[u8],
+    out: &mut [u8],
+) -> Option<usize> {
+    let total = TCP_HEADER_MIN_LEN.checked_add(payload.len())?;
+    if total > out.len() {
+        return None;
+    }
+    out[0..2].copy_from_slice(&src_port.to_be_bytes());
+    out[2..4].copy_from_slice(&dst_port.to_be_bytes());
+    out[4..8].copy_from_slice(&seq.to_be_bytes());
+    out[8..12].copy_from_slice(&ack.to_be_bytes());
+    out[12] = 0x50; // Data offset = 5 (20 bytes), reserved = 0
+    out[13] = flags;
+    out[14..16].copy_from_slice(&window.to_be_bytes());
+    out[16..20].fill(0); // Checksum + urgent pointer
+    out[20..total].copy_from_slice(payload);
+    Some(total)
+}
+
+/// Strictly validates and parses an RFC 793 TCP header.
+pub fn parse_tcp_header(buf: &[u8]) -> Option<TcpHeader> {
+    if buf.len() < TCP_HEADER_MIN_LEN {
+        return None;
+    }
+    let data_offset_bytes = ((buf[12] >> 4) as usize) * 4;
+    if data_offset_bytes < TCP_HEADER_MIN_LEN || data_offset_bytes > buf.len() {
+        return None;
+    }
+    Some(TcpHeader {
+        src_port: u16::from_be_bytes([buf[0], buf[1]]),
+        dst_port: u16::from_be_bytes([buf[2], buf[3]]),
+        seq: u32::from_be_bytes([buf[4], buf[5], buf[6], buf[7]]),
+        ack: u32::from_be_bytes([buf[8], buf[9], buf[10], buf[11]]),
+        data_offset_bytes,
+        flags: buf[13],
+        window: u16::from_be_bytes([buf[14], buf[15]]),
+    })
+}
+
+/// Self-test for RFC 793 TCP SYN/ACK/PSH encoding, parsing & invalid data-offset rejection.
+pub fn tcp_abi_self_test() -> bool {
+    let mut seg = [0u8; 64];
+    let Some(n1) = encode_tcp_segment(49152, 80, 0x0102_0304, 0, TCP_FLAG_SYN, 65535, &[], &mut seg) else {
+        return false;
+    };
+    let ok_syn = n1 == 20
+        && parse_tcp_header(&seg[..n1])
+            .map(|h| h.src_port == 49152 && h.dst_port == 80 && h.seq == 0x0102_0304 && h.flags == TCP_FLAG_SYN && h.window == 65535)
+            .unwrap_or(false);
+
+    let payload = b"GET / HTTP/1.1
+";
+    let Some(n2) = encode_tcp_segment(49152, 80, 0x0102_0305, 0x0A0B_0C0D, TCP_FLAG_PSH | TCP_FLAG_ACK, 32768, payload, &mut seg) else {
+        return false;
+    };
+    let ok_psh = n2 == 20 + payload.len()
+        && parse_tcp_header(&seg[..n2])
+            .map(|h| h.flags == (TCP_FLAG_PSH | TCP_FLAG_ACK) && h.ack == 0x0A0B_0C0D)
+            .unwrap_or(false);
+
+    let mut bad = seg;
+    bad[12] = 0x30; // Invalid data offset (12 bytes < 20)
+    let ok_guard = parse_tcp_header(&bad[..n2]).is_none() && parse_tcp_header(&seg[..10]).is_none();
+
+    let _ = (IP_PROTO_TCP, TCP_FLAG_FIN, TCP_FLAG_RST);
+    ok_syn && ok_psh && ok_guard
+}
