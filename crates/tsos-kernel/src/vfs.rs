@@ -315,3 +315,105 @@ impl Vfs {
         }
     }
 }
+
+/// On-disk magic header for Traksha OS read-only/verified TSFS v2 metadata.
+pub const TSFS_META_LEN: usize = 20;
+pub const TSFS_MAX_PATH_LEN: usize = 64;
+
+/// Computes a fast deterministic 32-bit FNV-1a integrity checksum.
+pub fn fnv1a_32(data: &[u8]) -> u32 {
+    let mut hash: u32 = 0x811C_9DC5;
+    for &b in data {
+        hash ^= b as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
+/// Fixed 20-byte TSFS0002 superblock metadata summary with FNV-1a checksum.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FsSuperblockMeta {
+    pub magic: [u8; 8],
+    pub version: u16,
+    pub file_count: u16,
+    pub total_bytes: u32,
+    pub checksum: u32,
+}
+
+/// Encodes `FsSuperblockMeta` into a 20-byte little-endian buffer with computed checksum.
+pub fn encode_superblock_meta(version: u16, file_count: u16, total_bytes: u32, out: &mut [u8; TSFS_META_LEN]) -> u32 {
+    out[0..8].copy_from_slice(TSFS_MAGIC_V2);
+    out[8..10].copy_from_slice(&version.to_le_bytes());
+    out[10..12].copy_from_slice(&file_count.to_le_bytes());
+    out[12..16].copy_from_slice(&total_bytes.to_le_bytes());
+    let csum = fnv1a_32(&out[0..16]);
+    out[16..20].copy_from_slice(&csum.to_le_bytes());
+    csum
+}
+
+/// Strictly validates magic (`TSFS0002`), version (`2`), and FNV-1a checksum.
+pub fn parse_superblock_meta(buf: &[u8]) -> Option<FsSuperblockMeta> {
+    if buf.len() < TSFS_META_LEN || buf[0..8] != *TSFS_MAGIC_V2 {
+        return None;
+    }
+    let version = u16::from_le_bytes([buf[8], buf[9]]);
+    if version != 2 {
+        return None;
+    }
+    let expected = fnv1a_32(&buf[0..16]);
+    let stored = u32::from_le_bytes([buf[16], buf[17], buf[18], buf[19]]);
+    if stored != expected {
+        return None;
+    }
+    let mut magic = [0u8; 8];
+    magic.copy_from_slice(&buf[0..8]);
+    Some(FsSuperblockMeta {
+        magic,
+        version,
+        file_count: u16::from_le_bytes([buf[10], buf[11]]),
+        total_bytes: u32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
+        checksum: stored,
+    })
+}
+
+/// Rejects empty, oversized, NUL-containing, backslash, or `..` traversal paths.
+pub fn path_is_safe(path: &str) -> bool {
+    if path.is_empty() || path.len() > TSFS_MAX_PATH_LEN {
+        return false;
+    }
+    if path.bytes().any(|b| b == 0 || b == b'\\') {
+        return false;
+    }
+    for seg in path.split('/') {
+        if seg == ".." {
+            return false;
+        }
+    }
+    true
+}
+
+/// Self-test for TSFS0002 superblock encode/verify, corruption rejection & path guard.
+pub fn integrity_self_test() -> bool {
+    let mut buf = [0u8; TSFS_META_LEN];
+    let csum = encode_superblock_meta(2, 5, 4096, &mut buf);
+    let ok_valid = parse_superblock_meta(&buf)
+        .map(|m| m.version == 2 && m.file_count == 5 && m.total_bytes == 4096 && m.checksum == csum)
+        .unwrap_or(false);
+
+    let mut bad_csum = buf;
+    bad_csum[12] ^= 0xFF;
+    let ok_csum_reject = parse_superblock_meta(&bad_csum).is_none();
+
+    let mut bad_magic = buf;
+    bad_magic[0] = b'X';
+    let ok_magic_reject = parse_superblock_meta(&bad_magic).is_none();
+
+    let ok_paths = path_is_safe("/etc/config.txt")
+        && path_is_safe("readme.md")
+        && !path_is_safe("")
+        && !path_is_safe("../secret")
+        && !path_is_safe("/a/../b")
+        && !path_is_safe("dir\\file");
+
+    ok_valid && ok_csum_reject && ok_magic_reject && ok_paths
+}
