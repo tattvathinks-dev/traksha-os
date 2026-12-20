@@ -674,3 +674,72 @@ pub fn net_arp_v4_self_test() -> bool {
         && parse_arp_ipv4(&bad_ip).is_none()
         && parse_arp_ipv4(&pkt[..27]).is_none()
 }
+
+/// Parsed RFC 792 ICMPv4 Echo header (`type` = 8 request / 0 reply, `code` = 0).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct IcmpEchoV4 {
+    pub icmp_type: u8,
+    pub id: u16,
+    pub seq: u16,
+    pub payload_len: usize,
+}
+
+/// Parses & checksum-verifies an ICMPv4 Echo Request (`8`) or Reply (`0`) packet.
+pub fn parse_icmp_echo_v4(buf: &[u8]) -> Option<IcmpEchoV4> {
+    if buf.len() < 8 {
+        return None;
+    }
+    let icmp_type = buf[0];
+    let code = buf[1];
+    if (icmp_type != 8 && icmp_type != 0) || code != 0 {
+        return None;
+    }
+    if ipv4_hdr_checksum_1071(buf) != 0 {
+        return None;
+    }
+    let id = u16::from_be_bytes([buf[4], buf[5]]);
+    let seq = u16::from_be_bytes([buf[6], buf[7]]);
+    Some(IcmpEchoV4 { icmp_type, id, seq, payload_len: buf.len() - 8 })
+}
+
+/// Builds a checksummed RFC 792 ICMPv4 Echo Reply (`type = 0, code = 0`) into `out`.
+pub fn build_icmp_echo_reply_v4(id: u16, seq: u16, payload: &[u8], out: &mut [u8]) -> Option<usize> {
+    let total = 8usize.checked_add(payload.len())?;
+    if out.len() < total {
+        return None;
+    }
+    out[0] = 0; // Echo Reply
+    out[1] = 0; // Code 0
+    out[2] = 0;
+    out[3] = 0;
+    out[4..6].copy_from_slice(&id.to_be_bytes());
+    out[6..8].copy_from_slice(&seq.to_be_bytes());
+    out[8..total].copy_from_slice(payload);
+    let csum = ipv4_hdr_checksum_1071(&out[..total]);
+    out[2..4].copy_from_slice(&csum.to_be_bytes());
+    Some(total)
+}
+
+/// Self-test for RFC 792 ICMPv4 Echo codec & RFC 1071 checksum verification.
+pub fn net_icmp_v4_self_test() -> bool {
+    let payload = b"TSOS";
+    let mut reply = [0u8; 16];
+    let n = match build_icmp_echo_reply_v4(0x1234, 7, payload, &mut reply) {
+        Some(len) => len,
+        None => return false,
+    };
+    let parsed = match parse_icmp_echo_v4(&reply[..n]) {
+        Some(p) => p,
+        None => return false,
+    };
+    let mut corrupted = reply;
+    corrupted[8] ^= 0xFF;
+
+    n == 12
+        && parsed.icmp_type == 0
+        && parsed.id == 0x1234
+        && parsed.seq == 7
+        && parsed.payload_len == 4
+        && parse_icmp_echo_v4(&corrupted[..n]).is_none()
+        && parse_icmp_echo_v4(&reply[..7]).is_none()
+}
