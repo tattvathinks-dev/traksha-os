@@ -71,3 +71,52 @@ pub fn run_sandboxed_app(app: &UniversalApp, profile: &HardwareProfile) {
         }
     }
 }
+
+/// Classification of x86_64 interrupt/exception vectors (`0..=255`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TrapClass {
+    DivideError,
+    Breakpoint,
+    InvalidOpcode,
+    DoubleFault,
+    GeneralProtection,
+    PageFault,
+    MachineCheck,
+    CpuException,
+    HardwareIrq,
+}
+
+/// Maps an x86_64 IDT vector number (`0..=255`) to its `TrapClass`.
+pub fn classify_x86_vector(vec: u8) -> TrapClass {
+    match vec {
+        0 => TrapClass::DivideError,
+        3 => TrapClass::Breakpoint,
+        6 => TrapClass::InvalidOpcode,
+        8 => TrapClass::DoubleFault,
+        13 => TrapClass::GeneralProtection,
+        14 => TrapClass::PageFault,
+        18 => TrapClass::MachineCheck,
+        0..=31 => TrapClass::CpuException,
+        _ => TrapClass::HardwareIrq,
+    }
+}
+
+/// Returns `true` for unrecoverable abort-class exceptions (`#DF`, `#MC`).
+pub fn is_fault_fatal(class: TrapClass) -> bool {
+    matches!(class, TrapClass::DoubleFault | TrapClass::MachineCheck)
+}
+
+/// Self-test for x86_64 exception classification & fatal-abort guard.
+pub fn runtime_abi_self_test() -> bool {
+    classify_x86_vector(0) == TrapClass::DivideError
+        && classify_x86_vector(3) == TrapClass::Breakpoint
+        && classify_x86_vector(8) == TrapClass::DoubleFault
+        && classify_x86_vector(13) == TrapClass::GeneralProtection
+        && classify_x86_vector(14) == TrapClass::PageFault
+        && classify_x86_vector(18) == TrapClass::MachineCheck
+        && classify_x86_vector(32) == TrapClass::HardwareIrq
+        && is_fault_fatal(TrapClass::DoubleFault)
+        && is_fault_fatal(TrapClass::MachineCheck)
+        && !is_fault_fatal(TrapClass::Breakpoint)
+        && !is_fault_fatal(TrapClass::PageFault)
+}
