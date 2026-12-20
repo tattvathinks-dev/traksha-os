@@ -35,6 +35,9 @@ impl Vfs {
     }
 
     fn write_raw(&self, lba: u32, buf: &[u8; 512]) -> bool {
+        if crate::hal::STORAGE_READ_ONLY_ENFORCED {
+            return false;
+        }
         if let Some(ref d) = self.ahci_disk {
             d.write_sector(lba as u64, buf)
         } else {
