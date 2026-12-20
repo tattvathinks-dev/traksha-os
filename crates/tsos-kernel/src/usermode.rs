@@ -275,3 +275,75 @@ pub fn elf64_abi_self_test() -> bool {
 
     ok_valid && ok_va_guard && ok_arch_guard && ok_magic
 }
+
+/// Standard ELF64 Program Header constants & W^X permission flags.
+pub const ELF_PT_LOAD: u32 = 1;
+pub const ELF_PF_X: u32 = 1;
+pub const ELF_PF_W: u32 = 2;
+pub const ELF_PF_R: u32 = 4;
+pub const ELF64_PHDR_LEN: usize = 56;
+
+/// Validated loadable (`PT_LOAD`) ELF64 segment descriptor for Ring 3 isolation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Elf64Segment {
+    pub vaddr: u64,
+    pub offset: u64,
+    pub filesz: u64,
+    pub memsz: u64,
+    pub flags: u32,
+}
+
+impl Elf64Segment {
+    /// Returns true if the segment requests both Write and Execute (violates W^X).
+    pub const fn is_wx_violation(&self) -> bool {
+        (self.flags & ELF_PF_W) != 0 && (self.flags & ELF_PF_X) != 0
+    }
+}
+
+/// Parses a 56-byte ELF64 `PT_LOAD` program header enforcing W^X & `USER_VA_MAX`.
+pub fn parse_elf64_phdr(buf: &[u8]) -> Option<Elf64Segment> {
+    if buf.len() < ELF64_PHDR_LEN {
+        return None;
+    }
+    let p_type = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
+    let flags = u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
+    if p_type != ELF_PT_LOAD {
+        return None;
+    }
+    let offset = u64::from_le_bytes([buf[8], buf[9], buf[10], buf[11], buf[12], buf[13], buf[14], buf[15]]);
+    let vaddr = u64::from_le_bytes([buf[16], buf[17], buf[18], buf[19], buf[20], buf[21], buf[22], buf[23]]);
+    let filesz = u64::from_le_bytes([buf[32], buf[33], buf[34], buf[35], buf[36], buf[37], buf[38], buf[39]]);
+    let memsz = u64::from_le_bytes([buf[40], buf[41], buf[42], buf[43], buf[44], buf[45], buf[46], buf[47]]);
+    let seg = Elf64Segment { vaddr, offset, filesz, memsz, flags };
+    if filesz > memsz || memsz == 0 || seg.is_wx_violation() {
+        return None;
+    }
+    let end = vaddr.checked_add(memsz)?;
+    if end > USER_VA_MAX {
+        return None;
+    }
+    Some(seg)
+}
+
+/// Self-test for ELF64 `PT_LOAD` validation, W^X rejection & overflow guards.
+pub fn elf64_phdr_self_test() -> bool {
+    let make = |vaddr: u64, filesz: u64, memsz: u64, flags: u32| {
+        let mut b = [0u8; ELF64_PHDR_LEN];
+        b[0..4].copy_from_slice(&ELF_PT_LOAD.to_le_bytes());
+        b[4..8].copy_from_slice(&flags.to_le_bytes());
+        b[8..16].copy_from_slice(&0x1000u64.to_le_bytes());
+        b[16..24].copy_from_slice(&vaddr.to_le_bytes());
+        b[32..40].copy_from_slice(&filesz.to_le_bytes());
+        b[40..48].copy_from_slice(&memsz.to_le_bytes());
+        b
+    };
+
+    let ok_rx = parse_elf64_phdr(&make(0x40_1000, 4096, 4096, ELF_PF_R | ELF_PF_X))
+        .map(|s| s.vaddr == 0x40_1000 && !s.is_wx_violation())
+        .unwrap_or(false);
+    let ok_rw = parse_elf64_phdr(&make(0x40_2000, 512, 4096, ELF_PF_R | ELF_PF_W)).is_some();
+    let ok_wx = parse_elf64_phdr(&make(0x40_1000, 4096, 4096, ELF_PF_R | ELF_PF_W | ELF_PF_X)).is_none();
+    let ok_ovf = parse_elf64_phdr(&make(USER_VA_MAX - 10, 16, 64, ELF_PF_R)).is_none();
+    let ok_sz = parse_elf64_phdr(&make(0x40_1000, 8192, 4096, ELF_PF_R)).is_none();
+    ok_rx && ok_rw && ok_wx && ok_ovf && ok_sz
+}

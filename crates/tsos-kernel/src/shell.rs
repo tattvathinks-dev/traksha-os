@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.37 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.38 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.37 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.38 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -639,6 +639,8 @@ pub fn run_shell(
             let elf_ok = crate::usermode::elf64_abi_self_test();
             crate::wm::push_term_out(if elf_ok { "[RING3] ELF64 + VA-Guard PASS" } else { "[RING3] ELF64 + VA-Guard FAIL" });
             let _ = writeln!(serial, "  [RING3] ELF64 Header & VA-Guard : {}", if elf_ok { "PASS" } else { "FAIL" });
+            let ph_ok = crate::usermode::elf64_phdr_self_test();
+            let _ = writeln!(serial, "  [RING3] ELF64 PT_LOAD & W^X Guard : {}", if ph_ok { "PASS" } else { "FAIL" });
             }
             "vfs" => {
                 let ok = crate::vfs::integrity_self_test();
