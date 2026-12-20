@@ -150,3 +150,30 @@ pub fn rtc_abi_self_test() -> bool {
 
     ok_bcd && ok_leap && ok_epoch
 }
+
+/// Formats `HH:MM` into a zero-alloc `tsos_identity::FixedBuf<8>` for the top-bar RTC pill.
+pub fn format_rtc_hhmm(hour: u8, min: u8, out: &mut tsos_identity::FixedBuf<8>) -> bool {
+    if hour > 23 || min > 59 {
+        return false;
+    }
+    out.clear();
+    let bytes: [u8; 5] = [
+        b'0' + (hour / 10),
+        b'0' + (hour % 10),
+        b':',
+        b'0' + (min / 10),
+        b'0' + (min % 10),
+    ];
+    out.extend_from(&bytes)
+}
+
+/// Self-test proving `rtc.rs` formats valid `HH:MM` pills via `tsos_identity::FixedBuf`.
+pub fn rtc_buf_wired_self_test() -> bool {
+    let mut buf: tsos_identity::FixedBuf<8> = tsos_identity::FixedBuf::new();
+    format_rtc_hhmm(9, 5, &mut buf)
+        && buf.as_slice() == b"09:05"
+        && format_rtc_hhmm(23, 59, &mut buf)
+        && buf.as_slice() == b"23:59"
+        && !format_rtc_hhmm(24, 0, &mut buf)
+        && !format_rtc_hhmm(12, 60, &mut buf)
+}

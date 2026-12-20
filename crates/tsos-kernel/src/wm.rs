@@ -467,3 +467,27 @@ pub fn layout_self_test() -> bool {
 
     ok_rect && ok_menu && ok_zone
 }
+
+/// Token-bucket throttle limiting compositor redraw bursts on Embedded/Compute tiers.
+#[derive(Clone, Copy)]
+pub struct WmEventThrottle {
+    bucket: tsos_identity::TokenBucket,
+}
+
+impl WmEventThrottle {
+    pub const fn new(burst: u64, refill_per_tick: u64, start_tick: u64) -> Self {
+        Self {
+            bucket: tsos_identity::TokenBucket::new(burst, refill_per_tick, start_tick),
+        }
+    }
+
+    pub fn allow_redraw(&mut self, now_tick: u64) -> bool {
+        self.bucket.try_take(1, now_tick)
+    }
+}
+
+/// Self-test proving `wm.rs` throttles redraw bursts via `tsos_identity::TokenBucket`.
+pub fn wm_rate_wired_self_test() -> bool {
+    let mut th = WmEventThrottle::new(2, 1, 50);
+    th.allow_redraw(50) && th.allow_redraw(50) && !th.allow_redraw(50) && th.allow_redraw(51)
+}
