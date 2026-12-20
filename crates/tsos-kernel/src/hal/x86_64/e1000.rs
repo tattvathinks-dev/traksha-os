@@ -718,3 +718,59 @@ pub fn dns_rx_self_test() -> bool {
     let ok_trunc = parse_dns_a_response(&pkt[..p - 1], 0xCAFE).is_none();
     ok_valid && ok_bad_tx && ok_nx && ok_trunc
 }
+
+/// Standard RFC 2131/2132 DHCP ports & magic cookie.
+pub const DHCP_CLIENT_PORT: u16 = 68;
+pub const DHCP_SERVER_PORT: u16 = 67;
+pub const DHCP_MAGIC_COOKIE: [u8; 4] = [99, 130, 83, 99];
+pub const DHCP_DISCOVER_MIN_LEN: usize = 250;
+
+/// Encodes a standard RFC 2131/2132 DHCP DISCOVER payload (BOOTREQUEST + Opt 53/55/255).
+pub fn encode_dhcp_discover(xid: u32, mac: [u8; 6], out: &mut [u8]) -> Option<usize> {
+    if out.len() < DHCP_DISCOVER_MIN_LEN {
+        return None;
+    }
+    out[..DHCP_DISCOVER_MIN_LEN].fill(0);
+    out[0] = 1; // BOOTREQUEST
+    out[1] = 1; // HTYPE = Ethernet
+    out[2] = 6; // HLEN = 6
+    out[4..8].copy_from_slice(&xid.to_be_bytes());
+    out[10..12].copy_from_slice(&0x8000u16.to_be_bytes()); // Broadcast flag
+    out[28..34].copy_from_slice(&mac);
+    out[236..240].copy_from_slice(&DHCP_MAGIC_COOKIE);
+    // Option 53: DHCP Message Type = DISCOVER (1)
+    out[240] = 53;
+    out[241] = 1;
+    out[242] = 1;
+    // Option 55: Parameter Request List (Subnet Mask=1, Router=3, DNS=6)
+    out[243] = 55;
+    out[244] = 3;
+    out[245] = 1;
+    out[246] = 3;
+    out[247] = 6;
+    // Option 255: End
+    out[248] = 255;
+    Some(DHCP_DISCOVER_MIN_LEN)
+}
+
+/// Self-test for RFC 2131/2132 DHCP DISCOVER wire framing & buffer bounds guard.
+pub fn dhcp_tx_self_test() -> bool {
+    let mut pkt = [0u8; 300];
+    let mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    let xid: u32 = 0x5453_4F53; // "TSOS"
+    let Some(n) = encode_dhcp_discover(xid, mac, &mut pkt) else {
+        return false;
+    };
+    let ok_hdr = n == DHCP_DISCOVER_MIN_LEN
+        && pkt[0] == 1
+        && pkt[1] == 1
+        && pkt[2] == 6
+        && u32::from_be_bytes([pkt[4], pkt[5], pkt[6], pkt[7]]) == xid
+        && pkt[28..34] == mac
+        && pkt[236..240] == DHCP_MAGIC_COOKIE
+        && pkt[240..243] == [53, 1, 1]
+        && pkt[248] == 255;
+    let ok_small = encode_dhcp_discover(xid, mac, &mut pkt[..100]).is_none();
+    let _ = (DHCP_CLIENT_PORT, DHCP_SERVER_PORT);
+    ok_hdr && ok_small
+}
