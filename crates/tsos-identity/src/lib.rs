@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.96";
+pub const VERSION: &str = "8.0.97";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.96")
+    is_valid_semver("8.0.97")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.96")
+        && !is_valid_semver("v8.0.97")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -723,4 +723,70 @@ pub fn identity_hex_codec_self_test() -> bool {
         && hex_decode(b"zz00", &mut dec).is_none()
         && hex_encode_lower(&raw, &mut enc[..4]).is_none();
     ok_enc && ok_dec_lo && ok_dec_up && ok_bad
+}
+
+/// Allocation-free fixed-capacity byte buffer for `#![no_std]` logs, IPC, and formatting.
+#[derive(Clone, Copy)]
+pub struct FixedBuf<const N: usize> {
+    data: [u8; N],
+    len: usize,
+}
+
+impl<const N: usize> FixedBuf<N> {
+    pub const fn new() -> Self {
+        Self { data: [0u8; N], len: 0 }
+    }
+
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub const fn remaining(&self) -> usize {
+        N - self.len
+    }
+
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    pub fn push_byte(&mut self, b: u8) -> bool {
+        if self.len >= N {
+            return false;
+        }
+        self.data[self.len] = b;
+        self.len += 1;
+        true
+    }
+
+    /// Appends `src` atomically (returns `false` with no partial write if capacity is insufficient).
+    pub fn extend_from(&mut self, src: &[u8]) -> bool {
+        let slen = src.len();
+        if slen > self.remaining() {
+            return false;
+        }
+        self.data[self.len..self.len + slen].copy_from_slice(src);
+        self.len += slen;
+        true
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.data[..self.len]
+    }
+}
+
+/// Self-test for shared cross-arch zero-alloc `FixedBuf<N>`.
+pub fn identity_fixed_buf_self_test() -> bool {
+    let mut b: FixedBuf<8> = FixedBuf::new();
+    let ok_init = b.is_empty() && b.remaining() == 8;
+    let ok_ext = b.extend_from(b"TSOS") && b.push_byte(b'-') && b.as_slice() == b"TSOS-";
+    let ok_atomic = !b.extend_from(b"OVERFLOW") && b.as_slice() == b"TSOS-" && b.remaining() == 3;
+    let ok_fill = b.extend_from(b"97!") && b.remaining() == 0 && !b.push_byte(b'X');
+    let ok_val = b.as_slice() == b"TSOS-97!";
+    b.clear();
+    let ok_clr = b.is_empty() && b.remaining() == 8;
+    ok_init && ok_ext && ok_atomic && ok_fill && ok_val && ok_clr
 }
