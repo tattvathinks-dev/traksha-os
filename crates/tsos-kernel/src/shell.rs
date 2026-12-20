@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.14 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.15 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.14 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.15 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -604,9 +604,13 @@ pub fn run_shell(
                 let _ = writeln!(serial, "  Backend    : {}", vfs.backend_name());
                 let _ = writeln!(serial, "  Files Used : {} / 32 persisted", files);
                 let _ = writeln!(serial, "  Data Used  : {} bytes ({} sector(s) @ 512 B)", bytes, sectors);
-                if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "TSFS0002 ({}): {} FILES, {} B", vfs.backend_name(), files, bytes);
+                let (_, ro) = crate::wm::fs_ui_state();
+                let mode_s = if ro { "RO-GUARD" } else { "RW-TEST" };
+                crate::wm::push_term_out("[DF] TSFS0002 disk telemetry live");
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                 }
+                let _ = writeln!(serial, "[DF] TSFS0002 ({}) mode={} files={}/32 bytes={} sectors={}", vfs.backend_name(), mode_s, files, bytes, sectors);
             }
             "cp" => {
                 let mut parts = arg.splitn(2, ' ');
