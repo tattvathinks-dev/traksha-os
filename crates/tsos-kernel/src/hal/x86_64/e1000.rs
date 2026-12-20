@@ -774,3 +774,99 @@ pub fn dhcp_tx_self_test() -> bool {
     let _ = (DHCP_CLIENT_PORT, DHCP_SERVER_PORT);
     ok_hdr && ok_small
 }
+
+/// Parsed RFC 2131/2132 IPv4 DHCP lease parameters from an OFFER or ACK reply.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DhcpLease {
+    pub yiaddr: [u8; 4],
+    pub msg_type: u8,
+    pub subnet: [u8; 4],
+    pub router: [u8; 4],
+    pub dns: [u8; 4],
+    pub lease_secs: u32,
+}
+
+/// Parses a DHCP BOOTREPLY (`OFFER`=2 or `ACK`=5) matching `expected_xid`.
+pub fn parse_dhcp_offer_ack(pkt: &[u8], expected_xid: u32) -> Option<DhcpLease> {
+    if pkt.len() < 240 || pkt[0] != 2 || pkt[236..240] != DHCP_MAGIC_COOKIE {
+        return None;
+    }
+    let xid = u32::from_be_bytes([pkt[4], pkt[5], pkt[6], pkt[7]]);
+    if xid != expected_xid {
+        return None;
+    }
+    let mut lease = DhcpLease {
+        yiaddr: [pkt[16], pkt[17], pkt[18], pkt[19]],
+        msg_type: 0,
+        subnet: [0; 4],
+        router: [0; 4],
+        dns: [0; 4],
+        lease_secs: 0,
+    };
+    let mut pos = 240usize;
+    while pos < pkt.len() {
+        let opt = pkt[pos];
+        if opt == 0 {
+            pos += 1;
+            continue;
+        }
+        if opt == 255 {
+            break;
+        }
+        if pos + 1 >= pkt.len() {
+            return None;
+        }
+        let olen = pkt[pos + 1] as usize;
+        pos += 2;
+        if pos + olen > pkt.len() {
+            return None;
+        }
+        match opt {
+            53 if olen >= 1 => lease.msg_type = pkt[pos],
+            1 if olen >= 4 => lease.subnet.copy_from_slice(&pkt[pos..pos + 4]),
+            3 if olen >= 4 => lease.router.copy_from_slice(&pkt[pos..pos + 4]),
+            6 if olen >= 4 => lease.dns.copy_from_slice(&pkt[pos..pos + 4]),
+            51 if olen >= 4 => lease.lease_secs = u32::from_be_bytes([pkt[pos], pkt[pos + 1], pkt[pos + 2], pkt[pos + 3]]),
+            _ => {}
+        }
+        pos += olen;
+    }
+    if lease.msg_type == 2 || lease.msg_type == 5 {
+        Some(lease)
+    } else {
+        None
+    }
+}
+
+/// Self-test for DHCP OFFER/ACK TLV option parsing, xid mismatch & truncation guards.
+pub fn dhcp_rx_self_test() -> bool {
+    let mut pkt = [0u8; 272];
+    let xid: u32 = 0x5453_4F53;
+    pkt[0] = 2; // BOOTREPLY
+    pkt[4..8].copy_from_slice(&xid.to_be_bytes());
+    pkt[16..20].copy_from_slice(&[10, 0, 2, 15]);
+    pkt[236..240].copy_from_slice(&DHCP_MAGIC_COOKIE);
+    let opts: &[u8] = &[
+        53, 1, 2,                       // OFFER
+        1, 4, 255, 255, 255, 0,         // Subnet
+        3, 4, 10, 0, 2, 2,              // Router
+        6, 4, 10, 0, 2, 3,              // DNS
+        51, 4, 0, 1, 0x51, 0x80,        // Lease = 86400s
+        255,                            // End
+    ];
+    pkt[240..240 + opts.len()].copy_from_slice(opts);
+
+    let ok_valid = parse_dhcp_offer_ack(&pkt[..240 + opts.len()], xid)
+        .map(|l| {
+            l.yiaddr == [10, 0, 2, 15]
+                && l.msg_type == 2
+                && l.subnet == [255, 255, 255, 0]
+                && l.router == [10, 0, 2, 2]
+                && l.dns == [10, 0, 2, 3]
+                && l.lease_secs == 86400
+        })
+        .unwrap_or(false);
+    let ok_bad_xid = parse_dhcp_offer_ack(&pkt[..240 + opts.len()], 0xDEAD_BEEF).is_none();
+    let ok_trunc = parse_dhcp_offer_ack(&pkt[..246], xid).is_none();
+    ok_valid && ok_bad_xid && ok_trunc
+}
