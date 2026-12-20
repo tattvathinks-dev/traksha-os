@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.92";
+pub const VERSION: &str = "8.0.93";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.92")
+    is_valid_semver("8.0.93")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.92")
+        && !is_valid_semver("v8.0.93")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -441,4 +441,54 @@ pub fn identity_boot_tier_self_test() -> bool {
         && SharedBootMode::Compute.allows_network()
         && SharedBootMode::Compute.as_str() == "Compute";
     ok_emb && ok_cmp
+}
+
+/// Compact binary TLV record header length (`tag: u8`, `len: u8`).
+pub const TSOS_TLV_HDR_LEN: usize = 2;
+
+/// Encodes a single TLV record (`[tag, len, payload..]`) into `out`.
+pub fn tlv_encode(out: &mut [u8], tag: u8, payload: &[u8]) -> Option<usize> {
+    let plen = payload.len();
+    if plen > u8::MAX as usize {
+        return None;
+    }
+    let total = TSOS_TLV_HDR_LEN + plen;
+    if out.len() < total {
+        return None;
+    }
+    out[0] = tag;
+    out[1] = plen as u8;
+    out[TSOS_TLV_HDR_LEN..total].copy_from_slice(payload);
+    Some(total)
+}
+
+/// Decodes one TLV record from `buf`, returning `(tag, value, remaining)`.
+pub fn tlv_decode(buf: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    if buf.len() < TSOS_TLV_HDR_LEN {
+        return None;
+    }
+    let tag = buf[0];
+    let vlen = buf[1] as usize;
+    let total = TSOS_TLV_HDR_LEN + vlen;
+    if buf.len() < total {
+        return None;
+    }
+    Some((tag, &buf[TSOS_TLV_HDR_LEN..total], &buf[total..]))
+}
+
+/// Self-test for shared cross-arch zero-alloc binary TLV encoder/decoder.
+pub fn identity_tlv_codec_self_test() -> bool {
+    let mut buf = [0u8; 16];
+    let Some(n1) = tlv_encode(&mut buf, 0x11, b"TSOS") else { return false; };
+    let Some(n2) = tlv_encode(&mut buf[n1..], 0x22, b"OK") else { return false; };
+    let used = n1 + n2;
+
+    let Some((t1, v1, rest1)) = tlv_decode(&buf[..used]) else { return false; };
+    let Some((t2, v2, rest2)) = tlv_decode(rest1) else { return false; };
+
+    let ok_rt = t1 == 0x11 && v1 == b"TSOS" && t2 == 0x22 && v2 == b"OK" && rest2.is_empty();
+    let ok_short = tlv_decode(&buf[..1]).is_none() && tlv_decode(&[0x11, 5, 1, 2]).is_none();
+    let mut tiny = [0u8; 3];
+    let ok_oom = tlv_encode(&mut tiny, 0x01, b"ABCD").is_none();
+    ok_rt && ok_short && ok_oom
 }
