@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v7.9.0";
+    let status_right = "x86_64  |  v8.0.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -363,8 +363,14 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                         }
                     }
                 }
+                let live = crate::wm::term_live();
+                let live_w = font::measure_text(live) as isize;
                 font::draw_text(&mut srf, tx + 6, ly + 226, "tsos>", 0x38_BD_F8);
-                fill_round_rect_aa(&mut srf, tx + 56, ly + 229, 9, 15, 2, 0xF5_9E_0B, 240);
+                if !live.is_empty() {
+                    font::draw_text(&mut srf, tx + 56, ly + 226, live, 0xF8_FA_FC);
+                }
+                let cur_end = (tx + 58 + live_w).min(tx + win_w as isize - 62);
+                fill_round_rect_aa(&mut srf, cur_end, ly + 229, 9, 15, 2, 0xF5_9E_0B, 240);
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "COM1 115200 8N1  |  Live Key Hotkeys Active", 0x64_74_8B);
             }
             crate::wm::AppId::Settings => {

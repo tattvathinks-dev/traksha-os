@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v6.4.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V6.4.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -72,6 +72,8 @@ pub fn run_shell(
             }
             match b {
                 b'\r' | b'\n' => {
+                    crate::wm::clear_term_live();
+                    crate::wm::clear_term_live();
                     let _ = writeln!(serial);
                     if let Some(ref mut f) = fb {
                         let _ = writeln!(f);
@@ -81,6 +83,14 @@ pub fn run_shell(
                 0x08 | 0x7F => {
                     if len > 0 {
                         len -= 1;
+                        crate::wm::set_term_live(&buf[..len]);
+                        if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                            let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        }
+                        crate::wm::set_term_live(&buf[..len]);
+                        if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                            let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        }
                         let _ = write!(serial, "\x08 \x08");
                         if let Some(ref mut f) = fb {
                             f.write_byte(0x08);
@@ -91,6 +101,14 @@ pub fn run_shell(
                     if len < buf.len() {
                         buf[len] = b;
                         len += 1;
+                        crate::wm::set_term_live(&buf[..len]);
+                        if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                            let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        }
+                        crate::wm::set_term_live(&buf[..len]);
+                        if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                            let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        }
                         SerialPort::write_byte(b);
                         if let Some(ref mut f) = fb {
                             f.write_byte(b);

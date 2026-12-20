@@ -279,3 +279,25 @@ pub fn sync_net_ui(online: bool) {
 pub fn net_online() -> bool {
     NET_ONLINE.load(Ordering::Relaxed) != 0
 }
+
+const TERM_LIVE_CAP: usize = 40;
+static TERM_LIVE_LEN: AtomicU32 = AtomicU32::new(0);
+static mut TERM_LIVE_BUF: [u8; TERM_LIVE_CAP] = [0u8; TERM_LIVE_CAP];
+
+pub fn set_term_live(bytes: &[u8]) {
+    let n = bytes.len().min(TERM_LIVE_CAP);
+    unsafe {
+        TERM_LIVE_BUF = [0u8; TERM_LIVE_CAP];
+        TERM_LIVE_BUF[..n].copy_from_slice(&bytes[..n]);
+    }
+    TERM_LIVE_LEN.store(n as u32, Ordering::Relaxed);
+}
+
+pub fn clear_term_live() {
+    TERM_LIVE_LEN.store(0, Ordering::Relaxed);
+}
+
+pub fn term_live() -> &'static str {
+    let n = (TERM_LIVE_LEN.load(Ordering::Relaxed) as usize).min(TERM_LIVE_CAP);
+    unsafe { core::str::from_utf8(&TERM_LIVE_BUF[..n]).unwrap_or("") }
+}
