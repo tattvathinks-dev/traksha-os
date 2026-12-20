@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.74 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.75 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.74 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.75 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -211,7 +211,7 @@ pub fn run_shell(
                 );
             }
             "selftest" => {
-                let checks: [(&str, bool); 47] = [
+                let checks: [(&str, bool); 48] = [
                     ("ipc_router", crate::ipc::router_self_test()),
                     ("hid_kbd6kro", crate::input::kbd_self_test()),
                     ("wm_hitzone", crate::wm::layout_self_test()),
@@ -259,6 +259,7 @@ pub fn run_shell(
                     ("mmio_bar_guard", crate::hal::x86_64::mmio::mmio_abi_self_test()),
                     ("tgl_igpu_stride", crate::hal::x86_64::tigerlake::tgl_abi_self_test()),
                     ("runtime_trap_cls", crate::runtime::runtime_abi_self_test()),
+                    ("shell_cmd_tok", crate::shell::shell_abi_self_test()),
                 ];
                 let mut passed = 0usize;
                 let _ = writeln!(serial, "[SELFTEST] Traksha OS (TSOS) — Developed by Tattvashila Labs");
@@ -267,7 +268,7 @@ pub fn run_shell(
                     let _ = writeln!(serial, "  - {}: {}", name, if ok { "PASS" } else { "FAIL" });
                 }
                 let _ = writeln!(serial, "[SELFTEST] SCORE: {}/{} {}", passed, checks.len(), if passed == checks.len() { "PASS" } else { "FAIL" });
-                crate::wm::push_term_out(if passed == checks.len() { "[SELFTEST] 47/47 PASS" } else { "[SELFTEST] FAIL" });
+                crate::wm::push_term_out(if passed == checks.len() { "[SELFTEST] 48/48 PASS" } else { "[SELFTEST] FAIL" });
                 if crate::wm::active_app() == crate::wm::AppId::Terminal {
                     let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                 }
@@ -884,4 +885,44 @@ pub fn run_shell(
             }
         }
     }
+}
+
+/// Maximum safe shell command line length (`tsos-sh`).
+pub const SHELL_MAX_CMD_LEN: usize = 256;
+
+/// Rejects oversized lines and non-printable ASCII control bytes (other than space/tab).
+pub fn is_cmd_line_safe(line: &str) -> bool {
+    if line.len() > SHELL_MAX_CMD_LEN {
+        return false;
+    }
+    line.bytes().all(|b| b == b' ' || b == b'\t' || (0x21..=0x7E).contains(&b))
+}
+
+/// Splits a sanitized command line into `(command, trimmed_args)`.
+pub fn split_cmd_line(line: &str) -> Option<(&str, &str)> {
+    if !is_cmd_line_safe(line) {
+        return None;
+    }
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    match trimmed.find(|c: char| c == ' ' || c == '\t') {
+        Some(idx) => Some((&trimmed[..idx], trimmed[idx..].trim())),
+        None => Some((trimmed, "")),
+    }
+}
+
+/// Self-test for `tsos-sh` command splitting, trimming & control-byte/length guards.
+pub fn shell_abi_self_test() -> bool {
+    let ok_split = split_cmd_line("  selftest  ") == Some(("selftest", ""))
+        && split_cmd_line("cat /etc/motd") == Some(("cat", "/etc/motd"))
+        && split_cmd_line("echo\t  hello world ") == Some(("echo", "hello world"))
+        && split_cmd_line("   ").is_none();
+
+    let ok_guard = split_cmd_line("ls\x07").is_none()
+        && split_cmd_line("cat\nfoo").is_none()
+        && !is_cmd_line_safe(&"a".repeat(SHELL_MAX_CMD_LEN + 1));
+
+    ok_split && ok_guard
 }
