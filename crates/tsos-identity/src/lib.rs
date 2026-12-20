@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.85";
+pub const VERSION: &str = "8.0.86";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.85")
+    is_valid_semver("8.0.86")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.85")
+        && !is_valid_semver("v8.0.86")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -87,4 +87,47 @@ pub fn crypto_util_self_test() -> bool {
         && fnv1a_64(b"TSOS") != fnv1a_64(b"TSOT");
 
     ok_ct && ok_fnv
+}
+
+/// Maximum safe normalized VFS path length (bytes) shared across all TSOS architectures.
+pub const TSOS_MAX_VFS_PATH: usize = 128;
+
+/// Validates a clean-room POSIX-style VFS path (rejects `..`, NUL, `\`, control chars, `//`).
+pub fn is_safe_vfs_path(path: &str) -> bool {
+    if path.is_empty() || path.len() > TSOS_MAX_VFS_PATH {
+        return false;
+    }
+    let bytes = path.as_bytes();
+    if bytes[0] != b'/' {
+        return false;
+    }
+    if bytes.iter().any(|&b| b == b'\\' || b < 0x20 || b == 0x7F) {
+        return false;
+    }
+    if path == "/" {
+        return true;
+    }
+    if path.contains("//") {
+        return false;
+    }
+    for seg in path[1..].split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." {
+            return false;
+        }
+    }
+    true
+}
+
+/// Self-test for shared cross-arch VFS path traversal & sanitization guard.
+pub fn identity_path_guard_self_test() -> bool {
+    is_safe_vfs_path("/")
+        && is_safe_vfs_path("/etc/tsos.conf")
+        && is_safe_vfs_path("/home/user/notes.txt")
+        && !is_safe_vfs_path("")
+        && !is_safe_vfs_path("relative/path")
+        && !is_safe_vfs_path("/etc/../shadow")
+        && !is_safe_vfs_path("/etc/./conf")
+        && !is_safe_vfs_path("/etc//conf")
+        && !is_safe_vfs_path("/etc\\conf")
+        && !is_safe_vfs_path("/etc/bad\0name")
 }
