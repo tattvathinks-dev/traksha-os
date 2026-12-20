@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v8.0.1";
+    let status_right = "x86_64  |  v8.0.2";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -311,11 +311,26 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx + 394, ly + 118, "TABLE", 0x94_A3_B8);
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 148, win_w as isize - 48, 36, 7, 0x1E_29_3B, 145);
-                font::draw_text(&mut srf, tx + 4, ly + 157, "EFI System", 0xF8_FA_FC);
-                fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, 0x02_84_C7, 210);
-                font::draw_text(&mut srf, tx + 174, ly + 157, "EFI", 0xF8_FA_FC);
-                font::draw_text(&mut srf, tx + 274, ly + 157, "Read-Only", 0x34_D3_99);
-                font::draw_text(&mut srf, tx + 394, ly + 157, "GPT LBA 2", 0xCB_D5_E1);
+                if let Some((ename, ebytes)) = crate::wm::fs_entry(0) {
+                    let mut szb = [b' '; 6];
+                    szb[0] = b'0' + ((ebytes / 1000) % 10) as u8;
+                    szb[1] = b'0' + ((ebytes / 100) % 10) as u8;
+                    szb[2] = b'0' + ((ebytes / 10) % 10) as u8;
+                    szb[3] = b'0' + (ebytes % 10) as u8;
+                    szb[4] = b'B';
+                    let sz_s = core::str::from_utf8(&szb[..5]).unwrap_or("   0B");
+                    font::draw_text(&mut srf, tx + 4, ly + 157, ename, 0xF8_FA_FC);
+                    fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, 0x02_84_C7, 210);
+                    font::draw_text(&mut srf, tx + 172, ly + 157, "FILE", 0xF8_FA_FC);
+                    font::draw_text(&mut srf, tx + 274, ly + 157, sz_s, 0x34_D3_99);
+                    font::draw_text(&mut srf, tx + 394, ly + 157, "VFS Live", 0xCB_D5_E1);
+                } else {
+                    font::draw_text(&mut srf, tx + 4, ly + 157, "EFI System", 0xF8_FA_FC);
+                    fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, 0x02_84_C7, 210);
+                    font::draw_text(&mut srf, tx + 174, ly + 157, "EFI", 0xF8_FA_FC);
+                    font::draw_text(&mut srf, tx + 274, ly + 157, "Read-Only", 0x34_D3_99);
+                    font::draw_text(&mut srf, tx + 394, ly + 157, "GPT LBA 2", 0xCB_D5_E1);
+                }
 
                 let (vfs_cnt, vfs_ro) = crate::wm::fs_ui_state();
                 let (vfs_mode_txt, vfs_mode_col) = if vfs_ro {

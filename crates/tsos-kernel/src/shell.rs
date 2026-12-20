@@ -44,11 +44,18 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.1 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.2 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.1 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.2 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
+    crate::wm::reset_fs_entries();
+    let mut fs_total = 0usize;
+    for (p, data) in vfs.list() {
+        crate::wm::push_fs_entry(p.as_str(), data.len());
+        fs_total += 1;
+    }
+    crate::wm::sync_fs_ui(fs_total, vfs.read_only);
     let mut buf = [0u8; 128];
 
     loop {
@@ -159,6 +166,10 @@ pub fn run_shell(
                         crate::wm::sync_fs_ui(cnt, vfs.read_only);
                         let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                         crate::wm::push_term_out(if ok { "[FS] RW+Append+RO-Guard: PASS" } else { "[FS] RW+Append+RO-Guard: FAIL" });
+                        crate::wm::reset_fs_entries();
+                        for (p, data) in vfs.list() {
+                            crate::wm::push_fs_entry(p.as_str(), data.len());
+                        }
                         let _ = writeln!(
                             serial,
                             "[FS] TSFS0002 RW + Append + RO-Guard : {} (backend={}, mode={}, files={})",

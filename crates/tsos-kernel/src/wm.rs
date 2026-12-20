@@ -325,3 +325,42 @@ pub fn term_live() -> &'static str {
     let n = (TERM_LIVE_LEN.load(Ordering::Relaxed) as usize).min(TERM_LIVE_CAP);
     unsafe { core::str::from_utf8(&TERM_LIVE_BUF[..n]).unwrap_or("") }
 }
+
+const FS_ENTRY_ROWS: usize = 2;
+const FS_ENTRY_COLS: usize = 26;
+static FS_ENTRY_CNT: AtomicU32 = AtomicU32::new(0);
+static mut FS_ENTRY_NAME: [[u8; FS_ENTRY_COLS]; FS_ENTRY_ROWS] = [[0u8; FS_ENTRY_COLS]; FS_ENTRY_ROWS];
+static mut FS_ENTRY_LEN: [usize; FS_ENTRY_ROWS] = [0usize; FS_ENTRY_ROWS];
+static mut FS_ENTRY_BYTES: [u32; FS_ENTRY_ROWS] = [0u32; FS_ENTRY_ROWS];
+
+pub fn reset_fs_entries() {
+    FS_ENTRY_CNT.store(0, Ordering::Relaxed);
+}
+
+pub fn push_fs_entry(name: &str, bytes: usize) {
+    let idx = FS_ENTRY_CNT.load(Ordering::Relaxed) as usize;
+    if idx >= FS_ENTRY_ROWS {
+        return;
+    }
+    let nb = name.as_bytes();
+    let n = nb.len().min(FS_ENTRY_COLS);
+    unsafe {
+        FS_ENTRY_NAME[idx] = [0u8; FS_ENTRY_COLS];
+        FS_ENTRY_NAME[idx][..n].copy_from_slice(&nb[..n]);
+        FS_ENTRY_LEN[idx] = n;
+        FS_ENTRY_BYTES[idx] = bytes as u32;
+    }
+    FS_ENTRY_CNT.store((idx + 1) as u32, Ordering::Relaxed);
+}
+
+pub fn fs_entry(slot: usize) -> Option<(&'static str, u32)> {
+    let cnt = FS_ENTRY_CNT.load(Ordering::Relaxed) as usize;
+    if slot >= cnt || slot >= FS_ENTRY_ROWS {
+        return None;
+    }
+    unsafe {
+        let len = FS_ENTRY_LEN[slot];
+        let s = core::str::from_utf8(&FS_ENTRY_NAME[slot][..len]).ok()?;
+        Some((s, FS_ENTRY_BYTES[slot]))
+    }
+}
