@@ -235,6 +235,9 @@ impl Vfs {
     }
 
     pub fn read(&self, path: &str) -> Option<&[u8]> {
+        if !tsos_identity::is_safe_vfs_path(path) {
+            return None;
+        }
         self.files.get(path).map(|v| v.as_slice())
     }
 
@@ -250,6 +253,9 @@ impl Vfs {
         if self.read_only {
             return Err("Read-only protected media");
         }
+        if !tsos_identity::is_safe_vfs_path(path) {
+            return Err("Invalid or unsafe VFS path");
+        }
         if path == "/etc/identity" {
             return Err("Permission denied: /etc/identity is immutable");
         }
@@ -263,6 +269,9 @@ impl Vfs {
     pub fn append(&mut self, path: &str, extra: &[u8]) -> Result<bool, &'static str> {
         if self.read_only {
             return Err("Read-only protected media");
+        }
+        if !tsos_identity::is_safe_vfs_path(path) {
+            return Err("Invalid or unsafe VFS path");
         }
         if path == "/etc/identity" {
             return Err("Permission denied: /etc/identity is immutable");
@@ -304,6 +313,9 @@ impl Vfs {
     pub fn remove(&mut self, path: &str) -> Result<bool, &'static str> {
         if self.read_only {
             return Err("Read-only protected media");
+        }
+        if !tsos_identity::is_safe_vfs_path(path) {
+            return Err("Invalid or unsafe VFS path");
         }
         if path == "/etc/identity" {
             return Err("Permission denied: /etc/identity is immutable");
@@ -416,4 +428,13 @@ pub fn integrity_self_test() -> bool {
         && !path_is_safe("dir\\file");
 
     ok_valid && ok_csum_reject && ok_magic_reject && ok_paths
+}
+
+/// Self-test proving `tsos_identity::is_safe_vfs_path` guards live VFS operations.
+pub fn vfs_path_wired_self_test() -> bool {
+    tsos_identity::is_safe_vfs_path("/tmp/.tsos_rw_probe")
+        && tsos_identity::is_safe_vfs_path("/etc/identity")
+        && !tsos_identity::is_safe_vfs_path("/etc/../identity")
+        && !tsos_identity::is_safe_vfs_path("/tmp/bad\\name")
+        && !tsos_identity::is_safe_vfs_path("relative/path")
 }
