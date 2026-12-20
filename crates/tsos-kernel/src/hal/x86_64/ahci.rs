@@ -119,6 +119,9 @@ fn identify_sata_port(
     mem: &mut AdaptiveMemoryManager,
     hhdm: u64,
 ) -> Result<([u8; 40], usize, [u8; 20], usize, u64), &'static str> {
+    if crate::hal::STORAGE_READ_ONLY_ENFORCED {
+        return Err("AHCI writes blocked (read-only mode)");
+    }
     let clb_phys = mem.alloc_frame().ok_or("out of DMA frames (CLB)")?;
     let fb_phys = mem.alloc_frame().ok_or("out of DMA frames (FB)")?;
     let ct_phys = mem.alloc_frame().ok_or("out of DMA frames (CT)")?;
@@ -517,6 +520,10 @@ pub fn write_lba_cmd<W: Write>(
     text: &str,
     out: &mut W,
 ) {
+    if crate::hal::STORAGE_READ_ONLY_ENFORCED {
+        let _ = writeln!(out, "[AHCI] BLOCKED: read-only storage enforced (LBA {})", lba);
+        return;
+    }
     let mut sec = [0u8; 512];
     let bytes = text.as_bytes();
     let n = bytes.len().min(512);
@@ -665,6 +672,9 @@ impl AhciDisk {
     }
 
     pub fn write_sector(&self, lba: u64, data: &[u8; 512]) -> bool {
+        if crate::hal::STORAGE_READ_ONLY_ENFORCED {
+            return false;
+        }
         let buf_phys = self.ct_phys + 0x200;
         unsafe {
             core::ptr::write_bytes((self.clb_phys + self.hhdm) as *mut u8, 0, 4096);

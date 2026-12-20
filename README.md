@@ -4,7 +4,7 @@
 
 A sovereign, clean-room, hardware-adaptive operating system written in memory-safe `#![no_std]` Rust with zero GPL code in the kernel or runtime.
 
-## Current Release: `v12.0.1`
+## Current Release: `v12.1.0`
 
 - **Zero-Discrimination Adaptive Boot:** Automatically detects RAM, CPU/hart count, and architecture at boot to switch between:
   - **Embedded Mode** (`< 512 MiB` RAM or `<= 1` core): bump allocator, `128 KiB` heap, single-core loop, networking disabled.
@@ -29,7 +29,7 @@ A sovereign, clean-room, hardware-adaptive operating system written in memory-sa
 
 ## Workspace Crates
 
-- `crates/tsos-identity` — Permanent attribution banner and release version (`1.6.0`).
+- `crates/tsos-identity` — Permanent attribution banner and release version (`12.1.0`).
 - `crates/tsos-core` — Shared zero-`alloc` `BootMode`, DTB parser, universal shell, and `tsos-vm` dispatch.
 - `crates/tsos-vm` — Shared zero-`alloc` capability-gated stack bytecode VM.
 - `crates/tsos-kernel` — `x86_64` Limine kernel (`hal/x86_64/*`, `net.rs`, `vfs.rs`, `task.rs`, `shell.rs`).

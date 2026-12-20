@@ -491,3 +491,41 @@ pub fn wm_rate_wired_self_test() -> bool {
     let mut th = WmEventThrottle::new(2, 1, 50);
     th.allow_redraw(50) && th.allow_redraw(50) && !th.allow_redraw(50) && th.allow_redraw(51)
 }
+
+/// Live compositor redraw gate with drawn/dropped frame telemetry backed by `WmEventThrottle`.
+#[derive(Clone, Copy)]
+pub struct WmFrameGate {
+    throttle: WmEventThrottle,
+    pub drawn_frames: u64,
+    pub dropped_frames: u64,
+}
+
+impl WmFrameGate {
+    pub const fn new(burst: u64, refill_per_tick: u64, start_tick: u64) -> Self {
+        Self {
+            throttle: WmEventThrottle::new(burst, refill_per_tick, start_tick),
+            drawn_frames: 0,
+            dropped_frames: 0,
+        }
+    }
+
+    pub fn try_acquire_frame(&mut self, now_tick: u64) -> bool {
+        if self.throttle.allow_redraw(now_tick) {
+            self.drawn_frames = self.drawn_frames.wrapping_add(1);
+            true
+        } else {
+            self.dropped_frames = self.dropped_frames.wrapping_add(1);
+            false
+        }
+    }
+}
+
+/// Self-test verifying compositor frame gating & telemetry counters.
+pub fn wm_redraw_gate_self_test() -> bool {
+    let mut gate = WmFrameGate::new(2, 1, 10);
+    let ok1 = gate.try_acquire_frame(10);
+    let ok2 = gate.try_acquire_frame(10);
+    let drop1 = !gate.try_acquire_frame(10);
+    let ok3 = gate.try_acquire_frame(11);
+    ok1 && ok2 && drop1 && ok3 && gate.drawn_frames == 3 && gate.dropped_frames == 1
+}

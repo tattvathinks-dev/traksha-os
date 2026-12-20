@@ -1,4 +1,4 @@
-# Traksha OS (TSOS) v3.0.0 — Release Candidate
+# Traksha OS (TSOS) v12.1.0 — Hardened Multi-Arch Milestone
 
 **Traksha OS (TSOS) — Developed by Tattvashila Labs**
 

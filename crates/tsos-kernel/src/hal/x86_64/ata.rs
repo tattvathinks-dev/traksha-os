@@ -98,6 +98,9 @@ pub fn read_sector(lba: u32, buf: &mut [u8; 512]) -> bool {
 }
 
 pub fn write_sector(lba: u32, buf: &[u8; 512]) -> bool {
+    if crate::hal::STORAGE_READ_ONLY_ENFORCED {
+        return false;
+    }
     unsafe {
         outb(ATA_DRIVE, 0xE0 | ((lba >> 24) & 0x0F) as u8);
         outb(ATA_SECCOUNT, 1);

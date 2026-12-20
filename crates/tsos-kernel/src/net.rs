@@ -1006,3 +1006,65 @@ pub fn net_guard_wired_self_test() -> bool {
     let ok_refill = g.allow_rx(Some(7), 11);
     ok_seq && ok_rate && ok_refill
 }
+
+/// Live guarded RX demux pipeline combining `demux_eth_rx_v4` with `RxNetGuard` throttling & ICMP anti-replay.
+pub fn demux_eth_rx_guarded(frame: &[u8], guard: &mut RxNetGuard, now_tick: u64) -> RxNetAction {
+    let action = demux_eth_rx_v4(frame);
+    let seq = match action {
+        RxNetAction::Drop => return RxNetAction::Drop,
+        RxNetAction::IcmpEcho(icmp) => Some(icmp.seq as u64),
+        RxNetAction::Arp(_) | RxNetAction::Udp(_) => None,
+    };
+    if guard.allow_rx(seq, now_tick) {
+        action
+    } else {
+        RxNetAction::Drop
+    }
+}
+
+/// Live integration self-test proving `RxNetGuard` drops replayed ICMP frames & flood bursts.
+pub fn net_rx_guarded_self_test() -> bool {
+    let my_mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    let gw_mac = [0x52, 0x55, 0x0A, 0x00, 0x02, 0x02];
+    let my_ip = [10, 0, 2, 15];
+    let gw_ip = [10, 0, 2, 2];
+
+    let mut icmp_body = [0u8; 16];
+    let Some(icmp_n) = build_icmp_echo_reply_v4(0x77, 12, b"HI", &mut icmp_body) else { return false; };
+    let mut ipv4_pkt = [0u8; 40];
+    let total = (20 + icmp_n) as u16;
+    ipv4_pkt[0] = 0x45;
+    ipv4_pkt[2..4].copy_from_slice(&total.to_be_bytes());
+    ipv4_pkt[8] = 64;
+    ipv4_pkt[9] = 1;
+    ipv4_pkt[12..16].copy_from_slice(&gw_ip);
+    ipv4_pkt[16..20].copy_from_slice(&my_ip);
+    let ip_csum = ipv4_hdr_checksum_1071(&ipv4_pkt[..20]);
+    ipv4_pkt[10..12].copy_from_slice(&ip_csum.to_be_bytes());
+    ipv4_pkt[20..20 + icmp_n].copy_from_slice(&icmp_body[..icmp_n]);
+
+    let mut frame = [0u8; 64];
+    let Some(fn_len) = encode_eth_frame_v2(my_mac, gw_mac, 0x0800, &ipv4_pkt[..total as usize], &mut frame) else { return false; };
+
+    let mut guard = RxNetGuard::new(2, 1, 100);
+    // Token 1: seq 12 passes
+    let ok_first = matches!(demux_eth_rx_guarded(&frame[..fn_len], &mut guard, 100), RxNetAction::IcmpEcho(i) if i.seq == 12);
+    // Token 2: seq 13 passes
+    let Some(icmp2_n) = build_icmp_echo_reply_v4(0x77, 13, b"HI", &mut icmp_body) else { return false; };
+    ipv4_pkt[20..20 + icmp2_n].copy_from_slice(&icmp_body[..icmp2_n]);
+    let mut frame2 = [0u8; 64];
+    let Some(f2_len) = encode_eth_frame_v2(my_mac, gw_mac, 0x0800, &ipv4_pkt[..total as usize], &mut frame2) else { return false; };
+    let ok_second = matches!(demux_eth_rx_guarded(&frame2[..f2_len], &mut guard, 100), RxNetAction::IcmpEcho(i) if i.seq == 13);
+    // Burst exhausted: seq 14 drops at tick 100
+    let Some(icmp3_n) = build_icmp_echo_reply_v4(0x77, 14, b"HI", &mut icmp_body) else { return false; };
+    ipv4_pkt[20..20 + icmp3_n].copy_from_slice(&icmp_body[..icmp3_n]);
+    let mut frame3 = [0u8; 64];
+    let Some(f3_len) = encode_eth_frame_v2(my_mac, gw_mac, 0x0800, &ipv4_pkt[..total as usize], &mut frame3) else { return false; };
+    let ok_flood_drop = matches!(demux_eth_rx_guarded(&frame3[..f3_len], &mut guard, 100), RxNetAction::Drop);
+    // Tick 101 refills 1 token, but replayed seq 12 must STILL drop via ReplayWindow64
+    let ok_replay_drop = matches!(demux_eth_rx_guarded(&frame[..fn_len], &mut guard, 101), RxNetAction::Drop);
+    // Tick 102 refills 1 token, fresh seq 14 passes
+    let ok_refill_pass = matches!(demux_eth_rx_guarded(&frame3[..f3_len], &mut guard, 102), RxNetAction::IcmpEcho(i) if i.seq == 14);
+
+    ok_first && ok_second && ok_flood_drop && ok_replay_drop && ok_refill_pass
+}

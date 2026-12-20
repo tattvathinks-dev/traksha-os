@@ -174,3 +174,49 @@ pub fn ps2_ring_wired_self_test() -> bool {
     let Some(mut q) = Ps2EventQueue::new(8) else { return false; };
     q.push() == Some(0) && q.push() == Some(1) && q.pop() == Some(0) && q.pop() == Some(1) && q.pop().is_none()
 }
+
+/// Real zero-alloc byte-backed PS/2 ring buffer driven by `Ps2EventQueue`.
+pub struct Ps2ByteRing<const N: usize> {
+    cursor: Ps2EventQueue,
+    buf: [u8; N],
+}
+
+impl<const N: usize> Ps2ByteRing<N> {
+    pub const fn new() -> Option<Self> {
+        match Ps2EventQueue::new(N) {
+            Some(cursor) => Some(Self { cursor, buf: [0u8; N] }),
+            None => None,
+        }
+    }
+
+    pub fn push_byte(&mut self, b: u8) -> bool {
+        if let Some(idx) = self.cursor.push() {
+            self.buf[idx] = b;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn pop_byte(&mut self) -> Option<u8> {
+        self.cursor.pop().map(|idx| self.buf[idx])
+    }
+}
+
+/// Self-test verifying `Ps2ByteRing` real byte storage FIFO + wrap + full/empty guards.
+pub fn ps2_byte_ring_self_test() -> bool {
+    if Ps2ByteRing::<6>::new().is_some() { return false; }
+    let Some(mut r) = Ps2ByteRing::<4>::new() else { return false; };
+    r.push_byte(0xE0)
+        && r.push_byte(0x1C)
+        && r.push_byte(0x9C)
+        && r.push_byte(0xAA)
+        && !r.push_byte(0xBB)
+        && r.pop_byte() == Some(0xE0)
+        && r.pop_byte() == Some(0x1C)
+        && r.push_byte(0x55)
+        && r.pop_byte() == Some(0x9C)
+        && r.pop_byte() == Some(0xAA)
+        && r.pop_byte() == Some(0x55)
+        && r.pop_byte().is_none()
+}
