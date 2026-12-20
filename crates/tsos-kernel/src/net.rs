@@ -516,3 +516,73 @@ pub fn net_addr_guard_self_test() -> bool {
 
     ok_mac && ok_ip
 }
+
+/// Computes the standard RFC 1071 16-bit ones'-complement Internet checksum.
+pub fn ipv4_hdr_checksum_1071(bytes: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let word = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as u32;
+        sum = sum.wrapping_add(word);
+        i += 2;
+    }
+    if i < bytes.len() {
+        sum = sum.wrapping_add((bytes[i] as u32) << 8);
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+/// Validates an IPv4 header slice: version==4, IHL>=5, total_len>=ihl_bytes, RFC 1071 checksum==0.
+pub fn validate_ipv4_hdr_v4(pkt: &[u8]) -> Option<usize> {
+    if pkt.len() < 20 {
+        return None;
+    }
+    let ver = pkt[0] >> 4;
+    let ihl = (pkt[0] & 0x0F) as usize;
+    if ver != 4 || ihl < 5 {
+        return None;
+    }
+    let hdr_len = ihl * 4;
+    if pkt.len() < hdr_len {
+        return None;
+    }
+    let total_len = u16::from_be_bytes([pkt[2], pkt[3]]) as usize;
+    if total_len < hdr_len || total_len > pkt.len() {
+        return None;
+    }
+    if ipv4_hdr_checksum_1071(&pkt[..hdr_len]) != 0 {
+        return None;
+    }
+    Some(hdr_len)
+}
+
+/// Self-test for RFC 1071 checksum & strict IPv4 header bounds validator.
+pub fn net_ipv4_hdr_self_test() -> bool {
+    let mut hdr = [0u8; 20];
+    hdr[0] = 0x45; // IPv4, IHL=5 (20 bytes)
+    hdr[2..4].copy_from_slice(&20u16.to_be_bytes());
+    hdr[8] = 64; // TTL
+    hdr[9] = 17; // UDP
+    hdr[12..16].copy_from_slice(&[10, 0, 2, 15]);
+    hdr[16..20].copy_from_slice(&[10, 0, 2, 2]);
+    let csum = ipv4_hdr_checksum_1071(&hdr);
+    hdr[10..12].copy_from_slice(&csum.to_be_bytes());
+
+    let mut bad_csum = hdr;
+    bad_csum[8] = 63;
+
+    let mut bad_ver = hdr;
+    bad_ver[0] = 0x65; // IPv6 version nibble
+
+    let mut bad_len = hdr;
+    bad_len[2..4].copy_from_slice(&12u16.to_be_bytes());
+
+    validate_ipv4_hdr_v4(&hdr) == Some(20)
+        && validate_ipv4_hdr_v4(&bad_csum).is_none()
+        && validate_ipv4_hdr_v4(&bad_ver).is_none()
+        && validate_ipv4_hdr_v4(&bad_len).is_none()
+        && validate_ipv4_hdr_v4(&hdr[..19]).is_none()
+}
