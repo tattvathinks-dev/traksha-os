@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v8.0.11";
+    let status_right = "x86_64  |  v8.0.12";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -312,13 +312,21 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 148, win_w as isize - 48, 36, 7, 0x1E_29_3B, 145);
                 if let Some((ename, ebytes)) = crate::wm::fs_entry(0) {
-                    let mut szb = [b' '; 6];
-                    szb[0] = b'0' + ((ebytes / 1000) % 10) as u8;
-                    szb[1] = b'0' + ((ebytes / 100) % 10) as u8;
-                    szb[2] = b'0' + ((ebytes / 10) % 10) as u8;
-                    szb[3] = b'0' + (ebytes % 10) as u8;
-                    szb[4] = b'B';
-                    let sz_s = core::str::from_utf8(&szb[..5]).unwrap_or("   0B");
+                    let mut szb = [b' '; 12];
+                    let mut n = ebytes;
+                    let mut p = 11usize;
+                    szb[p] = b'B';
+                    if n == 0 {
+                        p -= 1;
+                        szb[p] = b'0';
+                    } else {
+                        while n > 0 && p > 0 {
+                            p -= 1;
+                            szb[p] = b'0' + (n % 10) as u8;
+                            n /= 10;
+                        }
+                    }
+                    let sz_s = core::str::from_utf8(&szb[p..]).unwrap_or("0B");
                     font::draw_text(&mut srf, tx + 4, ly + 157, ename, 0xF8_FA_FC);
                     fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, 0x02_84_C7, 210);
                     font::draw_text(&mut srf, tx + 172, ly + 157, "FILE", 0xF8_FA_FC);
