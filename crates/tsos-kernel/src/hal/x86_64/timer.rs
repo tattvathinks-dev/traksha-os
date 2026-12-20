@@ -132,3 +132,73 @@ pub fn init() {
 pub fn ticks() -> u64 {
     TICKS.load(Ordering::Relaxed)
 }
+
+/// Standard Intel 8253/8254 PIT input oscillator frequency (Hz).
+pub const PIT_BASE_FREQ_HZ: u32 = 1_193_182;
+
+/// Computes the 16-bit PIT channel-0 reload divisor for a target Hz (`19..=1_193_182`).
+pub fn pit_divisor_for_hz(target_hz: u32) -> Option<u16> {
+    if target_hz == 0 || target_hz > PIT_BASE_FREQ_HZ {
+        return None;
+    }
+    let div = PIT_BASE_FREQ_HZ / target_hz;
+    if div == 0 || div > (u16::MAX as u32) {
+        return None;
+    }
+    Some(div as u16)
+}
+
+/// Estimates CPU TSC frequency (Hz) from a delta of TSC cycles over `window_ms`.
+pub fn tsc_hz_from_pit_window(tsc_delta: u64, window_ms: u32) -> Option<u64> {
+    if tsc_delta == 0 || window_ms == 0 {
+        return None;
+    }
+    let hz = (tsc_delta as u128).checked_mul(1000u128)? / (window_ms as u128);
+    if hz == 0 || hz > (u64::MAX as u128) {
+        return None;
+    }
+    Some(hz as u64)
+}
+
+/// Converts monotonic tick count to milliseconds at `tick_hz` (overflow-safe).
+pub fn ticks_to_ms(ticks: u64, tick_hz: u32) -> Option<u64> {
+    if tick_hz == 0 {
+        return None;
+    }
+    let ms = (ticks as u128).checked_mul(1000u128)? / (tick_hz as u128);
+    if ms > (u64::MAX as u128) {
+        return None;
+    }
+    Some(ms as u64)
+}
+
+/// Converts a millisecond duration into TSC cycles at `tsc_hz`.
+pub fn ms_to_tsc_delta(ms: u64, tsc_hz: u64) -> Option<u64> {
+    if tsc_hz == 0 {
+        return None;
+    }
+    let cyc = (ms as u128).checked_mul(tsc_hz as u128)? / 1000u128;
+    if cyc > (u64::MAX as u128) {
+        return None;
+    }
+    Some(cyc as u64)
+}
+
+/// Self-test for PIT divisor math, TSC calibration & overflow/zero-division guards.
+pub fn timer_abi_self_test() -> bool {
+    let ok_pit = pit_divisor_for_hz(100) == Some(11_931)
+        && pit_divisor_for_hz(1000) == Some(1_193)
+        && pit_divisor_for_hz(0).is_none()
+        && pit_divisor_for_hz(18).is_none(); // divisor > 65535
+
+    let ok_tsc = tsc_hz_from_pit_window(25_000_000, 10) == Some(2_500_000_000)
+        && tsc_hz_from_pit_window(0, 10).is_none()
+        && tsc_hz_from_pit_window(1000, 0).is_none();
+
+    let ok_conv = ticks_to_ms(250, 100) == Some(2_500)
+        && ticks_to_ms(5, 0).is_none()
+        && ms_to_tsc_delta(20, 2_500_000_000) == Some(50_000_000)
+        && ms_to_tsc_delta(20, 0).is_none();
+
+    ok_pit && ok_tsc && ok_conv
+}
