@@ -722,3 +722,86 @@ impl AhciDisk {
         }
     }
 }
+
+/// AHCI SATA Register Host-to-Device FIS type & strictly read-only ATA opcodes.
+pub const FIS_TYPE_REG_H2D: u8 = 0x27;
+pub const ATA_CMD_READ_DMA_EXT: u8 = 0x25;
+pub const ATA_CMD_IDENTIFY: u8 = 0xEC;
+
+/// Guard ensuring only read-only ATA commands are permitted (`READ_DMA_EXT`, `IDENTIFY`).
+pub fn is_allowed_readonly_ata_cmd(cmd: u8) -> bool {
+    matches!(cmd, ATA_CMD_READ_DMA_EXT | ATA_CMD_IDENTIFY)
+}
+
+/// Encodes a 20-byte SATA Register Host-to-Device (H2D) FIS for read-only commands.
+pub fn encode_h2d_readonly_fis(cmd: u8, lba: u64, sector_count: u16) -> Option<[u8; 20]> {
+    if !is_allowed_readonly_ata_cmd(cmd) || lba > 0x0000_FFFF_FFFF_FFFF {
+        return None;
+    }
+    let mut fis = [0u8; 20];
+    fis[0] = FIS_TYPE_REG_H2D;
+    fis[1] = 0x80; // Command register update (C=1)
+    fis[2] = cmd;
+    fis[4] = (lba & 0xFF) as u8;
+    fis[5] = ((lba >> 8) & 0xFF) as u8;
+    fis[6] = ((lba >> 16) & 0xFF) as u8;
+    fis[7] = if cmd == ATA_CMD_READ_DMA_EXT { 1 << 6 } else { 0 }; // LBA mode
+    fis[8] = ((lba >> 24) & 0xFF) as u8;
+    fis[9] = ((lba >> 32) & 0xFF) as u8;
+    fis[10] = ((lba >> 40) & 0xFF) as u8;
+    fis[12] = (sector_count & 0xFF) as u8;
+    fis[13] = ((sector_count >> 8) & 0xFF) as u8;
+    Some(fis)
+}
+
+/// Encodes a 16-byte AHCI Physical Region Descriptor Table (PRDT) entry.
+pub fn encode_prdt_entry(phys_addr: u64, byte_count: u32, irq_on_completion: bool) -> Option<[u8; 16]> {
+    if (phys_addr & 1) != 0 || byte_count == 0 || byte_count > 4_194_304 {
+        return None;
+    }
+    let mut prdt = [0u8; 16];
+    let dba = (phys_addr & 0xFFFF_FFFF) as u32;
+    let dbau = (phys_addr >> 32) as u32;
+    let mut dbc = (byte_count - 1) & 0x003F_FFFF;
+    if irq_on_completion {
+        dbc |= 1 << 31;
+    }
+    prdt[0..4].copy_from_slice(&dba.to_le_bytes());
+    prdt[4..8].copy_from_slice(&dbau.to_le_bytes());
+    prdt[12..16].copy_from_slice(&dbc.to_le_bytes());
+    Some(prdt)
+}
+
+/// Self-test for strictly read-only AHCI H2D FIS encoding, write-opcode guard & PRDT ABI.
+pub fn ahci_ro_abi_self_test() -> bool {
+    let ok_read = encode_h2d_readonly_fis(ATA_CMD_READ_DMA_EXT, 0x0001_0203_0405, 8)
+        .map(|f| {
+            f[0] == FIS_TYPE_REG_H2D
+                && f[1] == 0x80
+                && f[2] == ATA_CMD_READ_DMA_EXT
+                && f[4] == 0x05
+                && f[5] == 0x04
+                && f[6] == 0x03
+                && f[7] == 0x40
+                && f[8] == 0x02
+                && f[9] == 0x01
+                && f[12] == 8
+        })
+        .unwrap_or(false);
+
+    let ok_id = encode_h2d_readonly_fis(ATA_CMD_IDENTIFY, 0, 0).is_some();
+    // Strictly block WRITE_DMA_EXT (0x35) & WRITE_DMA (0x30)
+    let ok_write_blocked = encode_h2d_readonly_fis(0x35, 0, 1).is_none()
+        && encode_h2d_readonly_fis(0x30, 0, 1).is_none();
+
+    let ok_prdt = encode_prdt_entry(0x0010_0000, 4096, true)
+        .map(|p| {
+            u32::from_le_bytes([p[0], p[1], p[2], p[3]]) == 0x0010_0000
+                && u32::from_le_bytes([p[12], p[13], p[14], p[15]]) == ((1 << 31) | 4095)
+        })
+        .unwrap_or(false);
+    let ok_prdt_guard = encode_prdt_entry(0x0010_0001, 512, false).is_none()
+        && encode_prdt_entry(0x0010_0000, 0, false).is_none();
+
+    ok_read && ok_id && ok_write_blocked && ok_prdt && ok_prdt_guard
+}
