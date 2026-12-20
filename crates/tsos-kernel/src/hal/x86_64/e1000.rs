@@ -521,3 +521,106 @@ pub fn rx_decode_self_test() -> bool {
     let ok_arp = parse_arp_reply(&arp_frame) == Some((dst_mac, [10, 0, 2, 2]));
     ok_ip && ok_bad_ip && ok_icmp && ok_arp
 }
+
+pub const IP_PROTO_UDP: u8 = 17;
+pub const UDP_HEADER_LEN: usize = 8;
+pub const DNS_PORT: u16 = 53;
+
+/// Parsed RFC 768 UDP header metadata.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct UdpHeader {
+    pub src_port: u16,
+    pub dst_port: u16,
+    pub len: u16,
+    pub checksum: u16,
+}
+
+/// Encodes an RFC 768 UDP header + payload into `out` (IPv4 checksum optional = 0).
+pub fn encode_udp_datagram(src_port: u16, dst_port: u16, payload: &[u8], out: &mut [u8]) -> Option<usize> {
+    let total = UDP_HEADER_LEN.checked_add(payload.len())?;
+    if total > out.len() || total > u16::MAX as usize {
+        return None;
+    }
+    out[0..2].copy_from_slice(&src_port.to_be_bytes());
+    out[2..4].copy_from_slice(&dst_port.to_be_bytes());
+    out[4..6].copy_from_slice(&(total as u16).to_be_bytes());
+    out[6..8].copy_from_slice(&0u16.to_be_bytes());
+    out[8..total].copy_from_slice(payload);
+    Some(total)
+}
+
+/// Strictly validates and parses an 8-byte RFC 768 UDP header.
+pub fn parse_udp_header(buf: &[u8]) -> Option<UdpHeader> {
+    if buf.len() < UDP_HEADER_LEN {
+        return None;
+    }
+    let len = u16::from_be_bytes([buf[4], buf[5]]);
+    if (len as usize) < UDP_HEADER_LEN || (len as usize) > buf.len() {
+        return None;
+    }
+    Some(UdpHeader {
+        src_port: u16::from_be_bytes([buf[0], buf[1]]),
+        dst_port: u16::from_be_bytes([buf[2], buf[3]]),
+        len,
+        checksum: u16::from_be_bytes([buf[6], buf[7]]),
+    })
+}
+
+/// Encodes a standard RFC 1035 DNS A-record query (`RD=1`, `QDCOUNT=1`) into `out`.
+pub fn encode_dns_query_a(tx_id: u16, hostname: &str, out: &mut [u8]) -> Option<usize> {
+    if hostname.is_empty() || out.len() < 12 + 5 {
+        return None;
+    }
+    out[0..12].fill(0);
+    out[0..2].copy_from_slice(&tx_id.to_be_bytes());
+    out[2..4].copy_from_slice(&0x0100u16.to_be_bytes()); // Recursion Desired
+    out[4..6].copy_from_slice(&1u16.to_be_bytes());      // QDCOUNT = 1
+
+    let mut pos = 12usize;
+    for label in hostname.split('.') {
+        let lb = label.as_bytes();
+        if lb.is_empty() || lb.len() > 63 || pos + 1 + lb.len() + 5 > out.len() {
+            return None;
+        }
+        out[pos] = lb.len() as u8;
+        pos += 1;
+        out[pos..pos + lb.len()].copy_from_slice(lb);
+        pos += lb.len();
+    }
+    out[pos] = 0; // Root terminator
+    pos += 1;
+    out[pos..pos + 2].copy_from_slice(&1u16.to_be_bytes()); // QTYPE = A
+    out[pos + 2..pos + 4].copy_from_slice(&1u16.to_be_bytes()); // QCLASS = IN
+    Some(pos + 4)
+}
+
+/// Self-test for RFC 768 UDP codec & RFC 1035 DNS A-record query framing.
+pub fn l4_self_test() -> bool {
+    let mut dns = [0u8; 64];
+    let Some(dns_len) = encode_dns_query_a(0x4242, "tsos.dev", &mut dns) else {
+        return false;
+    };
+    let ok_dns = dns_len == 26
+        && dns[12] == 4
+        && &dns[13..17] == b"tsos"
+        && dns[17] == 3
+        && &dns[18..21] == b"dev"
+        && dns[21] == 0
+        && u16::from_be_bytes([dns[22], dns[23]]) == 1
+        && u16::from_be_bytes([dns[24], dns[25]]) == 1;
+
+    let mut udp = [0u8; 96];
+    let Some(udp_len) = encode_udp_datagram(49152, DNS_PORT, &dns[..dns_len], &mut udp) else {
+        return false;
+    };
+    let ok_udp = parse_udp_header(&udp[..udp_len])
+        .map(|h| h.src_port == 49152 && h.dst_port == DNS_PORT && h.len as usize == udp_len)
+        .unwrap_or(false);
+
+    let ok_reject = parse_udp_header(&udp[..4]).is_none()
+        && encode_dns_query_a(1, "bad..host", &mut dns).is_none()
+        && encode_dns_query_a(1, "", &mut dns).is_none();
+
+    let _ = IP_PROTO_UDP;
+    ok_dns && ok_udp && ok_reject
+}
