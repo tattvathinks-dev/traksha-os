@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.10 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.11 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.10 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.11 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -705,8 +705,16 @@ pub fn run_shell(
             }
             "mem" => {
                 let (free, total) = mem.stats();
-                let _ = writeln!(serial, "Phys: {} / {} frames free | Heap: {} / {} B", free, total, HEAP.used_bytes(), HEAP.total_bytes());
-                if let Some(ref mut f) = fb { let _ = writeln!(f, "PHYS: {} MIB FREE - HEAP: {} B", (free * 4) / 1024, HEAP.used_bytes()); }
+                let free_mib = (free * 4) / 1024;
+                let total_mib = (total * 4) / 1024;
+                let heap_used = HEAP.used_bytes();
+                let heap_total = HEAP.total_bytes();
+                let heap_pct = if heap_total > 0 { (heap_used * 100) / heap_total } else { 0 };
+                crate::wm::push_term_out("[MEM] Phys + Heap telemetry live");
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
+                let _ = writeln!(serial, "[MEM] Phys={}/{} MiB free ({}/{} frames) | Heap={}/{} B ({}%)", free_mib, total_mib, free, total, heap_used, heap_total, heap_pct);
             }
             "clear" => {
                 let _ = write!(serial, "\x1b[2J\x1b[H");
