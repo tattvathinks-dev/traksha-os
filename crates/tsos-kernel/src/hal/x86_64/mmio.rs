@@ -83,3 +83,58 @@ pub fn map_mmio(
 
     Some((virt_base + page_off) as *const u8)
 }
+
+/// Bounded hardware MMIO BAR window enforcing size & natural register alignment.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct MmioWindow {
+    pub base: u64,
+    pub len: u64,
+}
+
+impl MmioWindow {
+    pub const fn new(base: u64, len: u64) -> Option<Self> {
+        if base == 0 || len == 0 {
+            return None;
+        }
+        if base.checked_add(len).is_none() {
+            return None;
+        }
+        Some(Self { base, len })
+    }
+
+    /// Returns the checked physical/virtual address for a 4-byte aligned 32-bit register.
+    pub fn checked_reg32_addr(&self, offset: u64) -> Option<u64> {
+        if (offset & 3) != 0 || offset.checked_add(4)? > self.len {
+            return None;
+        }
+        self.base.checked_add(offset)
+    }
+
+    /// Returns the checked physical/virtual address for an 8-byte aligned 64-bit register.
+    pub fn checked_reg64_addr(&self, offset: u64) -> Option<u64> {
+        if (offset & 7) != 0 || offset.checked_add(8)? > self.len {
+            return None;
+        }
+        self.base.checked_add(offset)
+    }
+}
+
+/// Self-test for MMIO BAR bounds checking, natural alignment & overflow guards.
+pub fn mmio_abi_self_test() -> bool {
+    let win = match MmioWindow::new(0xFEB0_0000, 0x4000) {
+        Some(w) => w,
+        None => return false,
+    };
+    let ok_valid = win.checked_reg32_addr(0x0000) == Some(0xFEB0_0000)
+        && win.checked_reg32_addr(0x3FFC) == Some(0xFEB0_3FFC)
+        && win.checked_reg64_addr(0x3FF8) == Some(0xFEB0_3FF8);
+
+    let ok_guard = win.checked_reg32_addr(0x0002).is_none()  // unaligned u32
+        && win.checked_reg32_addr(0x4000).is_none()          // out of range
+        && win.checked_reg64_addr(0x0004).is_none()          // unaligned u64
+        && win.checked_reg64_addr(0x3FFC).is_none()          // crosses end
+        && MmioWindow::new(0, 0x1000).is_none()              // null BAR rejected
+        && MmioWindow::new(u64::MAX - 4, 16).is_none();      // overflow rejected
+
+    ok_valid && ok_guard
+}
