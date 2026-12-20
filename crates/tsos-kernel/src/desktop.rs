@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v8.0.5";
+    let status_right = "x86_64  |  v8.0.6";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -400,13 +400,15 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, tog_x, ly + 128, 42, 20, 10, 0x10_B9_81, 240);
                 fill_circle_aa(&mut srf, tog_x + 31, ly + 138, 7, 0xF8_FA_FC, 255);
 
-                font::draw_text(&mut srf, tx, ly + 160, "Clean-room Zero-GPL Kernel", 0xE2_E8_F0);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 162, 42, 20, 10, 0x10_B9_81, 240);
-                fill_circle_aa(&mut srf, tog_x + 31, ly + 172, 7, 0xF8_FA_FC, 255);
+                let (_, s_ro) = crate::wm::fs_ui_state();
+                let s_net = crate::wm::net_online();
+                font::draw_text(&mut srf, tx, ly + 160, "VFS Test Media RO-Guard", 0xE2_E8_F0);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 162, 42, 20, 10, if s_ro { 0x10_B9_81 } else { 0x33_41_55 }, 240);
+                fill_circle_aa(&mut srf, tog_x + if s_ro { 31 } else { 11 }, ly + 172, 7, 0xF8_FA_FC, 255);
 
-                font::draw_text(&mut srf, tx, ly + 194, "Live Hotkey Switching (1-4 / Tab)", 0xE2_E8_F0);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 196, 42, 20, 10, 0x10_B9_81, 240);
-                fill_circle_aa(&mut srf, tog_x + 31, ly + 206, 7, 0xF8_FA_FC, 255);
+                font::draw_text(&mut srf, tx, ly + 194, "Network Link Active (net)", 0xE2_E8_F0);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 196, 42, 20, 10, if s_net { 0x10_B9_81 } else { 0x33_41_55 }, 240);
+                fill_circle_aa(&mut srf, tog_x + if s_net { 31 } else { 11 }, ly + 206, 7, 0xF8_FA_FC, 255);
 
                 font::draw_text(&mut srf, tx, ly + 228, "Write Access (Internal SSD)", 0x94_A3_B8);
                 fill_round_rect_aa(&mut srf, tog_x, ly + 230, 42, 20, 10, 0x33_41_55, 220);
