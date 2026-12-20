@@ -78,3 +78,75 @@ pub fn now_utc() -> DateTime {
         second: sec,
     }
 }
+
+/// Converts a valid BCD-encoded byte (`0x00..=0x99`) to binary (`0..=99`).
+pub fn bcd_byte_to_bin(bcd: u8) -> Option<u8> {
+    let hi = bcd >> 4;
+    let lo = bcd & 0x0F;
+    if hi > 9 || lo > 9 {
+        return None;
+    }
+    Some(hi * 10 + lo)
+}
+
+/// Returns `true` if Gregorian `year` is a leap year.
+pub fn is_leap_year(year: u16) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+}
+
+/// Returns the number of days in `(year, month)` for `month` in `1..=12`.
+pub fn days_in_month(year: u16, month: u8) -> Option<u8> {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => Some(31),
+        4 | 6 | 9 | 11 => Some(30),
+        2 => Some(if is_leap_year(year) { 29 } else { 28 }),
+        _ => None,
+    }
+}
+
+/// Converts a validated Gregorian UTC timestamp (`year >= 1970`) to Unix epoch seconds.
+pub fn rtc_to_unix_epoch(year: u16, month: u8, day: u8, hour: u8, min: u8, sec: u8) -> Option<u64> {
+    if year < 1970 || hour >= 24 || min >= 60 || sec >= 60 {
+        return None;
+    }
+    let dim = days_in_month(year, month)?;
+    if day == 0 || day > dim {
+        return None;
+    }
+    let mut days: u64 = 0;
+    let mut y = 1970u16;
+    while y < year {
+        days += if is_leap_year(y) { 366 } else { 365 };
+        y += 1;
+    }
+    let mut m = 1u8;
+    while m < month {
+        days += days_in_month(year, m)? as u64;
+        m += 1;
+    }
+    days += (day - 1) as u64;
+    Some(days * 86_400 + (hour as u64) * 3_600 + (min as u64) * 60 + (sec as u64))
+}
+
+/// Self-test for RTC BCD decoding, leap-year calendar validation & Unix epoch math.
+pub fn rtc_abi_self_test() -> bool {
+    let ok_bcd = bcd_byte_to_bin(0x59) == Some(59)
+        && bcd_byte_to_bin(0x00) == Some(0)
+        && bcd_byte_to_bin(0x1A).is_none();
+
+    let ok_leap = is_leap_year(2000)
+        && is_leap_year(2024)
+        && !is_leap_year(1900)
+        && !is_leap_year(2026)
+        && days_in_month(2024, 2) == Some(29)
+        && days_in_month(2026, 2) == Some(28)
+        && days_in_month(2026, 13).is_none();
+
+    // Known vectors: 1970-01-01 00:00:00 == 0, 2024-02-29 12:00:00 == 1709208000
+    let ok_epoch = rtc_to_unix_epoch(1970, 1, 1, 0, 0, 0) == Some(0)
+        && rtc_to_unix_epoch(2024, 2, 29, 12, 0, 0) == Some(1_709_208_000)
+        && rtc_to_unix_epoch(2026, 2, 29, 0, 0, 0).is_none()
+        && rtc_to_unix_epoch(2026, 12, 1, 24, 0, 0).is_none();
+
+    ok_bcd && ok_leap && ok_epoch
+}
