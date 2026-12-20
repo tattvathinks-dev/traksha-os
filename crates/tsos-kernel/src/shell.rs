@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.13 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.14 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.13 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.14 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -700,8 +700,14 @@ pub fn run_shell(
                 let _ = writeln!(serial, "[TASKS] Active={} Switches={} IRQ0={}t TSFS={} Cores={}", act, sw, t, vfs.disk_backed, profile.cpu_count);
             }
             "sysinfo" => {
-                let _ = writeln!(serial, "{} | v{} | {} | {} MiB | {} Cores", ATTRIBUTION_BANNER, VERSION, profile.boot_mode.as_str(), profile.usable_ram_mib, profile.cpu_count);
-                if let Some(ref mut f) = fb { let _ = writeln!(f, "{} - V{}", ATTRIBUTION_BANNER, VERSION); }
+                let net_s = if crate::wm::net_online() { "UP" } else { "DOWN" };
+                let (_, ro) = crate::wm::fs_ui_state();
+                let ro_s = if ro { "RO" } else { "RW-TEST" };
+                crate::wm::push_term_out("[SYSINFO] Attribution + live status");
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
+                let _ = writeln!(serial, "[SYSINFO] {} | v{} | {} | {} MiB | {} Cores | NET={} | VFS={}", ATTRIBUTION_BANNER, VERSION, profile.boot_mode.as_str(), profile.usable_ram_mib, profile.cpu_count, net_s, ro_s);
             }
             "mem" => {
                 let (free, total) = mem.stats();
