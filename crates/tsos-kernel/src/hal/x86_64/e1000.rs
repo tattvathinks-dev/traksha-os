@@ -1092,3 +1092,93 @@ pub fn tcp_fsm_self_test() -> bool {
 
     ok_csum && ok_syn && ok_est && ok_fin_tx && ok_closed && ok_rst
 }
+
+/// Parsed HTTP/1.1 response status line & body offset metadata.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HttpResponseMeta {
+    pub status_code: u16,
+    pub body_offset: usize,
+    pub content_len: Option<usize>,
+}
+
+/// Encodes a clean HTTP/1.1 GET request into `out`, returning byte length.
+pub fn encode_http_get(host: &str, path: &str, out: &mut [u8]) -> Option<usize> {
+    if host.is_empty() || path.is_empty() || !path.starts_with('/') {
+        return None;
+    }
+    let parts: [&[u8]; 5] = [
+        b"GET ",
+        path.as_bytes(),
+        b" HTTP/1.1\r\nHost: ",
+        host.as_bytes(),
+        b"\r\nUser-Agent: TrakshaOS\r\nConnection: close\r\n\r\n",
+    ];
+    let mut pos = 0usize;
+    for p in parts {
+        if pos + p.len() > out.len() {
+            return None;
+        }
+        out[pos..pos + p.len()].copy_from_slice(p);
+        pos += p.len();
+    }
+    Some(pos)
+}
+
+fn parse_ascii_u32(bytes: &[u8]) -> Option<u32> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let mut val: u32 = 0;
+    for &b in bytes {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        val = val.checked_mul(10)?.checked_add((b - b'0') as u32)?;
+    }
+    Some(val)
+}
+
+/// Parses an HTTP/1.x status code, CRLFCRLF body boundary & optional Content-Length.
+pub fn parse_http_response(buf: &[u8]) -> Option<HttpResponseMeta> {
+    if !buf.starts_with(b"HTTP/1.") || buf.len() < 12 || buf[8] != b' ' {
+        return None;
+    }
+    let status_code = parse_ascii_u32(&buf[9..12])? as u16;
+    let body_offset = buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)?;
+    let headers = &buf[..body_offset - 2];
+    let mut content_len: Option<usize> = None;
+    for line in headers.split(|&b| b == b'\n') {
+        let trimmed = line.strip_suffix(b"\r").unwrap_or(line);
+        if trimmed.len() >= 15 && trimmed[..15].eq_ignore_ascii_case(b"content-length:") {
+            let mut rest = &trimmed[15..];
+            while let Some(&b' ') = rest.first() {
+                rest = &rest[1..];
+            }
+            if let Some(n) = parse_ascii_u32(rest) {
+                content_len = Some(n as usize);
+            }
+        }
+    }
+    Some(HttpResponseMeta { status_code, body_offset, content_len })
+}
+
+/// Self-test for HTTP/1.1 GET framing, status/Content-Length parsing & invalid input rejection.
+pub fn http_abi_self_test() -> bool {
+    let mut req = [0u8; 128];
+    let Some(n) = encode_http_get("tsos.dev", "/health", &mut req) else {
+        return false;
+    };
+    let ok_req = req[..n].starts_with(b"GET /health HTTP/1.1\r\nHost: tsos.dev\r\n")
+        && req[..n].ends_with(b"\r\n\r\n");
+
+    let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nTSOS";
+    let ok_resp = parse_http_response(raw)
+        .map(|m| m.status_code == 200 && m.content_len == Some(4) && &raw[m.body_offset..] == b"TSOS")
+        .unwrap_or(false);
+
+    let ok_guard = encode_http_get("tsos.dev", "no-slash", &mut req).is_none()
+        && encode_http_get("", "/", &mut req).is_none()
+        && parse_http_response(b"BAD/1.0 200 OK\r\n\r\n").is_none();
+
+    ok_req && ok_resp && ok_guard
+}
