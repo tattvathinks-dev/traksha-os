@@ -1182,3 +1182,25 @@ pub fn http_abi_self_test() -> bool {
 
     ok_req && ok_resp && ok_guard
 }
+
+
+/// Power-of-two Intel e1000 TX/RX descriptor cursor backed by `tsos_identity::RingCursor`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct E1000DescRing(tsos_identity::RingCursor);
+
+impl E1000DescRing {
+    pub const fn new(depth: usize) -> Option<Self> {
+        match tsos_identity::RingCursor::new(depth) {
+            Some(c) => Some(Self(c)),
+            None => None,
+        }
+    }
+    pub fn push(&mut self) -> Option<usize> { self.0.push_slot() }
+    pub fn pop(&mut self) -> Option<usize> { self.0.pop_slot() }
+}
+
+pub fn e1000_ring_wired_self_test() -> bool {
+    if E1000DescRing::new(10).is_some() { return false; }
+    let Some(mut r) = E1000DescRing::new(16) else { return false; };
+    r.push() == Some(0) && r.pop() == Some(0) && r.pop().is_none()
+}

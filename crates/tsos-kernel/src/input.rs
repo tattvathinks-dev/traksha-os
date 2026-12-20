@@ -320,3 +320,22 @@ pub fn kbd_self_test() -> bool {
     let _ = HID_MOD_LCTRL;
     ok1 && ok2 && ok3 && ok4
 }
+
+
+/// Zero-alloc 64-key state bitmap backed by `tsos_identity::Bitmap64`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HidKeyBitmap(tsos_identity::Bitmap64);
+
+impl HidKeyBitmap {
+    pub const fn new() -> Self {
+        Self(tsos_identity::Bitmap64::new())
+    }
+    pub fn press(&mut self, code: u32) -> bool { self.0.set(code) }
+    pub fn release(&mut self, code: u32) -> bool { self.0.clear(code) }
+    pub const fn is_down(&self, code: u32) -> bool { self.0.is_set(code) }
+}
+
+pub fn input_bitmap_wired_self_test() -> bool {
+    let mut b = HidKeyBitmap::new();
+    b.press(4) && b.is_down(4) && !b.is_down(5) && b.release(4) && !b.is_down(4) && !b.press(64)
+}

@@ -86,3 +86,21 @@ pub fn tgl_abi_self_test() -> bool {
 
     ok_id && ok_stride
 }
+
+
+/// Overflow-safe Intel Tiger Lake iGPU scanout surface span via `tsos_identity::AddrSpan`.
+pub const fn tgl_surface_span_safe(base: u64, height: u32, stride_bytes: u32) -> Option<tsos_identity::AddrSpan> {
+    if base == 0 {
+        return None;
+    }
+    let Some(bytes) = (height as u64).checked_mul(stride_bytes as u64) else {
+        return None;
+    };
+    tsos_identity::AddrSpan::new(base, bytes)
+}
+
+pub fn tgl_span_wired_self_test() -> bool {
+    tgl_surface_span_safe(0x4000_0000, 1080, 1920 * 4).map(|s| s.len == 8_294_400).unwrap_or(false)
+        && tgl_surface_span_safe(0, 1080, 1920 * 4).is_none()
+        && tgl_surface_span_safe(u64::MAX - 8, 2, 16).is_none()
+}

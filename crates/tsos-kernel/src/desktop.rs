@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v10.0.0";
+    let status_right = "x86_64  |  v11.0.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -602,4 +602,16 @@ pub fn desktop_dispatch_self_test() -> bool {
         && dock_action_for_point(100, 400, 1280, 720) == DesktopAction::None;
 
     ok_top && ok_dock
+}
+
+
+/// Computes an IEEE CRC-32 digest for top-bar status pill change detection.
+pub fn desktop_pill_crc32(status_bytes: &[u8]) -> u32 {
+    tsos_identity::crc32_ieee(status_bytes)
+}
+
+pub fn desktop_diag_wired_self_test() -> bool {
+    let a = desktop_pill_crc32(b"NET OK | NVMe OK");
+    let b = desktop_pill_crc32(b"NET -- | NVMe OK");
+    a == desktop_pill_crc32(b"NET OK | NVMe OK") && a != b
 }
