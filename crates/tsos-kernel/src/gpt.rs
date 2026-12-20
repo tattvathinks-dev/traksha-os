@@ -291,3 +291,28 @@ pub fn gpt_entry_self_test() -> bool {
 
     ok_esp && ok_unused && ok_inv
 }
+
+/// Verifies standard 92-byte UEFI GPT Header CRC-32 using `tsos_identity::crc32_ieee` (read-only).
+pub fn verify_gpt_header_crc32(lba1: &[u8]) -> bool {
+    if lba1.len() < 92 || &lba1[0..8] != b"EFI PART" {
+        return false;
+    }
+    let stored = u32::from_le_bytes([lba1[16], lba1[17], lba1[18], lba1[19]]);
+    let mut hdr = [0u8; 92];
+    hdr.copy_from_slice(&lba1[0..92]);
+    hdr[16..20].copy_from_slice(&[0u8; 4]);
+    tsos_identity::crc32_ieee(&hdr) == stored
+}
+
+/// Self-test proving read-only GPT header CRC-32 verification rejects tampered headers.
+pub fn gpt_crc_wired_self_test() -> bool {
+    let mut lba1 = [0u8; 92];
+    lba1[0..8].copy_from_slice(b"EFI PART");
+    lba1[12..16].copy_from_slice(&92u32.to_le_bytes());
+    let csum = tsos_identity::crc32_ieee(&lba1);
+    lba1[16..20].copy_from_slice(&csum.to_le_bytes());
+    let ok_valid = verify_gpt_header_crc32(&lba1);
+    lba1[80] ^= 0xFF;
+    let ok_tamper = !verify_gpt_header_crc32(&lba1);
+    ok_valid && ok_tamper
+}

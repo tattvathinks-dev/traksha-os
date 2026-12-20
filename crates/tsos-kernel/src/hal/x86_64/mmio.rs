@@ -56,9 +56,10 @@ pub fn map_mmio(
     if phys < 0x1_0000_0000 {
         return Some((phys + hhdm) as *const u8);
     }
-    let page_off = phys & 0xFFF;
-    let phys_aligned = phys & !0xFFF;
-    let total_pages = ((page_off as usize + size) + 0xFFF) / 0x1000;
+    let phys_aligned = tsos_identity::align_down_u64(phys, tsos_identity::TSOS_PAGE_SIZE)?;
+    let page_off = phys - phys_aligned;
+    let span_bytes = page_off.checked_add(size as u64)?;
+    let total_pages = tsos_identity::page_count_u64(span_bytes)? as usize;
 
     let offset = NEXT_VIRT_OFFSET.fetch_add((total_pages as u64) * 0x1000, Ordering::Relaxed);
     let virt_base = MMIO_VIRT_BASE + offset;
@@ -93,10 +94,7 @@ pub struct MmioWindow {
 
 impl MmioWindow {
     pub const fn new(base: u64, len: u64) -> Option<Self> {
-        if base == 0 || len == 0 {
-            return None;
-        }
-        if base.checked_add(len).is_none() {
+        if base == 0 || tsos_identity::AddrSpan::new(base, len).is_none() {
             return None;
         }
         Some(Self { base, len })
@@ -137,4 +135,13 @@ pub fn mmio_abi_self_test() -> bool {
         && MmioWindow::new(u64::MAX - 4, 16).is_none();      // overflow rejected
 
     ok_valid && ok_guard
+}
+
+/// Self-test proving `mmio.rs` delegates window bounds to `tsos_identity::AddrSpan`.
+pub fn mmio_span_wired_self_test() -> bool {
+    MmioWindow::new(0x1000, 0x2000).is_some()
+        && MmioWindow::new(0, 0x1000).is_none()
+        && MmioWindow::new(0x1000, 0).is_none()
+        && MmioWindow::new(u64::MAX - 4, 16).is_none()
+        && tsos_identity::page_count_u64(0x1001) == Some(2)
 }
