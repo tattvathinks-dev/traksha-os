@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.25 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.26 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.25 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.26 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -205,8 +205,8 @@ pub fn run_shell(
                 }
                 let _ = writeln!(
                     serial,
-                    "[AUDIO] PIT Ch2 (A4=440Hz div={} rt={}Hz gate={}) + HDA HAL (ctrls={}) : {}",
-                    div, crate::hal::x86_64::audio::pit_freq_hz(div), if crate::hal::x86_64::audio::speaker_gate_enabled() { "ON" } else { "OFF" }, ctrls,
+                    "[AUDIO] PIT Ch2 (A4=440Hz div={} rt={}Hz gate={}) + HDA HAL (ctrls={} hda_abi={}) : {}",
+                    div, crate::hal::x86_64::audio::pit_freq_hz(div), if crate::hal::x86_64::audio::speaker_gate_enabled() { "ON" } else { "OFF" }, ctrls, if crate::hal::x86_64::audio::hda_self_test() { "PASS" } else { "FAIL" },
                     if ok { "PASS" } else { "FAIL" }
                 );
             }

@@ -62,3 +62,92 @@ pub fn self_test() -> bool {
     let _gate_on = speaker_gate_enabled();
     ok_math
 }
+
+/// Standard Intel HDA MMIO Register Offsets (HDA Spec Rev 1.0a).
+pub const HDA_REG_GCAP: usize = 0x00;
+pub const HDA_REG_GCTL: usize = 0x08;
+pub const HDA_REG_STATESTS: usize = 0x0E;
+pub const HDA_REG_CORBLBASE: usize = 0x40;
+pub const HDA_REG_RIRBLBASE: usize = 0x50;
+
+/// Standard Intel HDA Get Parameter (verb 0xF00) parameter IDs.
+pub const HDA_VERB_GET_PARAM: u32 = 0xF00;
+pub const HDA_PARAM_VENDOR_ID: u32 = 0x00;
+pub const HDA_PARAM_SUBORDINATE_NODES: u32 = 0x04;
+pub const HDA_PARAM_AUDIO_CAPS: u32 = 0x09;
+
+/// Parsed Intel HDA Global Capabilities (`GCAP`) register summary.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HdaCaps {
+    pub output_streams: u8,
+    pub input_streams: u8,
+    pub bidir_streams: u8,
+    pub supports_64bit: bool,
+}
+
+impl HdaCaps {
+    pub const fn decode(gcap: u16) -> Self {
+        Self {
+            output_streams: ((gcap >> 12) & 0x0F) as u8,
+            input_streams: ((gcap >> 8) & 0x0F) as u8,
+            bidir_streams: ((gcap >> 3) & 0x1F) as u8,
+            supports_64bit: (gcap & 0x01) != 0,
+        }
+    }
+}
+
+/// Encodes a 32-bit Intel HDA CORB command verb `(CAd[31:28] | NID[27:20] | Verb+Payload[19:0])`.
+pub const fn encode_hda_verb(codec_addr: u8, nid: u8, verb_id: u32, payload: u32) -> Option<u32> {
+    if codec_addr > 0x0F || nid > 0x7F {
+        return None;
+    }
+    if verb_id > 0xFFF || payload > 0xFF {
+        return None;
+    }
+    Some(((codec_addr as u32) << 28) | ((nid as u32) << 20) | (verb_id << 8) | payload)
+}
+
+/// Extracts the 4-bit codec address (`CAd`) from an encoded HDA verb.
+pub const fn decode_verb_codec(verb: u32) -> u8 {
+    ((verb >> 28) & 0x0F) as u8
+}
+
+/// Extracts the 7-bit Node ID (`NID`) from an encoded HDA verb.
+pub const fn decode_verb_nid(verb: u32) -> u8 {
+    ((verb >> 20) & 0x7F) as u8
+}
+
+/// Helper to build a standard Get Parameter (`0xF00`) command verb.
+pub const fn verb_get_param(codec_addr: u8, nid: u8, param_id: u32) -> Option<u32> {
+    encode_hda_verb(codec_addr, nid, HDA_VERB_GET_PARAM, param_id)
+}
+
+/// Pure software self-test for HDA GCAP decoding & CORB/RIRB verb codec (silent, zero MMIO).
+pub fn hda_self_test() -> bool {
+    let caps = HdaCaps::decode(0x4401);
+    let ok_caps = caps.output_streams == 4
+        && caps.input_streams == 4
+        && caps.bidir_streams == 0
+        && caps.supports_64bit;
+    let v_vid = match verb_get_param(0, 0, HDA_PARAM_VENDOR_ID) {
+        Some(v) => v,
+        None => return false,
+    };
+    let v_nodes = match verb_get_param(1, 0x02, HDA_PARAM_SUBORDINATE_NODES) {
+        Some(v) => v,
+        None => return false,
+    };
+    let v_audio = verb_get_param(0, 0x01, HDA_PARAM_AUDIO_CAPS);
+    let ok_verbs = v_vid == 0x000F_0000
+        && decode_verb_codec(v_nodes) == 1
+        && decode_verb_nid(v_nodes) == 0x02
+        && v_audio == Some(0x001F_0009);
+    let ok_bounds = encode_hda_verb(16, 0, 0, 0).is_none()
+        && encode_hda_verb(0, 0x80, 0, 0).is_none();
+    let ok_regs = HDA_REG_GCAP == 0x00
+        && HDA_REG_GCTL == 0x08
+        && HDA_REG_STATESTS == 0x0E
+        && HDA_REG_CORBLBASE == 0x40
+        && HDA_REG_RIRBLBASE == 0x50;
+    ok_caps && ok_verbs && ok_bounds && ok_regs
+}
