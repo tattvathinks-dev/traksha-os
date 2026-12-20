@@ -347,3 +347,55 @@ pub fn elf64_phdr_self_test() -> bool {
     let ok_sz = parse_elf64_phdr(&make(0x40_1000, 8192, 4096, ELF_PF_R)).is_none();
     ok_rx && ok_rw && ok_wx && ok_ovf && ok_sz
 }
+
+/// Canonical Traksha OS (TSOS) Ring-3 syscall numbers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SyscallId {
+    Exit = 0,
+    Read = 1,
+    Write = 2,
+    Yield = 3,
+    IpcSend = 4,
+    SysInfo = 5,
+}
+
+/// Decodes a raw syscall register number into a validated `SyscallId`.
+pub fn decode_syscall_id(num: u64) -> Option<SyscallId> {
+    match num {
+        0 => Some(SyscallId::Exit),
+        1 => Some(SyscallId::Read),
+        2 => Some(SyscallId::Write),
+        3 => Some(SyscallId::Yield),
+        4 => Some(SyscallId::IpcSend),
+        5 => Some(SyscallId::SysInfo),
+        _ => None,
+    }
+}
+
+/// Validates that a Ring-3 pointer slice `(ptr, len)` lies strictly inside user space
+/// (non-null, no overflow, strictly below `USER_VA_MAX`).
+pub fn is_user_buf_safe(ptr: u64, len: u64) -> bool {
+    if ptr == 0 || len == 0 {
+        return false;
+    }
+    let Some(end) = ptr.checked_add(len) else {
+        return false;
+    };
+    end <= USER_VA_MAX
+}
+
+/// Self-test for Ring-3 syscall decoding & user-pointer kernel-isolation guards.
+pub fn syscall_abi_self_test() -> bool {
+    let ok_ids = decode_syscall_id(0) == Some(SyscallId::Exit)
+        && decode_syscall_id(2) == Some(SyscallId::Write)
+        && decode_syscall_id(5) == Some(SyscallId::SysInfo)
+        && decode_syscall_id(99).is_none();
+
+    let ok_ptr = is_user_buf_safe(0x0000_0000_0040_0000, 4096)
+        && !is_user_buf_safe(0, 64)                              // null deref blocked
+        && !is_user_buf_safe(0x0000_0000_0040_0000, 0)           // zero-len blocked
+        && !is_user_buf_safe(0xFFFF_8000_0000_0000, 16)          // kernel VA spoof blocked
+        && !is_user_buf_safe(u64::MAX - 8, 32);                  // wrap-around blocked
+
+    ok_ids && ok_ptr
+}
