@@ -586,3 +586,91 @@ pub fn net_ipv4_hdr_self_test() -> bool {
         && validate_ipv4_hdr_v4(&bad_len).is_none()
         && validate_ipv4_hdr_v4(&hdr[..19]).is_none()
 }
+
+/// Parsed RFC 826 ARP payload for IPv4-over-Ethernet (28 bytes).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ArpPacketV4 {
+    pub oper: u16,
+    pub sha: [u8; 6],
+    pub spa: [u8; 4],
+    pub tha: [u8; 6],
+    pub tpa: [u8; 4],
+}
+
+/// Parses & validates a 28-byte IPv4-over-Ethernet ARP payload with anti-spoof guards.
+pub fn parse_arp_ipv4(buf: &[u8]) -> Option<ArpPacketV4> {
+    if buf.len() < 28 {
+        return None;
+    }
+    let htype = u16::from_be_bytes([buf[0], buf[1]]);
+    let ptype = u16::from_be_bytes([buf[2], buf[3]]);
+    let hlen = buf[4];
+    let plen = buf[5];
+    let oper = u16::from_be_bytes([buf[6], buf[7]]);
+    if htype != 1 || ptype != 0x0800 || hlen != 6 || plen != 4 || (oper != 1 && oper != 2) {
+        return None;
+    }
+    let mut sha = [0u8; 6];
+    let mut spa = [0u8; 4];
+    let mut tha = [0u8; 6];
+    let mut tpa = [0u8; 4];
+    sha.copy_from_slice(&buf[8..14]);
+    spa.copy_from_slice(&buf[14..18]);
+    tha.copy_from_slice(&buf[18..24]);
+    tpa.copy_from_slice(&buf[24..28]);
+    if !mac_is_valid_src(sha) || !ipv4_is_usable_host(spa) || !ipv4_is_usable_host(tpa) {
+        return None;
+    }
+    Some(ArpPacketV4 { oper, sha, spa, tha, tpa })
+}
+
+/// Encodes a 28-byte RFC 826 ARP Reply (`oper = 2`) for an IPv4-over-Ethernet target.
+pub fn build_arp_reply_ipv4(src_mac: [u8; 6], src_ip: [u8; 4], dst_mac: [u8; 6], dst_ip: [u8; 4]) -> Option<[u8; 28]> {
+    if !mac_is_valid_src(src_mac) || !mac_is_valid_src(dst_mac) {
+        return None;
+    }
+    if !ipv4_is_usable_host(src_ip) || !ipv4_is_usable_host(dst_ip) {
+        return None;
+    }
+    let mut out = [0u8; 28];
+    out[0..2].copy_from_slice(&1u16.to_be_bytes());      // HTYPE = Ethernet
+    out[2..4].copy_from_slice(&0x0800u16.to_be_bytes()); // PTYPE = IPv4
+    out[4] = 6;
+    out[5] = 4;
+    out[6..8].copy_from_slice(&2u16.to_be_bytes());      // OPER = Reply
+    out[8..14].copy_from_slice(&src_mac);
+    out[14..18].copy_from_slice(&src_ip);
+    out[18..24].copy_from_slice(&dst_mac);
+    out[24..28].copy_from_slice(&dst_ip);
+    Some(out)
+}
+
+/// Self-test for RFC 826 ARP IPv4 codec & anti-spoof validation.
+pub fn net_arp_v4_self_test() -> bool {
+    let my_mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    let my_ip = [10, 0, 2, 15];
+    let gw_mac = [0x52, 0x55, 0x0A, 0x00, 0x02, 0x02];
+    let gw_ip = [10, 0, 2, 2];
+
+    let pkt = match build_arp_reply_ipv4(my_mac, my_ip, gw_mac, gw_ip) {
+        Some(p) => p,
+        None => return false,
+    };
+    let parsed = match parse_arp_ipv4(&pkt) {
+        Some(a) => a,
+        None => return false,
+    };
+    let mut bad_mac = pkt;
+    bad_mac[8] = 0xFF; // multicast/broadcast sender MAC must be rejected
+    let mut bad_ip = pkt;
+    bad_ip[14] = 127; // loopback SPA must be rejected
+
+    parsed.oper == 2
+        && parsed.sha == my_mac
+        && parsed.spa == my_ip
+        && parsed.tha == gw_mac
+        && parsed.tpa == gw_ip
+        && parse_arp_ipv4(&bad_mac).is_none()
+        && parse_arp_ipv4(&bad_ip).is_none()
+        && parse_arp_ipv4(&pkt[..27]).is_none()
+}
