@@ -118,3 +118,64 @@ pub fn write_sector(lba: u32, buf: &[u8; 512]) -> bool {
         true
     }
 }
+
+/// Strictly read-only ATA PIO opcodes (`READ SECTORS` & `IDENTIFY DEVICE`).
+pub const ATA_PIO_RO_READ28: u8 = 0x20;
+pub const ATA_PIO_RO_IDENTIFY: u8 = 0xEC;
+
+/// Encoded ATA LBA28 task-file register bundle (`sector_count`, `lba_lo/mid/hi`, `drive`, `cmd`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AtaLba28Regs {
+    pub sector_count: u8,
+    pub lba_lo: u8,
+    pub lba_mid: u8,
+    pub lba_hi: u8,
+    pub drive_head: u8,
+    pub command: u8,
+}
+
+/// Guard allowing only read-only ATA PIO commands (`0x20` READ, `0xEC` IDENTIFY).
+pub fn is_allowed_ata_pio_ro(cmd: u8) -> bool {
+    matches!(cmd, ATA_PIO_RO_READ28 | ATA_PIO_RO_IDENTIFY)
+}
+
+/// Encodes LBA28 ATA task-file registers for master/slave with strict read-only opcode enforcement.
+pub fn encode_ata_lba28_regs(cmd: u8, lba: u32, sectors: u8, slave: bool) -> Option<AtaLba28Regs> {
+    if !is_allowed_ata_pio_ro(cmd) || lba > 0x0FFF_FFFF {
+        return None;
+    }
+    if cmd == ATA_PIO_RO_READ28 && sectors == 0 {
+        return None;
+    }
+    let drive_base = if slave { 0xF0u8 } else { 0xE0u8 }; // LBA mode bit (0x40) | legacy 0xA0 | DRV
+    Some(AtaLba28Regs {
+        sector_count: sectors,
+        lba_lo: (lba & 0xFF) as u8,
+        lba_mid: ((lba >> 8) & 0xFF) as u8,
+        lba_hi: ((lba >> 16) & 0xFF) as u8,
+        drive_head: drive_base | (((lba >> 24) & 0x0F) as u8),
+        command: cmd,
+    })
+}
+
+/// Self-test for ATA PIO LBA28 encoding, bounds checks & strict write-opcode rejection.
+pub fn ata_ro_abi_self_test() -> bool {
+    let ok_read = encode_ata_lba28_regs(ATA_PIO_RO_READ28, 0x0A1B_2C3D, 4, false)
+        == Some(AtaLba28Regs {
+            sector_count: 4,
+            lba_lo: 0x3D,
+            lba_mid: 0x2C,
+            lba_hi: 0x1B,
+            drive_head: 0xEA,
+            command: ATA_PIO_RO_READ28,
+        });
+    let ok_id = encode_ata_lba28_regs(ATA_PIO_RO_IDENTIFY, 0, 0, true)
+        .map(|r| r.drive_head == 0xF0 && r.command == ATA_PIO_RO_IDENTIFY)
+        .unwrap_or(false);
+    // Reject WRITE SECTORS (0x30), overflowed LBA28 & zero-sector READ
+    let ok_guard = encode_ata_lba28_regs(0x30, 0, 1, false).is_none()
+        && encode_ata_lba28_regs(ATA_PIO_RO_READ28, 0x1000_0000, 1, false).is_none()
+        && encode_ata_lba28_regs(ATA_PIO_RO_READ28, 1, 0, false).is_none();
+
+    ok_read && ok_id && ok_guard
+}
