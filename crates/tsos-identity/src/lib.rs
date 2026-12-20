@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.89";
+pub const VERSION: &str = "8.0.90";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.89")
+    is_valid_semver("8.0.90")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.89")
+        && !is_valid_semver("v8.0.90")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -272,4 +272,60 @@ pub fn identity_crc32_ieee_self_test() -> bool {
     let ok_stream = crc32_ieee_update(crc32_ieee_update(0, b"1234"), b"56789") == 0xCBF4_3926;
     let ok_diff = crc32_ieee(b"TSOS") != crc32_ieee(b"TSOT");
     ok_empty && ok_vec && ok_stream && ok_diff
+}
+
+/// Canonical 4 KiB base page size shared across x86_64, riscv64, and aarch64.
+pub const TSOS_PAGE_SIZE: u64 = 4096;
+
+/// Aligns `addr` down to a power-of-two `align` boundary (returns `None` if invalid).
+pub const fn align_down_u64(addr: u64, align: u64) -> Option<u64> {
+    if align == 0 || !align.is_power_of_two() {
+        return None;
+    }
+    Some(addr & !(align - 1))
+}
+
+/// Aligns `addr` up to a power-of-two `align` boundary without overflow.
+pub const fn align_up_u64(addr: u64, align: u64) -> Option<u64> {
+    if align == 0 || !align.is_power_of_two() {
+        return None;
+    }
+    let mask = align - 1;
+    match addr.checked_add(mask) {
+        Some(v) => Some(v & !mask),
+        None => None,
+    }
+}
+
+/// Returns `true` when `addr` is aligned to `TSOS_PAGE_SIZE` (4 KiB).
+pub const fn is_page_aligned_u64(addr: u64) -> bool {
+    (addr & (TSOS_PAGE_SIZE - 1)) == 0
+}
+
+/// Returns ceiling number of 4 KiB pages required for `bytes` without overflow.
+pub const fn page_count_u64(bytes: u64) -> Option<u64> {
+    match align_up_u64(bytes, TSOS_PAGE_SIZE) {
+        Some(aligned) => Some(aligned / TSOS_PAGE_SIZE),
+        None => None,
+    }
+}
+
+/// Self-test for shared cross-arch overflow-safe page alignment & page-count helpers.
+pub fn identity_page_align_self_test() -> bool {
+    let ok_down = align_down_u64(0x1FFF, TSOS_PAGE_SIZE) == Some(0x1000)
+        && align_down_u64(0x2000, TSOS_PAGE_SIZE) == Some(0x2000)
+        && align_down_u64(0x1000, 0).is_none()
+        && align_down_u64(0x1000, 3).is_none();
+    let ok_up = align_up_u64(0x1001, TSOS_PAGE_SIZE) == Some(0x2000)
+        && align_up_u64(0x2000, TSOS_PAGE_SIZE) == Some(0x2000)
+        && align_up_u64(u64::MAX, TSOS_PAGE_SIZE).is_none()
+        && align_up_u64(0x1000, 6).is_none();
+    let ok_pages = is_page_aligned_u64(0x4000)
+        && !is_page_aligned_u64(0x4001)
+        && page_count_u64(0) == Some(0)
+        && page_count_u64(1) == Some(1)
+        && page_count_u64(4096) == Some(1)
+        && page_count_u64(4097) == Some(2)
+        && page_count_u64(u64::MAX).is_none();
+    ok_down && ok_up && ok_pages
 }
