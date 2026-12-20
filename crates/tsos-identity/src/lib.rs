@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.76";
+pub const VERSION: &str = "8.0.77";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,11 +40,51 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.76")
+    is_valid_semver("8.0.77")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.76")
+        && !is_valid_semver("v8.0.77")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
+}
+
+/// Constant-time byte-slice equality (avoids early-exit timing leaks on hashes/tokens).
+pub fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    let mut i = 0;
+    while i < a.len() {
+        diff |= a[i] ^ b[i];
+        i += 1;
+    }
+    diff == 0
+}
+
+/// Computes the standard 64-bit FNV-1a integrity digest (clean-room `#![no_std]`).
+pub fn fnv1a_64(data: &[u8]) -> u64 {
+    let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
+    let mut i = 0;
+    while i < data.len() {
+        hash ^= data[i] as u64;
+        hash = hash.wrapping_mul(0x0100_0000_01B3);
+        i += 1;
+    }
+    hash
+}
+
+/// Self-test for constant-time compare & FNV-1a 64-bit reference digest.
+pub fn crypto_util_self_test() -> bool {
+    let ok_ct = ct_eq_bytes(b"TrakshaOS", b"TrakshaOS")
+        && !ct_eq_bytes(b"TrakshaOS", b"Trakshaos")
+        && !ct_eq_bytes(b"TSOS", b"TSOS!");
+
+    // Standard FNV-1a 64-bit vectors: "" -> 0xCBF29CE484222325, "a" -> 0xAF63DC4C8601EC8C
+    let ok_fnv = fnv1a_64(b"") == 0xCBF2_9CE4_8422_2325
+        && fnv1a_64(b"a") == 0xAF63_DC4C_8601_EC8C
+        && fnv1a_64(b"TSOS") != fnv1a_64(b"TSOT");
+
+    ok_ct && ok_fnv
 }
