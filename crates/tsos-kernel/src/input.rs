@@ -219,3 +219,104 @@ pub fn mouse_self_test() -> bool {
     };
     ok_dec && ok_short && ok_push && ok_pop
 }
+
+/// Standard USB HID Boot Keyboard modifier bits & ErrorRollOver usage code.
+pub const HID_MOD_LCTRL: u8 = 1 << 0;
+pub const HID_MOD_LSHIFT: u8 = 1 << 1;
+pub const HID_MOD_RSHIFT: u8 = 1 << 5;
+pub const HID_ERR_ROLLOVER: u8 = 0x01;
+
+/// Single key edge transition produced by diffing two 8-byte HID boot keyboard reports.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HidKeyTransition {
+    pub usage: u8,
+    pub ascii: u8,
+    pub pressed: bool,
+    pub mods: u8,
+}
+
+impl HidKeyTransition {
+    pub const fn empty() -> Self {
+        Self { usage: 0, ascii: 0, pressed: false, mods: 0 }
+    }
+}
+
+/// Stateful 6KRO USB HID Boot Keyboard report decoder (`[mods, reserved, k0..k5]`).
+#[derive(Clone, Copy)]
+pub struct HidBootKbdState {
+    pub prev_mods: u8,
+    pub prev_keys: [u8; 6],
+}
+
+impl HidBootKbdState {
+    pub const fn new() -> Self {
+        Self { prev_mods: 0, prev_keys: [0u8; 6] }
+    }
+
+    /// Diffs `report` against previous state, writing key-up/key-down edges into `out`.
+    pub fn decode_report(&mut self, report: &[u8; 8], out: &mut [HidKeyTransition]) -> usize {
+        let keys = [report[2], report[3], report[4], report[5], report[6], report[7]];
+        // Ignore USB HID ErrorRollOver (0x01) phantom reports without dropping active keys
+        if keys.iter().any(|&k| k == HID_ERR_ROLLOVER) {
+            return 0;
+        }
+        let mods = report[0];
+        let prev_shift = (self.prev_mods & (HID_MOD_LSHIFT | HID_MOD_RSHIFT)) != 0;
+        let curr_shift = (mods & (HID_MOD_LSHIFT | HID_MOD_RSHIFT)) != 0;
+        let mut count = 0usize;
+
+        for &pk in &self.prev_keys {
+            if pk != 0 && !keys.iter().any(|&k| k == pk) && count < out.len() {
+                out[count] = HidKeyTransition {
+                    usage: pk,
+                    ascii: hid_usage_to_ascii(pk, prev_shift),
+                    pressed: false,
+                    mods,
+                };
+                count += 1;
+            }
+        }
+        for &ck in &keys {
+            if ck != 0 && !self.prev_keys.iter().any(|&p| p == ck) && count < out.len() {
+                out[count] = HidKeyTransition {
+                    usage: ck,
+                    ascii: hid_usage_to_ascii(ck, curr_shift),
+                    pressed: true,
+                    mods,
+                };
+                count += 1;
+            }
+        }
+        self.prev_mods = mods;
+        self.prev_keys = keys;
+        count
+    }
+}
+
+/// Self-test for HID Boot Keyboard 6KRO press/hold/release diffing & ErrorRollOver guard.
+pub fn kbd_self_test() -> bool {
+    let mut state = HidBootKbdState::new();
+    let mut edges = [HidKeyTransition::empty(); 12];
+
+    // 1. Shift + 'a' (usage 0x04) -> pressed 'A'
+    let r1 = [HID_MOD_LSHIFT, 0, 0x04, 0, 0, 0, 0, 0];
+    let n1 = state.decode_report(&r1, &mut edges);
+    let ok1 = n1 == 1 && edges[0].pressed && edges[0].ascii == b'A' && edges[0].usage == 0x04;
+
+    // 2. Identical held report -> 0 duplicate edges
+    let n2 = state.decode_report(&r1, &mut edges);
+    let ok2 = n2 == 0;
+
+    // 3. ErrorRollOver (0x01) -> ignored, active state preserved
+    let r_err = [0, 0, HID_ERR_ROLLOVER, HID_ERR_ROLLOVER, HID_ERR_ROLLOVER, 0, 0, 0];
+    let n3 = state.decode_report(&r_err, &mut edges);
+    let ok3 = n3 == 0 && state.prev_keys[0] == 0x04;
+
+    // 4. Release all keys -> released 'A'
+    let r_rel = [0u8; 8];
+    let n4 = state.decode_report(&r_rel, &mut edges);
+    let ok4 = n4 == 1 && !edges[0].pressed && edges[0].ascii == b'A';
+
+    let _ = HID_MOD_LCTRL;
+    ok1 && ok2 && ok3 && ok4
+}

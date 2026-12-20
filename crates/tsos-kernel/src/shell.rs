@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.29 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.30 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.29 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.30 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -514,6 +514,12 @@ pub fn run_shell(
             let _ = writeln!(serial, "=== Traksha OS Central Input Subsystem ===");
             let _ = writeln!(serial, "  [INPUT] 64-slot Ring + HID Boot : {}", if ok { "PASS" } else { "FAIL" });
             let _ = writeln!(serial, "  [INPUT] Stats: queued={} total_pushed={}", queued, total);
+                let kbd_ok = crate::input::kbd_self_test();
+                crate::wm::push_term_out(if kbd_ok { "[INPUT] HID 6KRO PASS" } else { "[INPUT] HID 6KRO FAIL" });
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
+                let _ = writeln!(serial, "  [INPUT] HID Boot 6KRO Decoder : {}", if kbd_ok { "PASS" } else { "FAIL" });
         }
         "cert" => {
             let nist_ok = tsos_vm::sha256::self_test();
