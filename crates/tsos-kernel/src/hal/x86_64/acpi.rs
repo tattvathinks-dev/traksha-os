@@ -304,3 +304,93 @@ pub fn fadt_abi_self_test() -> bool {
 
     ok_valid && ok_guard
 }
+
+/// Summary extracted from an ACPI `MCFG` table for PCIe ECAM discovery.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct McfgSummary {
+    pub entry_count: u8,
+    pub base_addr: u64,
+    pub segment_group: u16,
+    pub start_bus: u8,
+    pub end_bus: u8,
+}
+
+/// Validates and parses an ACPI `MCFG` table header + 16-byte ECAM allocation entries.
+pub fn parse_mcfg(table: &[u8]) -> Option<McfgSummary> {
+    let hdr = parse_sdt_header(table)?;
+    let len = hdr.length as usize;
+    if hdr.signature != *b"MCFG" || len < SDT_HEADER_LEN + 8 + 16 {
+        return None;
+    }
+    let body_len = len - (SDT_HEADER_LEN + 8);
+    if body_len % 16 != 0 {
+        return None;
+    }
+    let off = SDT_HEADER_LEN + 8;
+    let base_addr = u64::from_le_bytes([
+        table[off], table[off + 1], table[off + 2], table[off + 3],
+        table[off + 4], table[off + 5], table[off + 6], table[off + 7],
+    ]);
+    let segment_group = u16::from_le_bytes([table[off + 8], table[off + 9]]);
+    let start_bus = table[off + 10];
+    let end_bus = table[off + 11];
+    if start_bus > end_bus {
+        return None;
+    }
+    Some(McfgSummary {
+        entry_count: (body_len / 16) as u8,
+        base_addr,
+        segment_group,
+        start_bus,
+        end_bus,
+    })
+}
+
+/// Computes the physical PCIe ECAM configuration address for `(bus, dev, func, offset)`.
+pub fn ecam_config_addr(base: u64, bus: u8, dev: u8, func: u8, offset: u16) -> Option<u64> {
+    if dev >= 32 || func >= 8 || offset >= 4096 {
+        return None;
+    }
+    let delta = ((bus as u64) << 20)
+        | ((dev as u64) << 15)
+        | ((func as u64) << 12)
+        | (offset as u64);
+    base.checked_add(delta)
+}
+
+/// Self-test for ACPI `MCFG` parsing, ECAM address math & malformed-entry guards.
+pub fn mcfg_abi_self_test() -> bool {
+    let mut t = [0u8; 60]; // 36 hdr + 8 reserved + 16 entry
+    let tlen = t.len() as u32;
+    t[0..4].copy_from_slice(b"MCFG");
+    t[4..8].copy_from_slice(&tlen.to_le_bytes());
+    t[44..52].copy_from_slice(&0xE000_0000u64.to_le_bytes());
+    t[52..54].copy_from_slice(&0u16.to_le_bytes()); // segment 0
+    t[54] = 0;   // start bus
+    t[55] = 255; // end bus
+    let sum: u8 = t.iter().fold(0u8, |a, &b| a.wrapping_add(b));
+    t[9] = 0u8.wrapping_sub(sum);
+
+    let ok_valid = parse_mcfg(&t)
+        .map(|m| {
+            m.entry_count == 1
+                && m.base_addr == 0xE000_0000
+                && m.segment_group == 0
+                && m.start_bus == 0
+                && m.end_bus == 255
+        })
+        .unwrap_or(false);
+
+    let ok_ecam = ecam_config_addr(0xE000_0000, 1, 2, 3, 0x10)
+        == Some(0xE000_0000 + (1 << 20) + (2 << 15) + (3 << 12) + 0x10)
+        && ecam_config_addr(0xE000_0000, 0, 32, 0, 0).is_none();
+
+    let mut bad = t;
+    bad[54] = 10;
+    bad[55] = 5; // start_bus > end_bus
+    let bs: u8 = bad.iter().enumerate().filter(|(i, _)| *i != 9).fold(0u8, |a, (_, &b)| a.wrapping_add(b));
+    bad[9] = 0u8.wrapping_sub(bs);
+    let ok_guard = parse_mcfg(&bad).is_none();
+
+    ok_valid && ok_ecam && ok_guard
+}
