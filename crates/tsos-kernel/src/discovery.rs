@@ -216,3 +216,31 @@ pub fn probe_hardware() -> HardwareProfile {
         boot_mode,
     }
 }
+
+/// Hardware-adaptive boot profile shared across x86_64, ARM64 & RISC-V 64.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BootTier {
+    Embedded,
+    Compute,
+}
+
+/// Classifies target hardware with zero device discrimination:
+/// - `Embedded` if `usable_ram_mib < 512` OR `cpu_count <= 1`
+/// - `Compute`  if `usable_ram_mib >= 512` AND `cpu_count >= 2`
+pub fn classify_boot_tier(usable_ram_mib: u64, cpu_count: u32) -> BootTier {
+    if usable_ram_mib >= 512 && cpu_count >= 2 {
+        BootTier::Compute
+    } else {
+        BootTier::Embedded
+    }
+}
+
+/// Self-test for adaptive Embedded vs. Compute classification edge boundaries.
+pub fn discovery_abi_self_test() -> bool {
+    classify_boot_tier(512, 2) == BootTier::Compute
+        && classify_boot_tier(8192, 8) == BootTier::Compute
+        && classify_boot_tier(511, 4) == BootTier::Embedded
+        && classify_boot_tier(4096, 1) == BootTier::Embedded
+        && classify_boot_tier(256, 1) == BootTier::Embedded
+        && classify_boot_tier(0, 0) == BootTier::Embedded
+}
