@@ -420,3 +420,104 @@ pub fn l3_self_test() -> bool {
     let ok_bounds = encode_ipv4_packet(&mut [0u8; 10], [0; 4], [0; 4], IP_PROTO_ICMP, &[]).is_none();
     ok_eth && ok_ip_csum && ok_icmp_csum && ok_ip_ver && ok_bounds
 }
+
+/// Parsed RFC 791 IPv4 header metadata.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Ipv4Header {
+    pub ihl_bytes: usize,
+    pub total_len: usize,
+    pub proto: u8,
+    pub src_ip: [u8; 4],
+    pub dst_ip: [u8; 4],
+}
+
+/// Validates and parses an RFC 791 IPv4 header (version 4, IHL >= 5, checksum == 0).
+pub fn parse_ipv4_header(pkt: &[u8]) -> Option<Ipv4Header> {
+    if pkt.len() < 20 || (pkt[0] >> 4) != 4 {
+        return None;
+    }
+    let ihl_bytes = ((pkt[0] & 0x0F) as usize) * 4;
+    if ihl_bytes < 20 || pkt.len() < ihl_bytes {
+        return None;
+    }
+    let total_len = u16::from_be_bytes([pkt[2], pkt[3]]) as usize;
+    if total_len < ihl_bytes || pkt.len() < total_len {
+        return None;
+    }
+    if internet_checksum(&pkt[..ihl_bytes]) != 0 {
+        return None;
+    }
+    let mut src_ip = [0u8; 4];
+    let mut dst_ip = [0u8; 4];
+    src_ip.copy_from_slice(&pkt[12..16]);
+    dst_ip.copy_from_slice(&pkt[16..20]);
+    Some(Ipv4Header { ihl_bytes, total_len, proto: pkt[9], src_ip, dst_ip })
+}
+
+/// Parses an RFC 826 ARP Reply (OPER=2) from a full Ethernet II frame, returning `(sender_mac, sender_ip)`.
+pub fn parse_arp_reply(frame: &[u8]) -> Option<([u8; 6], [u8; 4])> {
+    if frame.len() < 42 || parse_ethertype(frame) != Some(ETH_TYPE_ARP) {
+        return None;
+    }
+    let a = &frame[14..42];
+    if u16::from_be_bytes([a[0], a[1]]) != 1
+        || u16::from_be_bytes([a[2], a[3]]) != ETH_TYPE_IPV4
+        || a[4] != 6
+        || a[5] != 4
+        || u16::from_be_bytes([a[6], a[7]]) != 2
+    {
+        return None;
+    }
+    let mut sha = [0u8; 6];
+    let mut spa = [0u8; 4];
+    sha.copy_from_slice(&a[8..14]);
+    spa.copy_from_slice(&a[14..18]);
+    Some((sha, spa))
+}
+
+/// Validates an RFC 792 ICMP Echo Reply (Type 0, Code 0) and returns `(id, seq)`.
+pub fn parse_icmp_echo_reply(icmp: &[u8]) -> Option<(u16, u16)> {
+    if icmp.len() < 8 || icmp[0] != 0 || icmp[1] != 0 {
+        return None;
+    }
+    if internet_checksum(icmp) != 0 {
+        return None;
+    }
+    let id = u16::from_be_bytes([icmp[4], icmp[5]]);
+    let seq = u16::from_be_bytes([icmp[6], icmp[7]]);
+    Some((id, seq))
+}
+
+/// Pure software self-test for RX wire decoders (valid frames + corruption rejection).
+pub fn rx_decode_self_test() -> bool {
+    let mut frame = [0u8; PKT_BUF_SIZE];
+    let src_mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    let dst_mac = [0x52, 0x55, 0x0A, 0x00, 0x02, 0x02];
+    let n = match encode_eth_icmp_ping(&mut frame, dst_mac, src_mac, [10, 0, 2, 15], [10, 0, 2, 2], 7, 3, b"OK") {
+        Some(len) => len,
+        None => return false,
+    };
+    let hdr = match parse_ipv4_header(&frame[14..n]) {
+        Some(h) => h,
+        None => return false,
+    };
+    let ok_ip = hdr.ihl_bytes == 20 && hdr.proto == IP_PROTO_ICMP && hdr.dst_ip == [10, 0, 2, 2];
+    // Corrupt one IPv4 byte and confirm checksum check rejects it
+    let mut bad_ip = frame[14..n].to_vec();
+    bad_ip[19] ^= 0xFF;
+    let ok_bad_ip = parse_ipv4_header(&bad_ip).is_none();
+    // Flip ICMP Echo Request (8) into Echo Reply (0) and recompute checksum
+    let mut icmp = frame[34..n].to_vec();
+    icmp[0] = 0;
+    icmp[2] = 0;
+    icmp[3] = 0;
+    let cs = internet_checksum(&icmp);
+    icmp[2..4].copy_from_slice(&cs.to_be_bytes());
+    let ok_icmp = parse_icmp_echo_reply(&icmp) == Some((7, 3));
+    // Build minimal ARP Reply frame
+    let mut arp_frame = [0u8; 42];
+    let _ = encode_arp_request(&mut arp_frame, dst_mac, [10, 0, 2, 2], [10, 0, 2, 15]);
+    arp_frame[21] = 2; // OPER: Reply
+    let ok_arp = parse_arp_reply(&arp_frame) == Some((dst_mac, [10, 0, 2, 2]));
+    ok_ip && ok_bad_ip && ok_icmp && ok_arp
+}
