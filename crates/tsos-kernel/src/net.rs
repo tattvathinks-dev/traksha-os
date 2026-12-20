@@ -806,3 +806,71 @@ pub fn net_udp_hdr_self_test() -> bool {
         && parse_udp_hdr(&bad_len[..n]).is_none()
         && parse_udp_hdr(&pkt[..7]).is_none()
 }
+
+/// Parsed 14-byte Ethernet II frame header (`dst`, `src`, `ethertype`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EthFrameHdr {
+    pub dst: [u8; 6],
+    pub src: [u8; 6],
+    pub ethertype: u16,
+}
+
+/// Parses & validates a 14-byte Ethernet II frame header (rejects EtherType < 0x0600 & spoofed src MAC).
+pub fn parse_eth_frame_v2(frame: &[u8]) -> Option<(EthFrameHdr, usize)> {
+    if frame.len() < 14 {
+        return None;
+    }
+    let mut dst = [0u8; 6];
+    let mut src = [0u8; 6];
+    dst.copy_from_slice(&frame[0..6]);
+    src.copy_from_slice(&frame[6..12]);
+    let ethertype = u16::from_be_bytes([frame[12], frame[13]]);
+    if !mac_is_valid_src(src) || ethertype < 0x0600 {
+        return None;
+    }
+    Some((EthFrameHdr { dst, src, ethertype }, 14))
+}
+
+/// Encodes a 14-byte Ethernet II header + payload into `out` (returns total bytes written).
+pub fn encode_eth_frame_v2(dst: [u8; 6], src: [u8; 6], ethertype: u16, payload: &[u8], out: &mut [u8]) -> Option<usize> {
+    if !mac_is_valid_src(src) || ethertype < 0x0600 {
+        return None;
+    }
+    let total = 14usize.checked_add(payload.len())?;
+    if out.len() < total {
+        return None;
+    }
+    out[0..6].copy_from_slice(&dst);
+    out[6..12].copy_from_slice(&src);
+    out[12..14].copy_from_slice(&ethertype.to_be_bytes());
+    out[14..total].copy_from_slice(payload);
+    Some(total)
+}
+
+/// Self-test for Ethernet II 14B frame codec & anti-spoof/EtherType validation.
+pub fn net_eth_v2_self_test() -> bool {
+    let dst = [0xFF; 6];
+    let src = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    let mut buf = [0u8; 32];
+    let n = match encode_eth_frame_v2(dst, src, 0x0806, b"ARP!", &mut buf) {
+        Some(len) => len,
+        None => return false,
+    };
+    let (hdr, off) = match parse_eth_frame_v2(&buf[..n]) {
+        Some(v) => v,
+        None => return false,
+    };
+    let mut bad_src = buf;
+    bad_src[6] = 0x01; // multicast source MAC must be rejected
+    let mut bad_type = buf;
+    bad_type[12..14].copy_from_slice(&0x05DCu16.to_be_bytes()); // IEEE 802.3 len, not Ethernet II
+
+    n == 18
+        && off == 14
+        && hdr.dst == dst
+        && hdr.src == src
+        && hdr.ethertype == 0x0806
+        && parse_eth_frame_v2(&bad_src[..n]).is_none()
+        && parse_eth_frame_v2(&bad_type[..n]).is_none()
+        && parse_eth_frame_v2(&buf[..13]).is_none()
+}
