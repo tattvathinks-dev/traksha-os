@@ -54,3 +54,35 @@ pub fn probe_summary<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) {
         let _ = writeln!(out, "  [TGL]  No Intel Tiger Lake peripherals on virtual bus");
     }
 }
+
+/// Intel PCI vendor ID (`0x8086`) and known Tiger Lake-U/H Iris Xe / UHD device IDs.
+pub const PCI_VENDOR_INTEL_TGL: u16 = 0x8086;
+
+/// Returns `true` for Intel Tiger Lake integrated GPU PCI device IDs (`0x9A40..=0x9A78`).
+pub fn is_tigerlake_igpu_id(vendor_id: u16, device_id: u16) -> bool {
+    vendor_id == PCI_VENDOR_INTEL_TGL
+        && matches!(device_id, 0x9A40 | 0x9A49 | 0x9A59 | 0x9A60 | 0x9A68 | 0x9A70 | 0x9A78)
+}
+
+/// Computes the 64-byte aligned scanline stride (bytes) for a 32-bpp linear display plane.
+pub fn tgl_plane_stride_64(width_px: u32, bpp: u8) -> Option<u32> {
+    if width_px == 0 || bpp == 0 || bpp % 8 != 0 {
+        return None;
+    }
+    let row_bytes = width_px.checked_mul((bpp / 8) as u32)?;
+    row_bytes.checked_add(63).map(|v| v & !63u32)
+}
+
+/// Self-test for Tiger Lake iGPU PCI ID recognition & 64-byte display-plane stride alignment.
+pub fn tgl_abi_self_test() -> bool {
+    let ok_id = is_tigerlake_igpu_id(0x8086, 0x9A49)
+        && is_tigerlake_igpu_id(0x8086, 0x9A78)
+        && !is_tigerlake_igpu_id(0x10DE, 0x9A49) // non-Intel vendor rejected
+        && !is_tigerlake_igpu_id(0x8086, 0x1234);
+
+    let ok_stride = tgl_plane_stride_64(1920, 32) == Some(7680) // already 64B aligned
+        && tgl_plane_stride_64(1366, 32) == Some(5504)         // 5464 rounded up to 64B
+        && tgl_plane_stride_64(0, 32).is_none();
+
+    ok_id && ok_stride
+}
