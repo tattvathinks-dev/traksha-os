@@ -212,3 +212,95 @@ pub fn madt_abi_self_test() -> bool {
 
     ok_valid && ok_guard
 }
+
+/// Summary extracted from an ACPI FADT (`FACP`) table for power-off & reboot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FadtSummary {
+    pub dsdt_addr: u32,
+    pub smi_cmd: u32,
+    pub acpi_enable: u8,
+    pub pm1a_cnt_blk: u32,
+    pub pm1b_cnt_blk: u32,
+    pub reset_supported: bool,
+    pub reset_addr_space: u8,
+    pub reset_addr: u64,
+    pub reset_value: u8,
+}
+
+/// Validates and parses fixed ACPI FADT (`FACP`) fields (`PM1a_CNT_BLK`, `DSDT`, `RESET_REG`).
+pub fn parse_fadt(table: &[u8]) -> Option<FadtSummary> {
+    let hdr = parse_sdt_header(table)?;
+    if hdr.signature != *b"FACP" || (hdr.length as usize) < 72 {
+        return None;
+    }
+    let len = hdr.length as usize;
+    let dsdt_addr = u32::from_le_bytes([table[40], table[41], table[42], table[43]]);
+    let smi_cmd = u32::from_le_bytes([table[48], table[49], table[50], table[51]]);
+    let acpi_enable = table[52];
+    let pm1a_cnt_blk = u32::from_le_bytes([table[64], table[65], table[66], table[67]]);
+    let pm1b_cnt_blk = u32::from_le_bytes([table[68], table[69], table[70], table[71]]);
+
+    let mut reset_supported = false;
+    let mut reset_addr_space = 0u8;
+    let mut reset_addr = 0u64;
+    let mut reset_value = 0u8;
+    if len >= 129 {
+        let flags = u32::from_le_bytes([table[112], table[113], table[114], table[115]]);
+        reset_supported = (flags & (1 << 10)) != 0; // RESET_REG_SUP
+        reset_addr_space = table[116];
+        reset_addr = u64::from_le_bytes([
+            table[120], table[121], table[122], table[123],
+            table[124], table[125], table[126], table[127],
+        ]);
+        reset_value = table[128];
+    }
+
+    Some(FadtSummary {
+        dsdt_addr,
+        smi_cmd,
+        acpi_enable,
+        pm1a_cnt_blk,
+        pm1b_cnt_blk,
+        reset_supported,
+        reset_addr_space,
+        reset_addr,
+        reset_value,
+    })
+}
+
+/// Self-test for ACPI FADT (`FACP`) parsing + checksum & signature guards.
+pub fn fadt_abi_self_test() -> bool {
+    let mut t = [0u8; 129];
+    let tlen = t.len() as u32;
+    t[0..4].copy_from_slice(b"FACP");
+    t[4..8].copy_from_slice(&tlen.to_le_bytes());
+    t[40..44].copy_from_slice(&0x7FFE_1000u32.to_le_bytes()); // DSDT
+    t[48..52].copy_from_slice(&0x00B2u32.to_le_bytes());      // SMI_CMD
+    t[52] = 0xA0;                                             // ACPI_ENABLE
+    t[64..68].copy_from_slice(&0x0604u32.to_le_bytes());      // PM1a_CNT_BLK
+    t[112..116].copy_from_slice(&(1u32 << 10).to_le_bytes()); // RESET_REG_SUP
+    t[116] = 1;                                               // System I/O space
+    t[120..128].copy_from_slice(&0x0CF9u64.to_le_bytes());    // CF9 reset port
+    t[128] = 0x06;                                            // Full reset value
+    let sum: u8 = t.iter().fold(0u8, |a, &b| a.wrapping_add(b));
+    t[9] = 0u8.wrapping_sub(sum);
+
+    let ok_valid = parse_fadt(&t)
+        .map(|f| {
+            f.dsdt_addr == 0x7FFE_1000
+                && f.smi_cmd == 0x00B2
+                && f.acpi_enable == 0xA0
+                && f.pm1a_cnt_blk == 0x0604
+                && f.reset_supported
+                && f.reset_addr_space == 1
+                && f.reset_addr == 0x0CF9
+                && f.reset_value == 0x06
+        })
+        .unwrap_or(false);
+
+    let mut bad = t;
+    bad[0] = b'X';
+    let ok_guard = parse_fadt(&bad).is_none();
+
+    ok_valid && ok_guard
+}
