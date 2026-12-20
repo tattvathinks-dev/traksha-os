@@ -195,12 +195,10 @@ pub fn probe_hardware() -> HardwareProfile {
 
     let usable_ram_mib = usable_bytes / (1024 * 1024);
 
-    let boot_mode = if usable_ram_mib < 512 || cpu_count == 1 {
-        BootMode::Embedded
-    } else if usable_ram_mib >= 7680 {
-        BootMode::ComputeFullParallel
-    } else {
-        BootMode::ComputeStandard
+    let boot_mode = match tsos_identity::SharedBootMode::classify(usable_ram_mib, cpu_count) {
+        tsos_identity::SharedBootMode::Embedded => BootMode::Embedded,
+        tsos_identity::SharedBootMode::Compute if usable_ram_mib >= 7680 => BootMode::ComputeFullParallel,
+        tsos_identity::SharedBootMode::Compute => BootMode::ComputeStandard,
     };
 
     HardwareProfile {
@@ -228,10 +226,9 @@ pub enum BootTier {
 /// - `Embedded` if `usable_ram_mib < 512` OR `cpu_count <= 1`
 /// - `Compute`  if `usable_ram_mib >= 512` AND `cpu_count >= 2`
 pub fn classify_boot_tier(usable_ram_mib: u64, cpu_count: u32) -> BootTier {
-    if usable_ram_mib >= 512 && cpu_count >= 2 {
-        BootTier::Compute
-    } else {
-        BootTier::Embedded
+    match tsos_identity::SharedBootMode::classify(usable_ram_mib, cpu_count as u64) {
+        tsos_identity::SharedBootMode::Embedded => BootTier::Embedded,
+        tsos_identity::SharedBootMode::Compute => BootTier::Compute,
     }
 }
 
@@ -243,4 +240,13 @@ pub fn discovery_abi_self_test() -> bool {
         && classify_boot_tier(4096, 1) == BootTier::Embedded
         && classify_boot_tier(256, 1) == BootTier::Embedded
         && classify_boot_tier(0, 0) == BootTier::Embedded
+}
+
+/// Self-test proving `discovery::classify_boot_tier` delegates to `tsos_identity::SharedBootMode`.
+pub fn discovery_tier_wired_self_test() -> bool {
+    classify_boot_tier(512, 2) == BootTier::Compute
+        && tsos_identity::SharedBootMode::classify(512, 2) == tsos_identity::SharedBootMode::Compute
+        && classify_boot_tier(511, 8) == BootTier::Embedded
+        && classify_boot_tier(4096, 1) == BootTier::Embedded
+        && classify_boot_tier(4096, 0) == BootTier::Embedded
 }
