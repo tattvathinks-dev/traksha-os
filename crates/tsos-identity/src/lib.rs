@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.88";
+pub const VERSION: &str = "8.0.89";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.88")
+    is_valid_semver("8.0.89")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.88")
+        && !is_valid_semver("v8.0.89")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -238,4 +238,38 @@ pub fn identity_ring_spsc_self_test() -> bool {
         && r.push_slot() == Some(1)
         && r.len() == 4;
     ok_empty && ok_fill && ok_wrap
+}
+
+/// Standard reflected IEEE 802.3 CRC-32 polynomial (clean-room `#![no_std]`).
+pub const TSOS_CRC32_IEEE_POLY: u32 = 0xEDB8_8320;
+
+/// Updates an existing IEEE 802.3 CRC-32 digest incrementally (pass `0` to start).
+pub fn crc32_ieee_update(seed: u32, data: &[u8]) -> u32 {
+    let mut crc = !seed;
+    let mut i = 0;
+    while i < data.len() {
+        crc ^= data[i] as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (TSOS_CRC32_IEEE_POLY & mask);
+            bit += 1;
+        }
+        i += 1;
+    }
+    !crc
+}
+
+/// Computes the standard IEEE 802.3 CRC-32 checksum over `data`.
+pub fn crc32_ieee(data: &[u8]) -> u32 {
+    crc32_ieee_update(0, data)
+}
+
+/// Self-test for shared cross-arch IEEE 802.3 CRC-32 codec & streaming update.
+pub fn identity_crc32_ieee_self_test() -> bool {
+    let ok_empty = crc32_ieee(b"") == 0x0000_0000;
+    let ok_vec = crc32_ieee(b"123456789") == 0xCBF4_3926;
+    let ok_stream = crc32_ieee_update(crc32_ieee_update(0, b"1234"), b"56789") == 0xCBF4_3926;
+    let ok_diff = crc32_ieee(b"TSOS") != crc32_ieee(b"TSOT");
+    ok_empty && ok_vec && ok_stream && ok_diff
 }
