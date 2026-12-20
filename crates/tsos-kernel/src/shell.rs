@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.39 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.40 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.39 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.40 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -504,6 +504,8 @@ pub fn run_shell(
             let gpt_ok = crate::gpt::gpt_abi_self_test();
             crate::wm::push_term_out(if gpt_ok { "[GPT] CRC32 + Header PASS" } else { "[GPT] CRC32 + Header FAIL" });
             let _ = writeln!(serial, "  [GPT] UEFI Header & IEEE CRC32 : {}", if gpt_ok { "PASS" } else { "FAIL" });
+            let ent_ok = crate::gpt::gpt_entry_self_test();
+            let _ = writeln!(serial, "  [GPT] 128B Entry & ESP GUID : {}", if ent_ok { "PASS" } else { "FAIL" });
         }
         "font" => {
             let (ok, w, area) = crate::font::self_test();

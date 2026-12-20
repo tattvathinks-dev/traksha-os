@@ -224,3 +224,70 @@ pub fn gpt_abi_self_test() -> bool {
 
     ok_vec && ok_valid && ok_crc_guard && ok_sig_guard
 }
+
+/// Standard UEFI GPT 128-byte partition entry size & mixed-endian ESP type GUID.
+pub const GPT_ENTRY_SIZE: usize = 128;
+/// C12A7328-F81F-11D2-BA4B-00A0C93EC93B (EFI System Partition).
+pub const GPT_GUID_EFI_SYSTEM: [u8; 16] = [
+    0x28, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11,
+    0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B,
+];
+
+/// Parsed 128-byte UEFI GPT partition table entry metadata.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct GptPartitionEntry {
+    pub type_guid: [u8; 16],
+    pub first_lba: u64,
+    pub last_lba: u64,
+    pub attrs: u64,
+}
+
+impl GptPartitionEntry {
+    pub fn is_esp(&self) -> bool {
+        self.type_guid == GPT_GUID_EFI_SYSTEM
+    }
+
+    pub const fn sector_count(&self) -> u64 {
+        self.last_lba.saturating_sub(self.first_lba).saturating_add(1)
+    }
+}
+
+/// Parses a single 128-byte GPT partition entry, rejecting unused or inverted LBA ranges.
+pub fn parse_gpt_entry_v2(buf: &[u8]) -> Option<GptPartitionEntry> {
+    if buf.len() < GPT_ENTRY_SIZE {
+        return None;
+    }
+    let mut type_guid = [0u8; 16];
+    type_guid.copy_from_slice(&buf[0..16]);
+    if type_guid.iter().all(|&b| b == 0) {
+        return None;
+    }
+    let first_lba = u64::from_le_bytes([buf[32], buf[33], buf[34], buf[35], buf[36], buf[37], buf[38], buf[39]]);
+    let last_lba = u64::from_le_bytes([buf[40], buf[41], buf[42], buf[43], buf[44], buf[45], buf[46], buf[47]]);
+    if last_lba < first_lba {
+        return None;
+    }
+    let attrs = u64::from_le_bytes([buf[48], buf[49], buf[50], buf[51], buf[52], buf[53], buf[54], buf[55]]);
+    Some(GptPartitionEntry { type_guid, first_lba, last_lba, attrs })
+}
+
+/// Self-test for GPT 128B partition entry parsing, ESP GUID detection & range guards.
+pub fn gpt_entry_self_test() -> bool {
+    let mut e = [0u8; GPT_ENTRY_SIZE];
+    e[0..16].copy_from_slice(&GPT_GUID_EFI_SYSTEM);
+    e[32..40].copy_from_slice(&2048u64.to_le_bytes());
+    e[40..48].copy_from_slice(&1_048_575u64.to_le_bytes());
+    let ok_esp = parse_gpt_entry_v2(&e)
+        .map(|p| p.is_esp() && p.sector_count() == 1_046_528)
+        .unwrap_or(false);
+
+    let unused = [0u8; GPT_ENTRY_SIZE];
+    let ok_unused = parse_gpt_entry_v2(&unused).is_none();
+
+    let mut inv = e;
+    inv[32..40].copy_from_slice(&5000u64.to_le_bytes());
+    inv[40..48].copy_from_slice(&4000u64.to_le_bytes());
+    let ok_inv = parse_gpt_entry_v2(&inv).is_none();
+
+    ok_esp && ok_unused && ok_inv
+}
