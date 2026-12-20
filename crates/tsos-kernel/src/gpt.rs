@@ -145,3 +145,82 @@ pub fn self_test() -> bool {
     g[84..88].copy_from_slice(&128u32.to_le_bytes());
     matches!(parse_gpt_header(&g), Some(h) if h.num_entries == 128 && h.first_usable_lba == 34)
 }
+
+pub const GPT_SIGNATURE: [u8; 8] = *b"EFI PART";
+pub const GPT_HEADER_MIN_LEN: usize = 92;
+
+/// Standard reflected IEEE 802.3 CRC32 used by UEFI GPT headers & partition arrays.
+pub fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for &b in data {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+/// Validated 92-byte UEFI GPT header metadata.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct GptHeaderMeta {
+    pub header_size: u32,
+    pub header_crc32: u32,
+    pub my_lba: u64,
+    pub alt_lba: u64,
+    pub num_entries: u32,
+    pub entry_size: u32,
+}
+
+/// Validates a GPT header sector signature, length & zeroed-field IEEE CRC32 checksum.
+pub fn parse_gpt_header_crc32(sector: &[u8]) -> Option<GptHeaderMeta> {
+    if sector.len() < GPT_HEADER_MIN_LEN || sector[0..8] != *b"EFI PART" {
+        return None;
+    }
+    let header_size = u32::from_le_bytes([sector[12], sector[13], sector[14], sector[15]]) as usize;
+    if header_size < GPT_HEADER_MIN_LEN || header_size > sector.len() || header_size > 512 {
+        return None;
+    }
+    let stored_crc = u32::from_le_bytes([sector[16], sector[17], sector[18], sector[19]]);
+    let mut copy = [0u8; 512];
+    copy[..header_size].copy_from_slice(&sector[..header_size]);
+    copy[16..20].fill(0);
+    if crc32_ieee(&copy[..header_size]) != stored_crc {
+        return None;
+    }
+    let my_lba = u64::from_le_bytes([sector[24], sector[25], sector[26], sector[27], sector[28], sector[29], sector[30], sector[31]]);
+    let alt_lba = u64::from_le_bytes([sector[32], sector[33], sector[34], sector[35], sector[36], sector[37], sector[38], sector[39]]);
+    let num_entries = u32::from_le_bytes([sector[80], sector[81], sector[82], sector[83]]);
+    let entry_size = u32::from_le_bytes([sector[84], sector[85], sector[86], sector[87]]);
+    Some(GptHeaderMeta { header_size: header_size as u32, header_crc32: stored_crc, my_lba, alt_lba, num_entries, entry_size })
+}
+
+/// Self-test for IEEE 802.3 CRC32 vector, GPT header validation & corruption rejection.
+pub fn gpt_abi_self_test() -> bool {
+    let ok_vec = crc32_ieee(b"123456789") == 0xCBF4_3926;
+
+    let mut hdr = [0u8; 92];
+    hdr[0..8].copy_from_slice(b"EFI PART");
+    hdr[12..16].copy_from_slice(&92u32.to_le_bytes());
+    hdr[24..32].copy_from_slice(&1u64.to_le_bytes());
+    hdr[32..40].copy_from_slice(&1023u64.to_le_bytes());
+    hdr[80..84].copy_from_slice(&128u32.to_le_bytes());
+    hdr[84..88].copy_from_slice(&128u32.to_le_bytes());
+    let crc = crc32_ieee(&hdr);
+    hdr[16..20].copy_from_slice(&crc.to_le_bytes());
+
+    let ok_valid = parse_gpt_header_crc32(&hdr)
+        .map(|m| m.my_lba == 1 && m.alt_lba == 1023 && m.num_entries == 128 && m.entry_size == 128 && m.header_crc32 == crc)
+        .unwrap_or(false);
+
+    let mut bad_crc = hdr;
+    bad_crc[32] ^= 0x01;
+    let ok_crc_guard = parse_gpt_header_crc32(&bad_crc).is_none();
+
+    let mut bad_sig = hdr;
+    bad_sig[0] = b'X';
+    let ok_sig_guard = parse_gpt_header_crc32(&bad_sig).is_none();
+
+    ok_vec && ok_valid && ok_crc_guard && ok_sig_guard
+}
