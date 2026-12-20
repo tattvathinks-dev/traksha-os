@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.99";
+pub const VERSION: &str = "8.0.100";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.99")
+    is_valid_semver("8.0.100")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.99")
+        && !is_valid_semver("v8.0.100")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -906,4 +906,54 @@ pub fn identity_rate_bucket_self_test() -> bool {
     tb.refill(500);
     let ok_cap = tb.tokens == 10;
     ok_burst && ok_back && ok_refill && ok_cap
+}
+
+/// 64-packet sliding anti-replay window for `#![no_std]` IPC and network sequences.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ReplayWindow64 {
+    pub max_seq: u64,
+    pub bitmap: u64,
+    pub initialized: bool,
+}
+
+impl ReplayWindow64 {
+    pub const fn new() -> Self {
+        Self { max_seq: 0, bitmap: 0, initialized: false }
+    }
+
+    /// Accepts fresh or in-window out-of-order sequence numbers; rejects duplicates and stale packets.
+    pub fn check_and_accept(&mut self, seq: u64) -> bool {
+        if !self.initialized {
+            self.initialized = true;
+            self.max_seq = seq;
+            self.bitmap = 1;
+            return true;
+        }
+        if seq > self.max_seq {
+            let delta = seq - self.max_seq;
+            self.bitmap = if delta >= 64 { 1 } else { (self.bitmap << delta) | 1 };
+            self.max_seq = seq;
+            return true;
+        }
+        let diff = self.max_seq - seq;
+        if diff >= 64 {
+            return false;
+        }
+        let mask = 1u64 << diff;
+        if (self.bitmap & mask) != 0 {
+            return false;
+        }
+        self.bitmap |= mask;
+        true
+    }
+}
+
+/// Self-test for shared cross-arch 64-packet sliding anti-replay window.
+pub fn identity_seq_window_self_test() -> bool {
+    let mut w = ReplayWindow64::new();
+    let ok_init = w.check_and_accept(10) && !w.check_and_accept(10);
+    let ok_ooo = w.check_and_accept(8) && !w.check_and_accept(8) && w.check_and_accept(12);
+    let ok_jump = w.check_and_accept(100) && !w.check_and_accept(100);
+    let ok_stale = !w.check_and_accept(0) && !w.check_and_accept(36) && w.check_and_accept(37);
+    ok_init && ok_ooo && ok_jump && ok_stale
 }
