@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.28 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.29 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.28 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.29 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -484,6 +484,12 @@ pub fn run_shell(
             let _ = writeln!(serial, "=== Traksha OS IPC & Syscall ABI (Phase 7) ===");
             let _ = writeln!(serial, "  [IPC] 8-Endpoint Isolated Mailboxes : {}", if ok { "PASS" } else { "FAIL" });
             let _ = writeln!(serial, "  [IPC] PID 1 -> PID 2 OK | invalid PID blocked | total_sent={}", total);
+                let rtr_ok = crate::ipc::router_self_test();
+                crate::wm::push_term_out(if rtr_ok { "[IPC] Router + Caps PASS" } else { "[IPC] Router + Caps FAIL" });
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
+                let _ = writeln!(serial, "  [IPC] Caps & Service Router : {} (total_sent={})", if rtr_ok { "PASS" } else { "FAIL" }, crate::ipc::total_sent());
         }
         "gpt" => {
             let ok = crate::gpt::self_test();
