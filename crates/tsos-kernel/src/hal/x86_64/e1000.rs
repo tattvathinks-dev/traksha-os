@@ -624,3 +624,97 @@ pub fn l4_self_test() -> bool {
     let _ = IP_PROTO_UDP;
     ok_dns && ok_udp && ok_reject
 }
+
+/// Advances past a DNS wire name (handling labels or `0xC0` compression pointers).
+fn skip_dns_name(pkt: &[u8], mut offset: usize) -> Option<usize> {
+    let mut jumps = 0usize;
+    loop {
+        if offset >= pkt.len() || jumps > 8 {
+            return None;
+        }
+        let len = pkt[offset];
+        if len == 0 {
+            return Some(offset + 1);
+        }
+        if (len & 0xC0) == 0xC0 {
+            if offset + 1 >= pkt.len() {
+                return None;
+            }
+            return Some(offset + 2);
+        }
+        if (len & 0xC0) != 0 {
+            return None;
+        }
+        offset = offset.checked_add(1 + len as usize)?;
+        jumps += 1;
+    }
+}
+
+/// Parses an RFC 1035 DNS response matching `expected_tx` and returns the first IPv4 A record.
+pub fn parse_dns_a_response(pkt: &[u8], expected_tx: u16) -> Option<[u8; 4]> {
+    if pkt.len() < 12 {
+        return None;
+    }
+    let tx_id = u16::from_be_bytes([pkt[0], pkt[1]]);
+    let flags = u16::from_be_bytes([pkt[2], pkt[3]]);
+    let qdcount = u16::from_be_bytes([pkt[4], pkt[5]]);
+    let ancount = u16::from_be_bytes([pkt[6], pkt[7]]);
+    // Require matching tx_id, QR=1 (response), RCODE=0 (NOERROR), and at least 1 answer
+    if tx_id != expected_tx || (flags & 0x8000) == 0 || (flags & 0x000F) != 0 || ancount == 0 {
+        return None;
+    }
+
+    let mut pos = 12usize;
+    for _ in 0..qdcount {
+        pos = skip_dns_name(pkt, pos)?;
+        pos = pos.checked_add(4)?; // QTYPE + QCLASS
+        if pos > pkt.len() {
+            return None;
+        }
+    }
+    for _ in 0..ancount {
+        pos = skip_dns_name(pkt, pos)?;
+        if pos + 10 > pkt.len() {
+            return None;
+        }
+        let rtype = u16::from_be_bytes([pkt[pos], pkt[pos + 1]]);
+        let rclass = u16::from_be_bytes([pkt[pos + 2], pkt[pos + 3]]);
+        let rdlen = u16::from_be_bytes([pkt[pos + 8], pkt[pos + 9]]) as usize;
+        pos += 10;
+        if pos + rdlen > pkt.len() {
+            return None;
+        }
+        if rtype == 1 && rclass == 1 && rdlen == 4 {
+            return Some([pkt[pos], pkt[pos + 1], pkt[pos + 2], pkt[pos + 3]]);
+        }
+        pos += rdlen;
+    }
+    None
+}
+
+/// Self-test for RFC 1035 DNS A-record response parsing, compression pointers & error rejection.
+pub fn dns_rx_self_test() -> bool {
+    let mut pkt = [0u8; 64];
+    let Some(qlen) = encode_dns_query_a(0xCAFE, "tsos.dev", &mut pkt) else {
+        return false;
+    };
+    pkt[2..4].copy_from_slice(&0x8180u16.to_be_bytes()); // QR=1, RD=1, RA=1, NOERROR
+    pkt[6..8].copy_from_slice(&1u16.to_be_bytes());      // ANCOUNT=1
+    let mut p = qlen;
+    pkt[p..p + 2].copy_from_slice(&0xC00Cu16.to_be_bytes()); p += 2; // Ptr to offset 12
+    pkt[p..p + 2].copy_from_slice(&1u16.to_be_bytes()); p += 2;      // TYPE = A
+    pkt[p..p + 2].copy_from_slice(&1u16.to_be_bytes()); p += 2;      // CLASS = IN
+    pkt[p..p + 4].copy_from_slice(&60u32.to_be_bytes()); p += 4;     // TTL = 60s
+    pkt[p..p + 2].copy_from_slice(&4u16.to_be_bytes()); p += 2;      // RDLENGTH = 4
+    pkt[p..p + 4].copy_from_slice(&[93, 184, 216, 34]); p += 4;
+
+    let ok_valid = parse_dns_a_response(&pkt[..p], 0xCAFE) == Some([93, 184, 216, 34]);
+    let ok_bad_tx = parse_dns_a_response(&pkt[..p], 0x1234).is_none();
+
+    let mut nx = pkt;
+    nx[3] = 0x83; // RCODE = NXDOMAIN (3)
+    let ok_nx = parse_dns_a_response(&nx[..p], 0xCAFE).is_none();
+
+    let ok_trunc = parse_dns_a_response(&pkt[..p - 1], 0xCAFE).is_none();
+    ok_valid && ok_bad_tx && ok_nx && ok_trunc
+}
