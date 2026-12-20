@@ -874,3 +874,99 @@ pub fn net_eth_v2_self_test() -> bool {
         && parse_eth_frame_v2(&bad_type[..n]).is_none()
         && parse_eth_frame_v2(&buf[..13]).is_none()
 }
+
+/// Classification returned by the unified zero-allocation L2->L3->L4 RX demux pipeline.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RxNetAction {
+    Drop,
+    Arp(ArpPacketV4),
+    IcmpEcho(IcmpEchoV4),
+    Udp(UdpHeader),
+}
+
+/// Validates and demuxes a raw Ethernet II frame through L2 -> L3 -> L4 guards.
+pub fn demux_eth_rx_v4(frame: &[u8]) -> RxNetAction {
+    let (eth, l3_off) = match parse_eth_frame_v2(frame) {
+        Some(v) => v,
+        None => return RxNetAction::Drop,
+    };
+    let l3 = &frame[l3_off..];
+    match eth.ethertype {
+        0x0806 => match parse_arp_ipv4(l3) {
+            Some(a) => RxNetAction::Arp(a),
+            None => RxNetAction::Drop,
+        },
+        0x0800 => {
+            let ihl_bytes = match validate_ipv4_hdr_v4(l3) {
+                Some(n) => n,
+                None => return RxNetAction::Drop,
+            };
+            let total_len = u16::from_be_bytes([l3[2], l3[3]]) as usize;
+            let proto = l3[9];
+            let l4 = &l3[ihl_bytes..total_len];
+            match proto {
+                1 => match parse_icmp_echo_v4(l4) {
+                    Some(icmp) => RxNetAction::IcmpEcho(icmp),
+                    None => RxNetAction::Drop,
+                },
+                17 => match parse_udp_hdr(l4) {
+                    Some(udp) => RxNetAction::Udp(udp),
+                    None => RxNetAction::Drop,
+                },
+                _ => RxNetAction::Drop,
+            }
+        }
+        _ => RxNetAction::Drop,
+    }
+}
+
+/// End-to-end self-test for the integrated L2->L3->L4 RX demux pipeline.
+pub fn net_rx_demux_self_test() -> bool {
+    let my_mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    let gw_mac = [0x52, 0x55, 0x0A, 0x00, 0x02, 0x02];
+    let my_ip = [10, 0, 2, 15];
+    let gw_ip = [10, 0, 2, 2];
+
+    // 1. ARP frame end-to-end
+    let arp_body = match build_arp_reply_ipv4(gw_mac, gw_ip, my_mac, my_ip) {
+        Some(a) => a,
+        None => return false,
+    };
+    let mut arp_frame = [0u8; 64];
+    let arp_n = match encode_eth_frame_v2(my_mac, gw_mac, 0x0806, &arp_body, &mut arp_frame) {
+        Some(n) => n,
+        None => return false,
+    };
+    let ok_arp = matches!(demux_eth_rx_v4(&arp_frame[..arp_n]), RxNetAction::Arp(a) if a.oper == 2 && a.spa == gw_ip);
+
+    // 2. IPv4 -> ICMPv4 Echo Reply frame end-to-end
+    let mut icmp_body = [0u8; 16];
+    let icmp_n = match build_icmp_echo_reply_v4(0x42, 3, b"OK", &mut icmp_body) {
+        Some(n) => n,
+        None => return false,
+    };
+    let mut ipv4_pkt = [0u8; 40];
+    let ipv4_total = (20 + icmp_n) as u16;
+    ipv4_pkt[0] = 0x45;
+    ipv4_pkt[2..4].copy_from_slice(&ipv4_total.to_be_bytes());
+    ipv4_pkt[8] = 64;
+    ipv4_pkt[9] = 1; // ICMP
+    ipv4_pkt[12..16].copy_from_slice(&gw_ip);
+    ipv4_pkt[16..20].copy_from_slice(&my_ip);
+    let ip_csum = ipv4_hdr_checksum_1071(&ipv4_pkt[..20]);
+    ipv4_pkt[10..12].copy_from_slice(&ip_csum.to_be_bytes());
+    ipv4_pkt[20..20 + icmp_n].copy_from_slice(&icmp_body[..icmp_n]);
+
+    let mut icmp_frame = [0u8; 64];
+    let f_n = match encode_eth_frame_v2(my_mac, gw_mac, 0x0800, &ipv4_pkt[..ipv4_total as usize], &mut icmp_frame) {
+        Some(n) => n,
+        None => return false,
+    };
+    let ok_icmp = matches!(demux_eth_rx_v4(&icmp_frame[..f_n]), RxNetAction::IcmpEcho(i) if i.id == 0x42 && i.seq == 3);
+
+    // 3. Corrupted payload must drop cleanly
+    icmp_frame[f_n - 1] ^= 0xAA;
+    let ok_drop = matches!(demux_eth_rx_v4(&icmp_frame[..f_n]), RxNetAction::Drop);
+
+    ok_arp && ok_icmp && ok_drop
+}
