@@ -350,3 +350,85 @@ pub fn pci_msi_abi_self_test() -> bool {
 
     ok_valid && ok_guard
 }
+
+/// Parsed PCI MSI-X capability metadata (Capability ID `0x11`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PciMsixMeta {
+    pub offset: u8,
+    pub table_size: u16,
+    pub table_bir: u8,
+    pub table_offset: u32,
+    pub pba_bir: u8,
+    pub pba_offset: u32,
+}
+
+/// Parses MSI-X table count, BAR Indicator Registers (BIR), and Table/PBA offsets.
+pub fn parse_pci_msix(cfg: &[u8]) -> Option<PciMsixMeta> {
+    let off = find_pci_capability(cfg, PCI_CAP_ID_MSIX)?;
+    let o = off as usize;
+    if o + 12 > cfg.len() {
+        return None;
+    }
+    let ctrl = u16::from_le_bytes([cfg[o + 2], cfg[o + 3]]);
+    let table_raw = u32::from_le_bytes([cfg[o + 4], cfg[o + 5], cfg[o + 6], cfg[o + 7]]);
+    let pba_raw = u32::from_le_bytes([cfg[o + 8], cfg[o + 9], cfg[o + 10], cfg[o + 11]]);
+    let table_bir = (table_raw & 0x07) as u8;
+    let pba_bir = (pba_raw & 0x07) as u8;
+    if table_bir > 5 || pba_bir > 5 {
+        return None;
+    }
+    Some(PciMsixMeta {
+        offset: off,
+        table_size: (ctrl & 0x07FF) + 1,
+        table_bir,
+        table_offset: table_raw & !0x07,
+        pba_bir,
+        pba_offset: pba_raw & !0x07,
+    })
+}
+
+/// Returns `(cap_version, device_port_type)` from a PCIe capability (`0x10`).
+pub fn parse_pci_pcie_cap(cfg: &[u8]) -> Option<(u8, u8)> {
+    let off = find_pci_capability(cfg, PCI_CAP_ID_PCIE)?;
+    let o = off as usize;
+    if o + 4 > cfg.len() {
+        return None;
+    }
+    let pcie_cap = u16::from_le_bytes([cfg[o + 2], cfg[o + 3]]);
+    Some(((pcie_cap & 0x0F) as u8, ((pcie_cap >> 4) & 0x0F) as u8))
+}
+
+/// Self-test for MSI-X Table/PBA locator, PCIe cap decoder & invalid-BIR guard.
+pub fn pci_msix_abi_self_test() -> bool {
+    let mut cfg = [0u8; 256];
+    cfg[0x06..0x08].copy_from_slice(&0x0010u16.to_le_bytes());
+    cfg[0x34] = 0x40;
+    // Cap @ 0x40: PCIe (0x10) -> next 0x60, version=2, endpoint type=0
+    cfg[0x40] = PCI_CAP_ID_PCIE;
+    cfg[0x41] = 0x60;
+    cfg[0x42..0x44].copy_from_slice(&0x0002u16.to_le_bytes());
+    // Cap @ 0x60: MSI-X (0x11) -> end, 8 entries (raw=7), Table BIR=4 @ 0x2000, PBA BIR=4 @ 0x3000
+    cfg[0x60] = PCI_CAP_ID_MSIX;
+    cfg[0x61] = 0x00;
+    cfg[0x62..0x64].copy_from_slice(&0x0007u16.to_le_bytes());
+    cfg[0x64..0x68].copy_from_slice(&(0x2000u32 | 4).to_le_bytes());
+    cfg[0x68..0x6C].copy_from_slice(&(0x3000u32 | 4).to_le_bytes());
+
+    let ok_pcie = parse_pci_pcie_cap(&cfg) == Some((2, 0));
+    let ok_msix = parse_pci_msix(&cfg)
+        .map(|m| {
+            m.offset == 0x60
+                && m.table_size == 8
+                && m.table_bir == 4
+                && m.table_offset == 0x2000
+                && m.pba_bir == 4
+                && m.pba_offset == 0x3000
+        })
+        .unwrap_or(false);
+
+    let mut bad = cfg;
+    bad[0x64..0x68].copy_from_slice(&(0x2000u32 | 6).to_le_bytes()); // Invalid BIR > 5
+    let ok_guard = parse_pci_msix(&bad).is_none();
+
+    ok_pcie && ok_msix && ok_guard
+}
