@@ -319,3 +319,4 @@ pub fn frame_self_test() -> bool {
     let aligned = core::mem::align_of::<PacketPool>() == 16;
     ok_arp && ok_short && ok_clear && aligned
 }
+
