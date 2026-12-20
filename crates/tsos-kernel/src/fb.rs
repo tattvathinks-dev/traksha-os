@@ -370,3 +370,53 @@ impl fmt::Write for FbConsole {
         Ok(())
     }
 }
+
+/// Computes the checked byte offset of `(x, y)` inside a linear framebuffer.
+pub fn fb_pixel_offset(x: u32, y: u32, width: u32, height: u32, pitch_bytes: u32, bpp: u8) -> Option<usize> {
+    if x >= width || y >= height || bpp == 0 || bpp % 8 != 0 {
+        return None;
+    }
+    let bytes_per_px = (bpp / 8) as usize;
+    let row = (y as usize).checked_mul(pitch_bytes as usize)?;
+    let col = (x as usize).checked_mul(bytes_per_px)?;
+    if col.checked_add(bytes_per_px)? > (pitch_bytes as usize) {
+        return None;
+    }
+    row.checked_add(col)
+}
+
+/// Packs `(r, g, b)` into a 32-bit linear framebuffer pixel according to `is_bgr`.
+pub fn pack_pixel_32(r: u8, g: u8, b: u8, is_bgr: bool) -> u32 {
+    if is_bgr {
+        ((b as u32) << 16) | ((g as u32) << 8) | (r as u32)
+    } else {
+        ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
+    }
+}
+
+/// Unpacks a 32-bit pixel back into `(r, g, b)` according to `is_bgr`.
+pub fn unpack_rgb888(px: u32, is_bgr: bool) -> (u8, u8, u8) {
+    let hi = ((px >> 16) & 0xFF) as u8;
+    let mid = ((px >> 8) & 0xFF) as u8;
+    let lo = (px & 0xFF) as u8;
+    if is_bgr { (lo, mid, hi) } else { (hi, mid, lo) }
+}
+
+/// Self-test for framebuffer byte-offset bounds & RGB/BGR round-trip pixel packing.
+pub fn fb_abi_self_test() -> bool {
+    // 1280x720x32bpp with padded pitch=5248 bytes
+    let ok_off = fb_pixel_offset(0, 0, 1280, 720, 5248, 32) == Some(0)
+        && fb_pixel_offset(10, 2, 1280, 720, 5248, 32) == Some(2 * 5248 + 40)
+        && fb_pixel_offset(1280, 0, 1280, 720, 5248, 32).is_none()
+        && fb_pixel_offset(0, 720, 1280, 720, 5248, 32).is_none()
+        && fb_pixel_offset(5, 0, 10, 10, 16, 32).is_none(); // column exceeds pitch
+
+    let px_rgb = pack_pixel_32(0x12, 0x34, 0x56, false);
+    let px_bgr = pack_pixel_32(0x12, 0x34, 0x56, true);
+    let ok_pack = px_rgb == 0x0012_3456
+        && px_bgr == 0x0056_3412
+        && unpack_rgb888(px_rgb, false) == (0x12, 0x34, 0x56)
+        && unpack_rgb888(px_bgr, true) == (0x12, 0x34, 0x56);
+
+    ok_off && ok_pack
+}
