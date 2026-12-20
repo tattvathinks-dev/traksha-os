@@ -185,3 +185,68 @@ impl AdaptiveMemoryManager {
         }
     }
 }
+
+/// x86_64 4-level paging indices extracted from a canonical 48-bit virtual address.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PageIndices {
+    pub pml4: u16,
+    pub pdpt: u16,
+    pub pd: u16,
+    pub pt: u16,
+    pub offset: u16,
+}
+
+/// Returns `true` if `va` is a valid 48-bit sign-extended canonical x86_64 address.
+pub fn is_canonical_va(va: u64) -> bool {
+    let sign = (va >> 47) & 1;
+    let upper = va >> 48;
+    if sign == 0 { upper == 0 } else { upper == 0xFFFF }
+}
+
+/// Splits a canonical virtual address into `(pml4, pdpt, pd, pt, offset)`.
+pub fn decode_va_indices(va: u64) -> Option<PageIndices> {
+    if !is_canonical_va(va) {
+        return None;
+    }
+    Some(PageIndices {
+        pml4: ((va >> 39) & 0x1FF) as u16,
+        pdpt: ((va >> 30) & 0x1FF) as u16,
+        pd: ((va >> 21) & 0x1FF) as u16,
+        pt: ((va >> 12) & 0x1FF) as u16,
+        offset: (va & 0xFFF) as u16,
+    })
+}
+
+/// Enforces hardware `W^X` policy on a PTE: a present page cannot be both writable and executable.
+pub fn pte_is_wx_safe(pte: u64) -> bool {
+    let present = (pte & 1) != 0;
+    if !present {
+        return true;
+    }
+    let writable = (pte & (1 << 1)) != 0;
+    let no_exec = (pte & (1u64 << 63)) != 0;
+    !(writable && !no_exec)
+}
+
+/// Self-test for canonical 48-bit VA guard, 4-level index decoding & hardware PTE W^X policy.
+pub fn paging_abi_self_test() -> bool {
+    let ok_user = decode_va_indices(0x0000_0000_0040_1234)
+        .map(|i| i.pml4 == 0 && i.pdpt == 0 && i.pd == 2 && i.pt == 1 && i.offset == 0x234)
+        .unwrap_or(false);
+
+    let ok_kern = decode_va_indices(0xFFFF_8000_0000_0000)
+        .map(|i| i.pml4 == 256 && i.pdpt == 0 && i.pd == 0 && i.pt == 0 && i.offset == 0)
+        .unwrap_or(false);
+
+    // Non-canonical hole address must be rejected
+    let ok_hole = decode_va_indices(0x0001_0000_0000_0000).is_none()
+        && decode_va_indices(0xFFFE_0000_0000_0000).is_none();
+
+    // W^X checks: RO+Exec OK, RW+NX OK, not-present OK, RW+Exec REJECTED
+    let ok_wx = pte_is_wx_safe(0x01)
+        && pte_is_wx_safe((1u64 << 63) | 0x03)
+        && pte_is_wx_safe(0x02)
+        && !pte_is_wx_safe(0x03);
+
+    ok_user && ok_kern && ok_hole && ok_wx
+}
