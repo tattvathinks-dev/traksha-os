@@ -196,3 +196,82 @@ pub fn run_ring3_test(profile: &HardwareProfile, mem: &mut AdaptiveMemoryManager
     }
     true
 }
+
+/// Standard ELF64 header constants for x86_64 Ring 3 usermode binaries.
+pub const ELF64_MAGIC: [u8; 4] = [0x7F, b'E', b'L', b'F'];
+pub const ELF64_CLASS_64: u8 = 2;
+pub const ELF64_DATA_LE: u8 = 1;
+pub const ELF64_TYPE_EXEC: u16 = 2;
+pub const ELF64_TYPE_DYN: u16 = 3;
+pub const ELF64_MACH_X86_64: u16 = 0x3E;
+pub const ELF64_HDR_LEN: usize = 64;
+/// Highest canonical lower-half virtual address permitted for Ring 3 entry points.
+pub const USER_VA_MAX: u64 = 0x0000_7FFF_FFFF_FFFF;
+
+/// Validated metadata extracted from a 64-byte ELF64 binary header.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Elf64Header {
+    pub e_type: u16,
+    pub e_machine: u16,
+    pub entry: u64,
+    pub phoff: u64,
+    pub phnum: u16,
+    pub phentsize: u16,
+}
+
+/// Strictly validates an ELF64 x86_64 executable header & blocks non-canonical/kernel entry VAs.
+pub fn parse_elf64_header(buf: &[u8]) -> Option<Elf64Header> {
+    if buf.len() < ELF64_HDR_LEN || buf[0..4] != ELF64_MAGIC {
+        return None;
+    }
+    if buf[4] != ELF64_CLASS_64 || buf[5] != ELF64_DATA_LE {
+        return None;
+    }
+    let e_type = u16::from_le_bytes([buf[16], buf[17]]);
+    let e_machine = u16::from_le_bytes([buf[18], buf[19]]);
+    if (e_type != ELF64_TYPE_EXEC && e_type != ELF64_TYPE_DYN) || e_machine != ELF64_MACH_X86_64 {
+        return None;
+    }
+    let entry = u64::from_le_bytes([buf[24], buf[25], buf[26], buf[27], buf[28], buf[29], buf[30], buf[31]]);
+    if entry == 0 || entry > USER_VA_MAX {
+        return None;
+    }
+    let phoff = u64::from_le_bytes([buf[32], buf[33], buf[34], buf[35], buf[36], buf[37], buf[38], buf[39]]);
+    let phentsize = u16::from_le_bytes([buf[54], buf[55]]);
+    let phnum = u16::from_le_bytes([buf[56], buf[57]]);
+    Some(Elf64Header { e_type, e_machine, entry, phoff, phnum, phentsize })
+}
+
+/// Self-test for ELF64 x86_64 header parsing, kernel-VA rejection & bad-magic/arch guards.
+pub fn elf64_abi_self_test() -> bool {
+    let mut hdr = [0u8; ELF64_HDR_LEN];
+    hdr[0..4].copy_from_slice(&ELF64_MAGIC);
+    hdr[4] = ELF64_CLASS_64;
+    hdr[5] = ELF64_DATA_LE;
+    hdr[6] = 1; // EI_VERSION = EV_CURRENT
+    hdr[16..18].copy_from_slice(&ELF64_TYPE_EXEC.to_le_bytes());
+    hdr[18..20].copy_from_slice(&ELF64_MACH_X86_64.to_le_bytes());
+    hdr[24..32].copy_from_slice(&0x0000_0000_0040_1000u64.to_le_bytes());
+    hdr[32..40].copy_from_slice(&64u64.to_le_bytes());
+    hdr[54..56].copy_from_slice(&56u16.to_le_bytes());
+    hdr[56..58].copy_from_slice(&2u16.to_le_bytes());
+
+    let ok_valid = parse_elf64_header(&hdr)
+        .map(|h| h.entry == 0x40_1000 && h.phoff == 64 && h.phnum == 2 && h.phentsize == 56)
+        .unwrap_or(false);
+
+    let mut kern_entry = hdr;
+    kern_entry[24..32].copy_from_slice(&0xFFFF_8000_0010_0000u64.to_le_bytes());
+    let ok_va_guard = parse_elf64_header(&kern_entry).is_none();
+
+    let mut bad_arch = hdr;
+    bad_arch[18..20].copy_from_slice(&0x00B7u16.to_le_bytes()); // AArch64 rejected on x86_64
+    let ok_arch_guard = parse_elf64_header(&bad_arch).is_none();
+
+    let mut bad_magic = hdr;
+    bad_magic[0] = 0x00;
+    let ok_magic = parse_elf64_header(&bad_magic).is_none()
+        && parse_elf64_header(&hdr[..32]).is_none();
+
+    ok_valid && ok_va_guard && ok_arch_guard && ok_magic
+}
