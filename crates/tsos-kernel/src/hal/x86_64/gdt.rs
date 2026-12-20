@@ -93,3 +93,55 @@ pub fn init() {
         );
     }
 }
+
+/// Encodes a 16-byte x86_64 Available 64-bit TSS system descriptor `(low, high)`.
+pub fn encode_tss64_descriptor(base: u64, limit: u32) -> (u64, u64) {
+    let lim = (limit & 0x000F_FFFF) as u64;
+    let low_limit = lim & 0xFFFF;
+    let high_limit = (lim >> 16) & 0x0F;
+    let base_low = base & 0x00FF_FFFF;
+    let base_mid = (base >> 24) & 0xFF;
+    let base_high = (base >> 32) & 0xFFFF_FFFF;
+    // Type = 0x9 (Available 64-bit TSS), Present = 1 (bit 47)
+    let access = 0x89u64;
+    let low = low_limit
+        | ((base_low & 0xFFFF) << 16)
+        | (((base_low >> 16) & 0xFF) << 32)
+        | (access << 40)
+        | (high_limit << 48)
+        | (base_mid << 56);
+    let high = base_high;
+    (low, high)
+}
+
+/// Extracts the Requested Privilege Level (`RPL`, bits `1:0`) from a segment selector.
+pub fn selector_rpl(selector: u16) -> u8 {
+    (selector & 0x03) as u8
+}
+
+/// Validates a non-null Ring-3 segment selector (`index != 0 && RPL == 3`).
+pub fn is_ring3_selector_safe(selector: u16) -> bool {
+    let index = selector >> 3;
+    index != 0 && selector_rpl(selector) == 3
+}
+
+/// Self-test for x86_64 TSS64 16-byte descriptor encoding & Ring-3 selector RPL guard.
+pub fn gdt_abi_self_test() -> bool {
+    let base = 0xFFFF_8000_0020_1234u64;
+    let limit = 0x0067u32;
+    let (low, high) = encode_tss64_descriptor(base, limit);
+    let decoded_base = ((low >> 16) & 0xFFFF)
+        | (((low >> 32) & 0xFF) << 16)
+        | (((low >> 56) & 0xFF) << 24)
+        | (high << 32);
+    let decoded_limit = (low & 0xFFFF) | (((low >> 48) & 0x0F) << 16);
+    let access = ((low >> 40) & 0xFF) as u8;
+
+    let ok_tss = decoded_base == base && decoded_limit == (limit as u64) && access == 0x89;
+    let ok_rpl = is_ring3_selector_safe(0x1B)
+        && is_ring3_selector_safe(0x23)
+        && !is_ring3_selector_safe(0x08) // Ring-0 CS rejected
+        && !is_ring3_selector_safe(0x03); // Null selector with RPL=3 rejected
+
+    ok_tss && ok_rpl
+}
