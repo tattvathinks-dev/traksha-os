@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.40 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.41 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.40 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.41 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -209,6 +209,33 @@ pub fn run_shell(
                     div, crate::hal::x86_64::audio::pit_freq_hz(div), if crate::hal::x86_64::audio::speaker_gate_enabled() { "ON" } else { "OFF" }, ctrls, if crate::hal::x86_64::audio::hda_self_test() { "PASS" } else { "FAIL" }, if crate::hal::x86_64::audio::hda_ring_self_test() { "PASS" } else { "FAIL" }, if crate::hal::x86_64::audio::hda_fmt_self_test() { "PASS" } else { "FAIL" },
                     if ok { "PASS" } else { "FAIL" }
                 );
+            }
+            "selftest" => {
+                let checks: [(&str, bool); 12] = [
+                    ("ipc_router", crate::ipc::router_self_test()),
+                    ("hid_kbd6kro", crate::input::kbd_self_test()),
+                    ("wm_hitzone", crate::wm::layout_self_test()),
+                    ("vfs_tsfs0002", crate::vfs::integrity_self_test()),
+                    ("e1000_udp_dns_tx", crate::hal::x86_64::e1000::l4_self_test()),
+                    ("e1000_dns_rx", crate::hal::x86_64::e1000::dns_rx_self_test()),
+                    ("nvme_ro_guard", crate::hal::x86_64::nvme::ro_queue_abi_self_test()),
+                    ("xhci_trb_portsc", crate::hal::x86_64::xhci::trb_abi_self_test()),
+                    ("elf64_hdr_va", crate::usermode::elf64_abi_self_test()),
+                    ("elf64_ptload_wx", crate::usermode::elf64_phdr_self_test()),
+                    ("gpt_hdr_crc32", crate::gpt::gpt_abi_self_test()),
+                    ("gpt_entry_esp", crate::gpt::gpt_entry_self_test()),
+                ];
+                let mut passed = 0usize;
+                let _ = writeln!(serial, "[SELFTEST] Traksha OS (TSOS) — Developed by Tattvashila Labs");
+                for (name, ok) in checks {
+                    if ok { passed += 1; }
+                    let _ = writeln!(serial, "  - {}: {}", name, if ok { "PASS" } else { "FAIL" });
+                }
+                let _ = writeln!(serial, "[SELFTEST] SCORE: {}/{} {}", passed, checks.len(), if passed == checks.len() { "PASS" } else { "FAIL" });
+                crate::wm::push_term_out(if passed == checks.len() { "[SELFTEST] 12/12 PASS" } else { "[SELFTEST] FAIL" });
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
             }
             "help" => {
                 crate::wm::push_term_out("help ls df net fsguard mouse wm");
