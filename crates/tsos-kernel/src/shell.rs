@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.8 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.9 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.8 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.9 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -688,8 +688,13 @@ pub fn run_shell(
             }
             "tasks" => {
                 let t = timer::ticks();
-                let _ = writeln!(serial, "Kernel Tasks: IRQ0={} ticks | TSFS={} | Cores={}", t, vfs.disk_backed, profile.cpu_count);
-                if let Some(ref mut f) = fb { let _ = writeln!(f, "TASKS: IRQ0={} TICKS - CORES={}", t, profile.cpu_count); }
+                let sw = crate::task::total_switches();
+                let act = crate::task::active_task_count();
+                crate::wm::push_term_out("[TASKS] Scheduler + IRQ0 live");
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
+                let _ = writeln!(serial, "[TASKS] Active={} Switches={} IRQ0={}t TSFS={} Cores={}", act, sw, t, vfs.disk_backed, profile.cpu_count);
             }
             "sysinfo" => {
                 let _ = writeln!(serial, "{} | v{} | {} | {} MiB | {} Cores", ATTRIBUTION_BANNER, VERSION, profile.boot_mode.as_str(), profile.usable_ram_mib, profile.cpu_count);
