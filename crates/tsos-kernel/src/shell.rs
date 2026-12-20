@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.7 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.8 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.7 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.8 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -679,8 +679,12 @@ pub fn run_shell(
                 let t = timer::ticks();
                 let secs = t / 100;
                 let ms = (t % 100) * 10;
-                let _ = writeln!(serial, "Uptime: {}.{:02} s ({} PIT ticks @ 100 Hz)", secs, ms / 10, t);
-                if let Some(ref mut f) = fb { let _ = writeln!(f, "UPTIME: {}.{:02} S ({} TICKS)", secs, ms / 10, t); }
+                let dt = crate::hal::x86_64::rtc::now_utc();
+                crate::wm::push_term_out("[UPTIME] PIT 100Hz + RTC live");
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
+                let _ = writeln!(serial, "[UPTIME] {}.{:03}s ({} ticks @ 100Hz) | RTC {:02}:{:02}:{:02}", secs, ms, t, dt.hour, dt.minute, dt.second);
             }
             "tasks" => {
                 let t = timer::ticks();
