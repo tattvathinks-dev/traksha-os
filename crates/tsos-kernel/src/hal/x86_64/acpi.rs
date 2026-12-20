@@ -113,3 +113,102 @@ pub fn acpi_abi_self_test() -> bool {
 
     ok_rsdp && ok_rsdp_guard && ok_sdt && ok_sdt_guard
 }
+
+/// Summary extracted from an ACPI MADT (`APIC`) table for SMP bring-up.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct MadtSummary {
+    pub lapic_addr: u64,
+    pub enabled_cpus: u16,
+    pub io_apic_count: u8,
+    pub io_apic_addr: u32,
+    pub iso_count: u8,
+}
+
+/// Validates and parses MADT (`APIC`) entries (`Local APIC`=0, `IO APIC`=1, `ISO`=2, `LAPIC64`=5).
+pub fn parse_madt(table: &[u8]) -> Option<MadtSummary> {
+    let hdr = parse_sdt_header(table)?;
+    if hdr.signature != *b"APIC" || (hdr.length as usize) < SDT_HEADER_LEN + 8 {
+        return None;
+    }
+    let len = hdr.length as usize;
+    let mut summary = MadtSummary {
+        lapic_addr: u32::from_le_bytes([table[36], table[37], table[38], table[39]]) as u64,
+        enabled_cpus: 0,
+        io_apic_count: 0,
+        io_apic_addr: 0,
+        iso_count: 0,
+    };
+
+    let mut pos = SDT_HEADER_LEN + 8; // skip Local APIC Addr (4B) + Flags (4B)
+    while pos + 2 <= len {
+        let etype = table[pos];
+        let elen = table[pos + 1] as usize;
+        if elen < 2 || pos + elen > len {
+            return None;
+        }
+        match etype {
+            0 if elen >= 8 => {
+                // Processor Local APIC: flags bit 0 (Enabled) or bit 1 (Online Capable)
+                let flags = u32::from_le_bytes([table[pos + 4], table[pos + 5], table[pos + 6], table[pos + 7]]);
+                if (flags & 0x03) != 0 {
+                    summary.enabled_cpus = summary.enabled_cpus.saturating_add(1);
+                }
+            }
+            1 if elen >= 12 => {
+                if summary.io_apic_count == 0 {
+                    summary.io_apic_addr = u32::from_le_bytes([table[pos + 4], table[pos + 5], table[pos + 6], table[pos + 7]]);
+                }
+                summary.io_apic_count = summary.io_apic_count.saturating_add(1);
+            }
+            2 if elen >= 10 => {
+                summary.iso_count = summary.iso_count.saturating_add(1);
+            }
+            5 if elen >= 12 => {
+                summary.lapic_addr = u64::from_le_bytes([
+                    table[pos + 4], table[pos + 5], table[pos + 6], table[pos + 7],
+                    table[pos + 8], table[pos + 9], table[pos + 10], table[pos + 11],
+                ]);
+            }
+            _ => {}
+        }
+        pos += elen;
+    }
+    Some(summary)
+}
+
+/// Self-test for ACPI MADT multicore Local APIC, IO APIC & ISO parsing + corruption guard.
+pub fn madt_abi_self_test() -> bool {
+    let mut t = [0u8; 82]; // 36 hdr + 8 fixed + 2*8 LAPIC + 12 IOAPIC + 10 ISO
+    t[0..4].copy_from_slice(b"APIC");
+    let tlen = t.len() as u32;
+    t[4..8].copy_from_slice(&tlen.to_le_bytes());
+    t[36..40].copy_from_slice(&0xFEE0_0000u32.to_le_bytes());
+    // CPU 0 enabled
+    t[44] = 0; t[45] = 8; t[48..52].copy_from_slice(&1u32.to_le_bytes());
+    // CPU 1 online-capable
+    t[52] = 0; t[53] = 8; t[56..60].copy_from_slice(&2u32.to_le_bytes());
+    // IO APIC @ 0xFEC0_0000
+    t[60] = 1; t[61] = 12; t[64..68].copy_from_slice(&0xFEC0_0000u32.to_le_bytes());
+    // ISO entry
+    t[72] = 2; t[73] = 10;
+    let sum: u8 = t.iter().fold(0u8, |a, &b| a.wrapping_add(b));
+    t[9] = 0u8.wrapping_sub(sum);
+
+    let ok_valid = parse_madt(&t)
+        .map(|m| {
+            m.lapic_addr == 0xFEE0_0000
+                && m.enabled_cpus == 2
+                && m.io_apic_count == 1
+                && m.io_apic_addr == 0xFEC0_0000
+                && m.iso_count == 1
+        })
+        .unwrap_or(false);
+
+    let mut bad = t;
+    bad[45] = 0; // Invalid zero entry length
+    let bs: u8 = bad.iter().enumerate().filter(|(i, _)| *i != 9).fold(0u8, |a, (_, &b)| a.wrapping_add(b));
+    bad[9] = 0u8.wrapping_sub(bs);
+    let ok_guard = parse_madt(&bad).is_none();
+
+    ok_valid && ok_guard
+}
