@@ -12,3 +12,5 @@ pub mod e1000;
 pub mod xhci;
 pub mod tigerlake;
 pub mod mmio;
+
+pub mod audio;

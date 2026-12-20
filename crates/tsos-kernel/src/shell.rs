@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.3 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.4 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.3 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.4 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -193,6 +193,20 @@ pub fn run_shell(
                     serial,
                     "[SCHED] Context switches=+{} total={} tasks={}",
                     delta, total, cnt
+                );
+            }
+            "audio" => {
+                let ok = crate::hal::x86_64::audio::self_test();
+                let div = crate::hal::x86_64::audio::pit_divisor(440);
+                crate::wm::push_term_out(if ok { "[AUDIO] HDA/PIT Ch2: PASS" } else { "[AUDIO] HDA/PIT Ch2: FAIL" });
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
+                let _ = writeln!(
+                    serial,
+                    "[AUDIO] PIT Ch2 (A4=440Hz div={}) + HDA HAL : {}",
+                    div,
+                    if ok { "PASS" } else { "FAIL" }
                 );
             }
             "help" => {
