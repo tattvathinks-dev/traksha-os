@@ -519,3 +519,46 @@ pub fn self_test() -> (bool, usize, usize) {
     let ok = w > 40 && w < 140 && area > 0 && GLYPHS.len() == 95;
     (ok, w, area)
 }
+
+/// Tests whether pixel column `col` (`0..8`) is lit in an MSB-first 8-pixel glyph row byte.
+pub fn glyph_bit_is_set(row_bits: u8, col: u8) -> bool {
+    if col >= 8 {
+        return false;
+    }
+    (row_bits & (0x80u8 >> col)) != 0
+}
+
+/// Computes total pixel width of `char_count` monospace glyphs with optional extra tracking.
+pub fn text_pixel_width(char_count: usize, glyph_w: u32, tracking: u32) -> Option<u32> {
+    if char_count == 0 {
+        return Some(0);
+    }
+    let advance = glyph_w.checked_add(tracking)?;
+    let total = (char_count as u32).checked_mul(advance)?;
+    Some(total.saturating_sub(tracking))
+}
+
+/// Computes `(cols, rows)` fitting cleanly inside a `(box_w, box_h)` viewport.
+pub fn terminal_cols_rows(box_w: u32, box_h: u32, cell_w: u32, cell_h: u32) -> Option<(u32, u32)> {
+    if cell_w == 0 || cell_h == 0 {
+        return None;
+    }
+    Some((box_w / cell_w, box_h / cell_h))
+}
+
+/// Self-test for MSB-first glyph pixel lookup, monospace width math & grid sizing guards.
+pub fn font_abi_self_test() -> bool {
+    let ok_bits = glyph_bit_is_set(0b1000_0001, 0)
+        && glyph_bit_is_set(0b1000_0001, 7)
+        && !glyph_bit_is_set(0b1000_0001, 3)
+        && !glyph_bit_is_set(0xFF, 8); // out-of-bounds col rejected
+
+    let ok_width = text_pixel_width(0, 8, 1) == Some(0)
+        && text_pixel_width(5, 8, 1) == Some(44) // 5*9 - 1
+        && text_pixel_width(10, 8, 0) == Some(80);
+
+    let ok_grid = terminal_cols_rows(1280, 720, 8, 16) == Some((160, 45))
+        && terminal_cols_rows(800, 600, 0, 16).is_none();
+
+    ok_bits && ok_width && ok_grid
+}
