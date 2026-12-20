@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.35 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.36 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.35 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.36 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -411,6 +411,9 @@ pub fn run_shell(
             let n = crate::hal::x86_64::xhci::scan_root_ports(pci_devs, mem, profile.hhdm_offset, &mut serial);
                 let _ = crate::hal::x86_64::xhci::init_and_noop(pci_devs, mem, profile.hhdm_offset, &mut serial);
             let _ = writeln!(serial, "  Total connected USB devices: {}", n);
+            let trb_ok = crate::hal::x86_64::xhci::trb_abi_self_test();
+            crate::wm::push_term_out(if trb_ok { "[XHCI] 16B TRB + PORTSC PASS" } else { "[XHCI] 16B TRB + PORTSC FAIL" });
+            let _ = writeln!(serial, "  [XHCI] 16B TRB & PORTSC ABI : {}", if trb_ok { "PASS" } else { "FAIL" });
         }
         "syscall" => {
             let ver = crate::usermode::tsos_syscall_dispatch(crate::ipc::SYS_ABI_VERSION);

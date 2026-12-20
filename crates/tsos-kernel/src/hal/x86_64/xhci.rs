@@ -743,3 +743,99 @@ pub fn init_and_noop<W: Write>(
         d_ok
     }
 }
+
+/// Standard xHCI 1.2 TRB Type IDs & Completion Code constants.
+pub const XHCI_TRB_LINK: u32 = 6;
+pub const XHCI_TRB_ENABLE_SLOT: u32 = 9;
+pub const XHCI_TRB_ADDRESS_DEVICE: u32 = 11;
+pub const XHCI_TRB_NOOP_CMD: u32 = 23;
+pub const XHCI_TRB_CC_SUCCESS: u8 = 1;
+
+/// Standard 16-byte xHCI Transfer Request Block (TRB).
+#[repr(C, align(16))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct XhciTrb {
+    pub param: u64,
+    pub status: u32,
+    pub ctrl: u32,
+}
+
+impl XhciTrb {
+    /// Constructs a Command TRB with `trb_type` (bits 15:10) and producer `cycle` bit.
+    pub const fn new_cmd(trb_type: u32, cycle: bool) -> Self {
+        Self {
+            param: 0,
+            status: 0,
+            ctrl: ((trb_type & 0x3F) << 10) | (cycle as u32),
+        }
+    }
+
+    /// Constructs a Link TRB pointing to `target_phys` with optional Toggle Cycle (TC) bit.
+    pub const fn new_link(target_phys: u64, toggle_cycle: bool, cycle: bool) -> Self {
+        Self {
+            param: target_phys & !0x0F,
+            status: 0,
+            ctrl: ((XHCI_TRB_LINK & 0x3F) << 10) | ((toggle_cycle as u32) << 1) | (cycle as u32),
+        }
+    }
+
+    pub const fn trb_type(&self) -> u32 {
+        (self.ctrl >> 10) & 0x3F
+    }
+
+    pub const fn cycle_bit(&self) -> bool {
+        (self.ctrl & 1) != 0
+    }
+
+    pub const fn toggle_cycle(&self) -> bool {
+        (self.ctrl & 0x02) != 0
+    }
+
+    pub const fn completion_code(&self) -> u8 {
+        ((self.status >> 24) & 0xFF) as u8
+    }
+}
+
+/// Decoded xHCI `PORTSC` root hub port status register bits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PortScStatus {
+    pub connected: bool,
+    pub enabled: bool,
+    pub reset: bool,
+    pub speed_id: u8,
+}
+
+impl PortScStatus {
+    pub const fn decode(raw: u32) -> Self {
+        Self {
+            connected: (raw & (1 << 0)) != 0,
+            enabled: (raw & (1 << 1)) != 0,
+            reset: (raw & (1 << 4)) != 0,
+            speed_id: ((raw >> 10) & 0x0F) as u8,
+        }
+    }
+}
+
+/// Self-test for xHCI 16B TRB encoding, Link TC bit, completion code & PORTSC decoding.
+pub fn trb_abi_self_test() -> bool {
+    let ok_size = core::mem::size_of::<XhciTrb>() == 16;
+
+    let en = XhciTrb::new_cmd(XHCI_TRB_ENABLE_SLOT, true);
+    let ok_cmd = en.trb_type() == XHCI_TRB_ENABLE_SLOT && en.cycle_bit();
+
+    let link = XhciTrb::new_link(0x0020_0005, true, false);
+    let ok_link = link.param == 0x0020_0000
+        && link.trb_type() == XHCI_TRB_LINK
+        && link.toggle_cycle()
+        && !link.cycle_bit();
+
+    let mut ev = XhciTrb::new_cmd(XHCI_TRB_NOOP_CMD, true);
+    ev.status = (XHCI_TRB_CC_SUCCESS as u32) << 24;
+    let ok_cc = ev.completion_code() == XHCI_TRB_CC_SUCCESS;
+
+    let ps = PortScStatus::decode(0x0000_1003); // Speed=4 (SuperSpeed), CCS=1, PED=1
+    let ok_ps = ps.connected && ps.enabled && !ps.reset && ps.speed_id == 4;
+
+    let _ = XHCI_TRB_ADDRESS_DEVICE;
+    ok_size && ok_cmd && ok_link && ok_cc && ok_ps
+}
