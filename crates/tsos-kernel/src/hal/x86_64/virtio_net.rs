@@ -268,3 +268,49 @@ impl VirtioNet {
         copied
     }
 }
+
+/// Standard VirtIO 1.0 split-virtqueue descriptor flags.
+pub const VIRTQ_DESC_F_NEXT: u16 = 1;
+
+/// Encodes a 16-byte VirtIO split-virtqueue descriptor (`addr`, `len`, `flags`, `next`).
+pub fn encode_virtq_desc(addr: u64, len: u32, flags: u16, next: u16) -> Option<[u8; 16]> {
+    if len == 0 {
+        return None;
+    }
+    if (flags & VIRTQ_DESC_F_NEXT) == 0 && next != 0 {
+        return None;
+    }
+    let mut d = [0u8; 16];
+    d[0..8].copy_from_slice(&addr.to_le_bytes());
+    d[8..12].copy_from_slice(&len.to_le_bytes());
+    d[12..14].copy_from_slice(&flags.to_le_bytes());
+    d[14..16].copy_from_slice(&next.to_le_bytes());
+    Some(d)
+}
+
+/// Validates a VirtIO-Net TX/RX queue size (must be a power of two within `2..=32768`).
+pub fn is_virtq_size_valid(qsize: u16) -> bool {
+    qsize >= 2 && qsize.is_power_of_two() && qsize <= 32_768
+}
+
+/// Self-test for VirtIO-Net 16-byte virtqueue descriptor encoding & queue-size guards.
+pub fn virtio_abi_self_test() -> bool {
+    let ok_desc = encode_virtq_desc(0x0020_0000, 1514, VIRTQ_DESC_F_NEXT | VIRTQ_DESC_F_WRITE, 1)
+        .map(|d| {
+            u64::from_le_bytes([d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]]) == 0x0020_0000
+                && u32::from_le_bytes([d[8], d[9], d[10], d[11]]) == 1514
+                && u16::from_le_bytes([d[12], d[13]]) == (VIRTQ_DESC_F_NEXT | VIRTQ_DESC_F_WRITE)
+                && u16::from_le_bytes([d[14], d[15]]) == 1
+        })
+        .unwrap_or(false);
+
+    let ok_guard = encode_virtq_desc(0x0020_0000, 0, 0, 0).is_none()
+        && encode_virtq_desc(0x0020_0000, 64, 0, 2).is_none(); // next set without NEXT flag
+
+    let ok_qsize = is_virtq_size_valid(256)
+        && is_virtq_size_valid(2)
+        && !is_virtq_size_valid(0)
+        && !is_virtq_size_valid(100); // not power of 2
+
+    ok_desc && ok_guard && ok_qsize
+}
