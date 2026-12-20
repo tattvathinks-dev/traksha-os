@@ -147,6 +147,7 @@ const TERM_COLS: usize = 42;
 static TERM_COUNT: AtomicU32 = AtomicU32::new(0);
 static mut TERM_HIST: [[u8; TERM_COLS]; TERM_ROWS] = [[0u8; TERM_COLS]; TERM_ROWS];
 static mut TERM_LEN: [usize; TERM_ROWS] = [0usize; TERM_ROWS];
+static mut TERM_IS_OUT: [bool; TERM_ROWS] = [false; TERM_ROWS];
 
 pub fn push_term_line(line: &str) {
     let idx = (TERM_COUNT.fetch_add(1, Ordering::Relaxed) as usize) % TERM_ROWS;
@@ -156,7 +157,30 @@ pub fn push_term_line(line: &str) {
         TERM_HIST[idx] = [0u8; TERM_COLS];
         TERM_HIST[idx][..n].copy_from_slice(&bytes[..n]);
         TERM_LEN[idx] = n;
+        TERM_IS_OUT[idx] = false;
     }
+}
+
+pub fn push_term_out(line: &str) {
+    let idx = (TERM_COUNT.fetch_add(1, Ordering::Relaxed) as usize) % TERM_ROWS;
+    let bytes = line.as_bytes();
+    let n = bytes.len().min(TERM_COLS);
+    unsafe {
+        TERM_HIST[idx] = [0u8; TERM_COLS];
+        TERM_HIST[idx][..n].copy_from_slice(&bytes[..n]);
+        TERM_LEN[idx] = n;
+        TERM_IS_OUT[idx] = true;
+    }
+}
+
+pub fn term_is_output(slot: usize) -> bool {
+    let total = TERM_COUNT.load(Ordering::Relaxed) as usize;
+    let show = total.min(TERM_ROWS);
+    if slot >= show {
+        return false;
+    }
+    let idx = (total - show + slot) % TERM_ROWS;
+    unsafe { TERM_IS_OUT[idx] }
 }
 
 pub fn term_count() -> u32 {

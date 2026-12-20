@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.1 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.1 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     let mut buf = [0u8; 128];
@@ -83,10 +83,6 @@ pub fn run_shell(
                 0x08 | 0x7F => {
                     if len > 0 {
                         len -= 1;
-                        crate::wm::set_term_live(&buf[..len]);
-                        if crate::wm::active_app() == crate::wm::AppId::Terminal {
-                            let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
-                        }
                         crate::wm::set_term_live(&buf[..len]);
                         if crate::wm::active_app() == crate::wm::AppId::Terminal {
                             let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
@@ -138,6 +134,7 @@ pub fn run_shell(
                         let cnt = vfs.list().count();
                         crate::wm::sync_fs_ui(cnt, vfs.read_only);
                         let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        crate::wm::push_term_out("[FS] Mode -> RO GUARD");
                         let _ = writeln!(
                             serial,
                             "[FS] Mode=RO GUARD Files={} Redraw={}",
@@ -149,6 +146,7 @@ pub fn run_shell(
                         let cnt = vfs.list().count();
                         crate::wm::sync_fs_ui(cnt, vfs.read_only);
                         let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        crate::wm::push_term_out("[FS] Mode -> RW TEST");
                         let _ = writeln!(
                             serial,
                             "[FS] Mode=RW Files={} Redraw={}",
@@ -160,6 +158,7 @@ pub fn run_shell(
                         let cnt = vfs.list().count();
                         crate::wm::sync_fs_ui(cnt, vfs.read_only);
                         let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        crate::wm::push_term_out(if ok { "[FS] RW+Append+RO-Guard: PASS" } else { "[FS] RW+Append+RO-Guard: FAIL" });
                         let _ = writeln!(
                             serial,
                             "[FS] TSFS0002 RW + Append + RO-Guard : {} (backend={}, mode={}, files={})",
@@ -172,6 +171,7 @@ pub fn run_shell(
                 }
             }
             "help" => {
+                crate::wm::push_term_out("help ls df net fsguard mouse wm");
                 let msg = "Commands: http [host] - dns <host> - ping [ip] - date - sched-demo - ps - net - hw | lspci | storage | ahci-read/ahci-write | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - tasks - sysinfo - mem - clear - reboot | shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }

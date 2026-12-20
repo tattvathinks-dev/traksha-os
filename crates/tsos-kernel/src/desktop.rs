@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v8.0.0";
+    let status_right = "x86_64  |  v8.0.1";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -356,10 +356,14 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     font::draw_text(&mut srf, tx + 6, ly + 198, "[IPC] 8-Endpoint Mailboxes : PASS", 0xE2_E8_F0);
                 } else {
                     for slot in 0..4usize {
-                        if let Some(cmd_line) = crate::wm::term_recent(slot) {
+                        if let Some(line) = crate::wm::term_recent(slot) {
                             let ry = ly + 124 + (slot as isize) * 24;
-                            font::draw_text(&mut srf, tx + 6, ry, "tsos>", 0x34_D3_99);
-                            font::draw_text(&mut srf, tx + 54, ry, cmd_line, 0xE2_E8_F0);
+                            if crate::wm::term_is_output(slot) {
+                                font::draw_text(&mut srf, tx + 10, ry, line, 0x93_C5_FD);
+                            } else {
+                                font::draw_text(&mut srf, tx + 6, ry, "tsos>", 0x34_D3_99);
+                                font::draw_text(&mut srf, tx + 54, ry, line, 0xE2_E8_F0);
+                            }
                         }
                     }
                 }
