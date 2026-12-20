@@ -439,3 +439,51 @@ pub fn http_get(
 
     Ok(written)
 }
+
+/// Returns `true` if `mask` is a contiguous IPv4 netmask (e.g. `255.255.255.0`).
+pub fn is_valid_subnet_mask(mask: [u8; 4]) -> bool {
+    let m = u32::from_be_bytes(mask);
+    if m == 0 {
+        return false;
+    }
+    let inv = !m;
+    inv.wrapping_add(1) & inv == 0
+}
+
+/// Returns `true` if `a` and `b` share the same IPv4 network prefix under `mask`.
+pub fn is_same_ipv4_subnet(a: [u8; 4], b: [u8; 4], mask: [u8; 4]) -> Option<bool> {
+    if !is_valid_subnet_mask(mask) {
+        return None;
+    }
+    let ma = u32::from_be_bytes(a) & u32::from_be_bytes(mask);
+    let mb = u32::from_be_bytes(b) & u32::from_be_bytes(mask);
+    Some(ma == mb)
+}
+
+/// Computes the IPv4 directed broadcast address for `(ip, mask)`.
+pub fn ipv4_directed_broadcast(ip: [u8; 4], mask: [u8; 4]) -> Option<[u8; 4]> {
+    if !is_valid_subnet_mask(mask) {
+        return None;
+    }
+    let bcast = u32::from_be_bytes(ip) | !u32::from_be_bytes(mask);
+    Some(bcast.to_be_bytes())
+}
+
+/// Self-test for IPv4 contiguous subnet-mask validation, same-LAN check & broadcast math.
+pub fn net_cidr_self_test() -> bool {
+    let m24 = [255, 255, 255, 0];
+    let ok_mask = is_valid_subnet_mask(m24)
+        && is_valid_subnet_mask([255, 255, 240, 0])
+        && is_valid_subnet_mask([255, 255, 255, 255])
+        && !is_valid_subnet_mask([0, 0, 0, 0])
+        && !is_valid_subnet_mask([255, 0, 255, 0]); // non-contiguous
+
+    let ok_lan = is_same_ipv4_subnet([192, 168, 1, 10], [192, 168, 1, 200], m24) == Some(true)
+        && is_same_ipv4_subnet([192, 168, 1, 10], [192, 168, 2, 10], m24) == Some(false)
+        && is_same_ipv4_subnet([10, 0, 0, 1], [10, 0, 0, 2], [255, 0, 255, 0]).is_none();
+
+    let ok_bcast = ipv4_directed_broadcast([192, 168, 1, 42], m24) == Some([192, 168, 1, 255])
+        && ipv4_directed_broadcast([10, 0, 0, 1], [255, 0, 255, 0]).is_none();
+
+    ok_mask && ok_lan && ok_bcast
+}
