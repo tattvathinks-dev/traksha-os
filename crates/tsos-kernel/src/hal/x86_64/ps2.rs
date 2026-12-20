@@ -89,3 +89,66 @@ fn scancode_to_ascii(sc: u8, shift: bool) -> Option<u8> {
     };
     Some(ch)
 }
+
+/// Decoded standard 3-byte PS/2 mouse packet (with screen-space +Y down sign convention).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Ps2MousePacket {
+    pub left: bool,
+    pub right: bool,
+    pub middle: bool,
+    pub dx: i16,
+    pub dy: i16,
+}
+
+/// Validates sync bit (bit 3) and decodes a 3-byte PS/2 mouse packet, rejecting overflowed packets.
+pub fn decode_ps2_mouse_packet(pkt: [u8; 3]) -> Option<Ps2MousePacket> {
+    let flags = pkt[0];
+    // Bit 3 must always be 1; bits 6/7 indicate X/Y overflow (drop corrupted packet)
+    if (flags & 0x08) == 0 || (flags & 0xC0) != 0 {
+        return None;
+    }
+    let dx_raw = if (flags & 0x10) != 0 {
+        (pkt[1] as u16 | 0xFF00) as i16
+    } else {
+        pkt[1] as i16
+    };
+    let dy_ps2 = if (flags & 0x20) != 0 {
+        (pkt[2] as u16 | 0xFF00) as i16
+    } else {
+        pkt[2] as i16
+    };
+    Some(Ps2MousePacket {
+        left: (flags & 0x01) != 0,
+        right: (flags & 0x02) != 0,
+        middle: (flags & 0x04) != 0,
+        dx: dx_raw,
+        dy: dy_ps2.saturating_neg(), // Convert PS/2 +Y up -> framebuffer +Y down
+    })
+}
+
+/// Applies `(dx, dy)` to `(cur_x, cur_y)` and clamps strictly inside `0..screen_w`, `0..screen_h`.
+pub fn clamp_cursor_pos(cur_x: u32, cur_y: u32, dx: i16, dy: i16, screen_w: u32, screen_h: u32) -> (u32, u32) {
+    if screen_w == 0 || screen_h == 0 {
+        return (0, 0);
+    }
+    let nx = (cur_x as i64 + dx as i64).clamp(0, (screen_w - 1) as i64) as u32;
+    let ny = (cur_y as i64 + dy as i64).clamp(0, (screen_h - 1) as i64) as u32;
+    (nx, ny)
+}
+
+/// Self-test for PS/2 3-byte mouse decoding, sync/overflow guards & cursor clamping.
+pub fn ps2_mouse_self_test() -> bool {
+    // Left click + dx=+12 + dy_ps2=-5 (screen dy=+5)
+    let ok_pkt = decode_ps2_mouse_packet([0x29, 12, 0xFB])
+        == Some(Ps2MousePacket { left: true, right: false, middle: false, dx: 12, dy: 5 });
+
+    // Missing sync bit (bit 3) or overflow bit (bit 6/7) rejected
+    let ok_guard = decode_ps2_mouse_packet([0x00, 1, 1]).is_none()
+        && decode_ps2_mouse_packet([0x48, 1, 1]).is_none()
+        && decode_ps2_mouse_packet([0x88, 1, 1]).is_none();
+
+    let ok_clamp = clamp_cursor_pos(5, 10, -20, 900, 1280, 720) == (0, 719)
+        && clamp_cursor_pos(1275, 0, 50, -5, 1280, 720) == (1279, 0);
+
+    ok_pkt && ok_guard && ok_clamp
+}
