@@ -240,3 +240,21 @@ pub fn gfx_abi_self_test() -> bool {
 
     ok_blend && ok_clip && ok_union
 }
+
+/// Computes a deterministic IEEE CRC-32 fingerprint for a compositor damage rectangle.
+pub fn damage_rect_crc32(rect: BlitRect) -> u32 {
+    let mut raw = [0u8; 16];
+    raw[0..4].copy_from_slice(&(rect.x as i32).to_le_bytes());
+    raw[4..8].copy_from_slice(&(rect.y as i32).to_le_bytes());
+    raw[8..12].copy_from_slice(&(rect.w as u32).to_le_bytes());
+    raw[12..16].copy_from_slice(&(rect.h as u32).to_le_bytes());
+    tsos_identity::crc32_ieee(&raw)
+}
+
+/// Self-test proving `gfx.rs` fingerprints dirty rects deterministically via `tsos_identity::crc32_ieee`.
+pub fn gfx_dirty_digest_self_test() -> bool {
+    let r1 = BlitRect { x: 10, y: 20, w: 300, h: 120 };
+    let r2 = BlitRect { x: 10, y: 20, w: 301, h: 120 };
+    damage_rect_crc32(r1) == damage_rect_crc32(r1)
+        && damage_rect_crc32(r1) != damage_rect_crc32(r2)
+}

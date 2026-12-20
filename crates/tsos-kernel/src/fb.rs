@@ -420,3 +420,31 @@ pub fn fb_abi_self_test() -> bool {
 
     ok_off && ok_pack
 }
+
+/// Returns an overflow-safe `AddrSpan` covering a framebuffer of `height * pitch` bytes.
+pub const fn fb_surface_span_safe(base: u64, height: u32, pitch: u32) -> Option<tsos_identity::AddrSpan> {
+    if base == 0 {
+        return None;
+    }
+    let Some(bytes) = (height as u64).checked_mul(pitch as u64) else {
+        return None;
+    };
+    tsos_identity::AddrSpan::new(base, bytes)
+}
+
+/// Returns the ceiling 4 KiB page count required to map a `height * pitch` framebuffer.
+pub const fn fb_page_count(height: u32, pitch: u32) -> Option<u64> {
+    let Some(bytes) = (height as u64).checked_mul(pitch as u64) else {
+        return None;
+    };
+    tsos_identity::page_count_u64(bytes)
+}
+
+/// Self-test proving `fb.rs` computes surface bounds & page counts via `tsos_identity`.
+pub fn fb_span_wired_self_test() -> bool {
+    fb_surface_span_safe(0xE000_0000, 720, 5120).is_some()
+        && fb_surface_span_safe(0, 720, 5120).is_none()
+        && fb_surface_span_safe(0xE000_0000, 0, 5120).is_none()
+        && fb_page_count(1080, 7680) == Some(2025)
+        && fb_page_count(1, 1) == Some(1)
+}
