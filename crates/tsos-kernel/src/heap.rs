@@ -93,3 +93,70 @@ unsafe impl GlobalAlloc for KernelHeap {
 
     unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {}
 }
+
+/// Aligns `addr` upward to a power-of-two `align` without integer overflow.
+pub fn align_up_checked(addr: usize, align: usize) -> Option<usize> {
+    if align == 0 || !align.is_power_of_two() {
+        return None;
+    }
+    let mask = align - 1;
+    addr.checked_add(mask).map(|v| v & !mask)
+}
+
+/// Bounded bump-allocator tracker for verifying heap region invariants (`#![no_std]`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HeapBounds {
+    pub start: usize,
+    pub end: usize,
+    pub cursor: usize,
+}
+
+impl HeapBounds {
+    pub const fn new(start: usize, size: usize) -> Option<Self> {
+        match start.checked_add(size) {
+            Some(end) => Some(Self { start, end, cursor: start }),
+            None => None,
+        }
+    }
+
+    pub fn alloc_block(&mut self, size: usize, align: usize) -> Option<usize> {
+        if size == 0 {
+            return None;
+        }
+        let aligned = align_up_checked(self.cursor, align)?;
+        let next = aligned.checked_add(size)?;
+        if next > self.end {
+            return None;
+        }
+        self.cursor = next;
+        Some(aligned)
+    }
+
+    pub fn remaining(&self) -> usize {
+        self.end.saturating_sub(self.cursor)
+    }
+}
+
+/// Self-test for power-of-two checked alignment, bounded bump allocation & OOM/overflow guards.
+pub fn heap_abi_self_test() -> bool {
+    let ok_align = align_up_checked(0x1001, 16) == Some(0x1010)
+        && align_up_checked(0x1000, 16) == Some(0x1000)
+        && align_up_checked(0x1000, 3).is_none()
+        && align_up_checked(usize::MAX, 16).is_none();
+
+    let mut hb = match HeapBounds::new(0x20_0000, 64) {
+        Some(h) => h,
+        None => return false,
+    };
+    let a = hb.alloc_block(1, 1);
+    let b = hb.alloc_block(16, 16);
+    let c = hb.alloc_block(40, 1); // exceeds 64B region
+    let d = hb.alloc_block(0, 8);  // zero-size forbidden
+    let ok_bump = a == Some(0x20_0000)
+        && b == Some(0x20_0010)
+        && c.is_none()
+        && d.is_none()
+        && hb.remaining() == 32;
+
+    ok_align && ok_bump
+}
