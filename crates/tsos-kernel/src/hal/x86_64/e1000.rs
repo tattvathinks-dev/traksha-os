@@ -49,3 +49,83 @@ pub fn probe<W: Write>(pci_devs: &[PciDevice], hhdm: u64, out: &mut W) -> usize 
     }
     count
 }
+
+/// Number of descriptors in each Intel e1000 RX/TX ring (must be multiple of 8).
+pub const RING_SIZE: usize = 32;
+
+/// Intel e1000 Legacy Receive Descriptor (16 bytes, hardware ABI).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct RxDesc {
+    pub buffer_addr: u64,
+    pub length: u16,
+    pub checksum: u16,
+    pub status: u8,
+    pub errors: u8,
+    pub special: u16,
+}
+
+impl RxDesc {
+    pub const fn empty() -> Self {
+        Self { buffer_addr: 0, length: 0, checksum: 0, status: 0, errors: 0, special: 0 }
+    }
+    pub const fn descriptor_done(&self) -> bool {
+        (self.status & 0x01) != 0
+    }
+}
+
+/// Intel e1000 Legacy Transmit Descriptor (16 bytes, hardware ABI).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct TxDesc {
+    pub buffer_addr: u64,
+    pub length: u16,
+    pub cso: u8,
+    pub cmd: u8,
+    pub status: u8,
+    pub css: u8,
+    pub special: u16,
+}
+
+impl TxDesc {
+    pub const CMD_EOP: u8 = 1 << 0;
+    pub const CMD_IFCS: u8 = 1 << 1;
+    pub const CMD_RS: u8 = 1 << 3;
+
+    pub const fn empty() -> Self {
+        Self { buffer_addr: 0, length: 0, cso: 0, cmd: 0, status: 0, css: 0, special: 0 }
+    }
+    pub const fn prepare(buffer_addr: u64, length: u16) -> Self {
+        Self {
+            buffer_addr,
+            length,
+            cso: 0,
+            cmd: Self::CMD_EOP | Self::CMD_IFCS | Self::CMD_RS,
+            status: 0,
+            css: 0,
+            special: 0,
+        }
+    }
+    pub const fn transmit_done(&self) -> bool {
+        (self.status & 0x01) != 0
+    }
+}
+
+/// Advances a descriptor ring index modulo RING_SIZE.
+pub const fn next_ring_idx(idx: usize) -> usize {
+    (idx + 1) % RING_SIZE
+}
+
+/// Pure ABI & ring-logic self-test (zero MMIO/DMA writes — safe on bare metal).
+pub fn ring_self_test() -> bool {
+    let rx = RxDesc::empty();
+    let tx = TxDesc::prepare(0x1000, 64);
+    core::mem::size_of::<RxDesc>() == 16
+        && core::mem::size_of::<TxDesc>() == 16
+        && RING_SIZE % 8 == 0
+        && !rx.descriptor_done()
+        && !tx.transmit_done()
+        && tx.cmd == (TxDesc::CMD_EOP | TxDesc::CMD_IFCS | TxDesc::CMD_RS)
+        && next_ring_idx(RING_SIZE - 1) == 0
+        && next_ring_idx(0) == 1
+}
