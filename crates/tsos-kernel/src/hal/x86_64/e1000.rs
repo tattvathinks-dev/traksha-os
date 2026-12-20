@@ -320,3 +320,103 @@ pub fn frame_self_test() -> bool {
     ok_arp && ok_short && ok_clear && aligned
 }
 
+
+pub const IP_PROTO_ICMP: u8 = 1;
+
+/// Computes RFC 1071 one's-complement Internet checksum.
+pub fn internet_checksum(data: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    let mut i = 0usize;
+    while i + 1 < data.len() {
+        sum += u16::from_be_bytes([data[i], data[i + 1]]) as u32;
+        i += 2;
+    }
+    if i < data.len() {
+        sum += (data[i] as u32) << 8;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+/// Encodes a 20-byte RFC 791 IPv4 header + payload into `out`, returning total length.
+pub fn encode_ipv4_packet(
+    out: &mut [u8],
+    src_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    proto: u8,
+    payload: &[u8],
+) -> Option<usize> {
+    let total = 20 + payload.len();
+    if total > out.len() || total > u16::MAX as usize {
+        return None;
+    }
+    out[0] = 0x45; // IPv4, IHL = 5 (20 bytes)
+    out[1] = 0x00; // DSCP/ECN
+    out[2..4].copy_from_slice(&(total as u16).to_be_bytes());
+    out[4..6].copy_from_slice(&1u16.to_be_bytes()); // Identification
+    out[6..8].copy_from_slice(&0x4000u16.to_be_bytes()); // Don't Fragment
+    out[8] = 64; // TTL
+    out[9] = proto;
+    out[10..12].copy_from_slice(&[0, 0]);
+    out[12..16].copy_from_slice(&src_ip);
+    out[16..20].copy_from_slice(&dst_ip);
+    let csum = internet_checksum(&out[0..20]);
+    out[10..12].copy_from_slice(&csum.to_be_bytes());
+    out[20..total].copy_from_slice(payload);
+    Some(total)
+}
+
+/// Encodes an RFC 792 ICMP Echo Request (Type 8, Code 0) into `out`.
+pub fn encode_icmp_echo_request(out: &mut [u8], id: u16, seq: u16, payload: &[u8]) -> Option<usize> {
+    let total = 8 + payload.len();
+    if total > out.len() {
+        return None;
+    }
+    out[0] = 8; // Echo Request
+    out[1] = 0; // Code 0
+    out[2..4].copy_from_slice(&[0, 0]);
+    out[4..6].copy_from_slice(&id.to_be_bytes());
+    out[6..8].copy_from_slice(&seq.to_be_bytes());
+    out[8..total].copy_from_slice(payload);
+    let csum = internet_checksum(&out[0..total]);
+    out[2..4].copy_from_slice(&csum.to_be_bytes());
+    Some(total)
+}
+
+/// Encodes a complete Ethernet II -> IPv4 -> ICMP Echo Request wire frame into `out`.
+pub fn encode_eth_icmp_ping(
+    out: &mut [u8],
+    dst_mac: [u8; 6],
+    src_mac: [u8; 6],
+    src_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    id: u16,
+    seq: u16,
+    payload: &[u8],
+) -> Option<usize> {
+    let mut icmp_buf = [0u8; 128];
+    let icmp_len = encode_icmp_echo_request(&mut icmp_buf, id, seq, payload)?;
+    let mut ip_buf = [0u8; 160];
+    let ip_len = encode_ipv4_packet(&mut ip_buf, src_ip, dst_ip, IP_PROTO_ICMP, &icmp_buf[..icmp_len])?;
+    encode_eth_frame(out, dst_mac, src_mac, ETH_TYPE_IPV4, &ip_buf[..ip_len])
+}
+
+/// Pure software self-test verifying RFC 1071/791/792 wire checksums end-to-end.
+pub fn l3_self_test() -> bool {
+    let mut frame = [0u8; PKT_BUF_SIZE];
+    let src_mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    let dst_mac = [0x52, 0x55, 0x0A, 0x00, 0x02, 0x02];
+    let n = encode_eth_icmp_ping(&mut frame, dst_mac, src_mac, [10, 0, 2, 15], [10, 0, 2, 2], 1, 1, b"TSOS");
+    let expected = 14 + 20 + 8 + 4;
+    if n != Some(expected) {
+        return false;
+    }
+    let ok_eth = parse_ethertype(&frame[..expected]) == Some(ETH_TYPE_IPV4);
+    let ok_ip_csum = internet_checksum(&frame[14..34]) == 0;
+    let ok_icmp_csum = internet_checksum(&frame[34..expected]) == 0;
+    let ok_ip_ver = frame[14] == 0x45 && frame[23] == IP_PROTO_ICMP;
+    let ok_bounds = encode_ipv4_packet(&mut [0u8; 10], [0; 4], [0; 4], IP_PROTO_ICMP, &[]).is_none();
+    ok_eth && ok_ip_csum && ok_icmp_csum && ok_ip_ver && ok_bounds
+}
