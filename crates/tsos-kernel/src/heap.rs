@@ -160,3 +160,25 @@ pub fn heap_abi_self_test() -> bool {
 
     ok_align && ok_bump
 }
+
+/// Overflow-safe heap region validation backed by `tsos_identity::AddrSpan`.
+pub const fn heap_span_safe(base: u64, size: u64) -> Option<tsos_identity::AddrSpan> {
+    if base == 0 {
+        return None;
+    }
+    tsos_identity::AddrSpan::new(base, size)
+}
+
+/// Overflow-safe power-of-two heap alignment backed by `tsos_identity::align_up_u64`.
+pub const fn align_up_heap_u64(addr: u64, align: u64) -> Option<u64> {
+    tsos_identity::align_up_u64(addr, align)
+}
+
+/// Self-test proving `heap.rs` delegates span & alignment checks to `tsos_identity`.
+pub fn heap_align_wired_self_test() -> bool {
+    heap_span_safe(0x20_0000, 0x10_0000).is_some()
+        && heap_span_safe(0, 4096).is_none()
+        && heap_span_safe(u64::MAX - 8, 64).is_none()
+        && align_up_heap_u64(0x20_0001, 16) == Some(0x20_0010)
+        && align_up_heap_u64(u64::MAX, 16).is_none()
+}

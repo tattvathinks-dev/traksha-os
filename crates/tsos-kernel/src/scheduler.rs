@@ -206,3 +206,52 @@ pub fn sched_fsm_self_test() -> bool {
 
     ok_spawn && ok_rot1 && ok_bw
 }
+
+/// Round-robin scheduler coupled with O(1) `TaskSlotPool` PID allocation/reclaim.
+pub struct ManagedScheduler<const N: usize> {
+    pool: crate::task::TaskSlotPool,
+    rr: RrQueue<N>,
+}
+
+impl<const N: usize> ManagedScheduler<N> {
+    pub const fn new() -> Self {
+        Self {
+            pool: crate::task::TaskSlotPool::new(),
+            rr: RrQueue::new(),
+        }
+    }
+
+    /// Allocates a non-zero PID from `TaskSlotPool` and enqueues it on the round-robin queue.
+    pub fn spawn_managed(&mut self, priority: u8) -> Option<u32> {
+        let raw = self.pool.alloc_tid()?;
+        let pid = raw.checked_add(1)?;
+        if self.rr.spawn(pid, priority).is_some() {
+            Some(pid)
+        } else {
+            let _ = self.pool.free_tid(raw);
+            None
+        }
+    }
+
+    pub fn next_pid(&mut self) -> Option<u32> {
+        self.rr.pick_next()
+    }
+
+    pub fn active_tids(&self) -> u32 {
+        self.pool.active_count()
+    }
+}
+
+/// Self-test proving `scheduler.rs` integrates `TaskSlotPool` with `RrQueue`.
+pub fn sched_pool_wired_self_test() -> bool {
+    let mut ms: ManagedScheduler<4> = ManagedScheduler::new();
+    let Some(p1) = ms.spawn_managed(2) else { return false; };
+    let Some(p2) = ms.spawn_managed(2) else { return false; };
+    p1 != p2
+        && p1 >= 1
+        && p2 >= 1
+        && ms.active_tids() == 2
+        && ms.next_pid() == Some(p1)
+        && ms.next_pid() == Some(p2)
+        && ms.next_pid() == Some(p1)
+}
