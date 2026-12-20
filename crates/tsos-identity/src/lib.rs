@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.91";
+pub const VERSION: &str = "8.0.92";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.91")
+    is_valid_semver("8.0.92")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.91")
+        && !is_valid_semver("v8.0.92")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -392,4 +392,53 @@ pub fn identity_span_guard_self_test() -> bool {
     let ok_sub = a.contains_span(sub) && !a.contains_span(b);
     let ok_ov = a.overlaps(b) && !a.overlaps(c) && b.overlaps(c);
     bad_empty && bad_ovf && ok_addr && ok_sub && ok_ov
+}
+
+/// Minimum usable RAM (MiB) and CPU count required for Compute boot mode.
+pub const TSOS_COMPUTE_MIN_RAM_MIB: u64 = 512;
+pub const TSOS_COMPUTE_MIN_CPUS: u64 = 2;
+
+/// Canonical cross-arch device boot tier (zero device discrimination policy).
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SharedBootMode {
+    Embedded = 0,
+    Compute = 1,
+}
+
+impl SharedBootMode {
+    /// Classifies hardware as `Embedded` when RAM < 512 MiB OR CPUs <= 1, else `Compute`.
+    pub const fn classify(usable_ram_mib: u64, cpu_count: u64) -> Self {
+        if usable_ram_mib < TSOS_COMPUTE_MIN_RAM_MIB || cpu_count < TSOS_COMPUTE_MIN_CPUS {
+            Self::Embedded
+        } else {
+            Self::Compute
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Embedded => "Embedded",
+            Self::Compute => "Compute",
+        }
+    }
+
+    pub const fn allows_network(self) -> bool {
+        matches!(self, Self::Compute)
+    }
+}
+
+/// Self-test for shared cross-arch Embedded vs. Compute boot-mode classification.
+pub fn identity_boot_tier_self_test() -> bool {
+    let ok_emb = SharedBootMode::classify(256, 4) == SharedBootMode::Embedded
+        && SharedBootMode::classify(511, 2) == SharedBootMode::Embedded
+        && SharedBootMode::classify(1024, 1) == SharedBootMode::Embedded
+        && SharedBootMode::classify(0, 0) == SharedBootMode::Embedded
+        && !SharedBootMode::Embedded.allows_network()
+        && SharedBootMode::Embedded.as_str() == "Embedded";
+    let ok_cmp = SharedBootMode::classify(512, 2) == SharedBootMode::Compute
+        && SharedBootMode::classify(8192, 8) == SharedBootMode::Compute
+        && SharedBootMode::Compute.allows_network()
+        && SharedBootMode::Compute.as_str() == "Compute";
+    ok_emb && ok_cmp
 }
