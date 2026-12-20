@@ -154,3 +154,89 @@ pub fn self_test() -> (bool, usize, u32) {
     let ok = blend_ok && !surf.dirty.is_empty() && surf.dirty.x1 == 64 && surf.dirty.y1 == 32;
     (ok, area, mid)
 }
+
+/// Axis-aligned pixel rectangle for clipped compositing & dirty-region tracking.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct BlitRect {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// Blends `fg` over `bg` RGB888 (`0x00RRGGBB`) using integer `alpha` (`0..=255`).
+pub fn blend_rgb888(fg: u32, bg: u32, alpha: u8) -> u32 {
+    if alpha == 0 {
+        return bg & 0x00FF_FFFF;
+    }
+    if alpha == 255 {
+        return fg & 0x00FF_FFFF;
+    }
+    let a = alpha as u32;
+    let inv = 255u32 - a;
+    let fr = (fg >> 16) & 0xFF;
+    let fg_c = (fg >> 8) & 0xFF;
+    let fb = fg & 0xFF;
+    let br = (bg >> 16) & 0xFF;
+    let bg_c = (bg >> 8) & 0xFF;
+    let bb = bg & 0xFF;
+    let r = (fr * a + br * inv + 127) / 255;
+    let g = (fg_c * a + bg_c * inv + 127) / 255;
+    let b = (fb * a + bb * inv + 127) / 255;
+    (r << 16) | (g << 8) | b
+}
+
+/// Clips a signed blit rectangle safely against a `(fb_w, fb_h)` framebuffer.
+pub fn clamp_blit_rect(x: i32, y: i32, w: u32, h: u32, fb_w: u32, fb_h: u32) -> Option<BlitRect> {
+    if w == 0 || h == 0 || fb_w == 0 || fb_h == 0 {
+        return None;
+    }
+    let x0 = x.max(0) as u64;
+    let y0 = y.max(0) as u64;
+    let x1 = (x as i64 + w as i64).clamp(0, fb_w as i64) as u64;
+    let y1 = (y as i64 + h as i64).clamp(0, fb_h as i64) as u64;
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    Some(BlitRect {
+        x: x0 as u32,
+        y: y0 as u32,
+        w: (x1 - x0) as u32,
+        h: (y1 - y0) as u32,
+    })
+}
+
+/// Computes the minimal bounding rectangle covering both dirty regions `a` and `b`.
+pub fn damage_union(a: BlitRect, b: BlitRect) -> BlitRect {
+    let x0 = a.x.min(b.x);
+    let y0 = a.y.min(b.y);
+    let x1 = a.x.saturating_add(a.w).max(b.x.saturating_add(b.w));
+    let y1 = a.y.saturating_add(a.h).max(b.y.saturating_add(b.h));
+    BlitRect {
+        x: x0,
+        y: y0,
+        w: x1.saturating_sub(x0),
+        h: y1.saturating_sub(y0),
+    }
+}
+
+/// Self-test for RGB888 alpha blending, framebuffer blit clipping & damage-region union.
+pub fn gfx_abi_self_test() -> bool {
+    let ok_blend = blend_rgb888(0x00FF_0000, 0x0000_00FF, 0) == 0x0000_00FF
+        && blend_rgb888(0x00FF_0000, 0x0000_00FF, 255) == 0x00FF_0000
+        && blend_rgb888(0x00FF_0000, 0x0000_0000, 128) == 0x0080_0000;
+
+    let ok_clip = clamp_blit_rect(-10, 5, 30, 20, 1280, 720)
+        == Some(BlitRect { x: 0, y: 5, w: 20, h: 20 })
+        && clamp_blit_rect(1270, 710, 50, 50, 1280, 720)
+            == Some(BlitRect { x: 1270, y: 710, w: 10, h: 10 })
+        && clamp_blit_rect(-50, 0, 20, 20, 1280, 720).is_none();
+
+    let u = damage_union(
+        BlitRect { x: 10, y: 20, w: 30, h: 40 },
+        BlitRect { x: 25, y: 10, w: 50, h: 30 },
+    );
+    let ok_union = u == BlitRect { x: 10, y: 10, w: 65, h: 50 };
+
+    ok_blend && ok_clip && ok_union
+}
