@@ -364,3 +364,106 @@ pub fn fs_entry(slot: usize) -> Option<(&'static str, u32)> {
         Some((s, FS_ENTRY_BYTES[slot]))
     }
 }
+
+/// Top menu bar height and horizontal slot metrics (in framebuffer pixels).
+pub const TOP_BAR_HEIGHT: usize = 28;
+pub const MENU_SLOT_START_X: usize = 72;
+pub const MENU_SLOT_WIDTH: usize = 74;
+pub const TITLE_BAR_HEIGHT: usize = 28;
+
+/// Axis-aligned pixel rectangle for deterministic WM bounds and hit-testing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct UiRect {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
+impl UiRect {
+    pub const fn new(x: usize, y: usize, w: usize, h: usize) -> Self {
+        Self { x, y, w, h }
+    }
+
+    pub const fn right(self) -> usize {
+        self.x.saturating_add(self.w)
+    }
+
+    pub const fn bottom(self) -> usize {
+        self.y.saturating_add(self.h)
+    }
+
+    pub const fn contains(self, px: usize, py: usize) -> bool {
+        px >= self.x && px < self.right() && py >= self.y && py < self.bottom()
+    }
+
+    pub fn clamp_point(self, px: usize, py: usize) -> (usize, usize) {
+        let max_x = self.right().saturating_sub(1);
+        let max_y = self.bottom().saturating_sub(1);
+        (px.clamp(self.x, max_x), py.clamp(self.y, max_y))
+    }
+}
+
+/// Logical desktop hit region resolved from a pointer click `(x, y)`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HitZone {
+    MenuApp(AppId),
+    DockApp(AppId),
+    TitleBar(AppId),
+    ClientArea(AppId),
+    Desktop,
+}
+
+/// Hit-tests the 4 top menu bar app slots (`Files`, `Terminal`, `System`, `Settings`).
+pub fn menu_bar_hit_test(x: usize, y: usize) -> Option<AppId> {
+    if y >= TOP_BAR_HEIGHT || x < MENU_SLOT_START_X {
+        return None;
+    }
+    let idx = (x - MENU_SLOT_START_X) / MENU_SLOT_WIDTH;
+    if idx < APP_COUNT {
+        Some(AppId::from_u8(idx as u8))
+    } else {
+        None
+    }
+}
+
+/// Resolves click priority: Top Menu Bar -> Dock -> Active Window TitleBar -> Client -> Desktop.
+pub fn classify_click(x: usize, y: usize, cw: usize, h: usize, win: UiRect) -> HitZone {
+    if let Some(app) = menu_bar_hit_test(x, y) {
+        return HitZone::MenuApp(app);
+    }
+    if let Some(app) = dock_hit_test(x, y, cw, h) {
+        return HitZone::DockApp(app);
+    }
+    if win.contains(x, y) {
+        let app = active_app();
+        if y < win.y.saturating_add(TITLE_BAR_HEIGHT) {
+            HitZone::TitleBar(app)
+        } else {
+            HitZone::ClientArea(app)
+        }
+    } else {
+        HitZone::Desktop
+    }
+}
+
+/// Self-test for WM UiRect bounds, clamping, top menu bar slots & HitZone click priority.
+pub fn layout_self_test() -> bool {
+    let win = UiRect::new(160, 96, 640, 420);
+    let ok_rect = win.contains(160, 96)
+        && !win.contains(800, 96)
+        && win.clamp_point(50, 999) == (160, 515);
+
+    let ok_menu = menu_bar_hit_test(MENU_SLOT_START_X + 10, 12) == Some(AppId::from_u8(0))
+        && menu_bar_hit_test(MENU_SLOT_START_X + MENU_SLOT_WIDTH * 3 + 10, 12) == Some(AppId::from_u8(3))
+        && menu_bar_hit_test(MENU_SLOT_START_X + MENU_SLOT_WIDTH * 4 + 10, 12).is_none()
+        && menu_bar_hit_test(MENU_SLOT_START_X + 10, TOP_BAR_HEIGHT + 2).is_none();
+
+    let cur = active_app();
+    let ok_zone = classify_click(MENU_SLOT_START_X + 5, 10, 1024, 768, win) == HitZone::MenuApp(AppId::from_u8(0))
+        && classify_click(200, 105, 1024, 768, win) == HitZone::TitleBar(cur)
+        && classify_click(200, 200, 1024, 768, win) == HitZone::ClientArea(cur)
+        && classify_click(10, 400, 1024, 768, win) == HitZone::Desktop;
+
+    ok_rect && ok_menu && ok_zone
+}
