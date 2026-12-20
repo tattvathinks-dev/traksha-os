@@ -214,6 +214,29 @@ where
                 let status = tsos_vm::execute(name, code, &ctx, w);
                 let _ = writeln!(w, "TSVM '{}' -> {:?}", name, status);
             }
+            "selftest" => {
+                let checks: [(&str, bool); 13] = [
+                    ("identity_meta", tsos_identity::identity_abi_self_test()),
+                    ("identity_ct_fnv", tsos_identity::crypto_util_self_test()),
+                    ("identity_path_guard", tsos_identity::identity_path_guard_self_test()),
+                    ("identity_cap_guard", tsos_identity::identity_cap_guard_self_test()),
+                    ("identity_ring_spsc", tsos_identity::identity_ring_spsc_self_test()),
+                    ("identity_crc32_ieee", tsos_identity::identity_crc32_ieee_self_test()),
+                    ("identity_page_align", tsos_identity::identity_page_align_self_test()),
+                    ("identity_span_guard", tsos_identity::identity_span_guard_self_test()),
+                    ("identity_boot_tier", tsos_identity::identity_boot_tier_self_test()),
+                    ("identity_tlv_codec", tsos_identity::identity_tlv_codec_self_test()),
+                    ("identity_varint_leb128", tsos_identity::identity_varint_leb128_self_test()),
+                    ("identity_cobs_frame", tsos_identity::identity_cobs_frame_self_test()),
+                    ("identity_hex_codec", tsos_identity::identity_hex_codec_self_test()),
+                ];
+                let mut passed = 0usize;
+                for (n, ok) in checks {
+                    if ok { passed += 1; }
+                    let _ = writeln!(w, "  - {}: {}", n, if ok { "PASS" } else { "FAIL" });
+                }
+                let _ = writeln!(w, "[SELFTEST] ({}) SCORE: {}/{} {}", info.arch, passed, checks.len(), if passed == checks.len() { "PASS" } else { "FAIL" });
+            }
             "about" => {
                 let _ = writeln!(w, "{} — Hardware-adaptive, zero-discrimination OS.", ATTRIBUTION_BANNER);
             }

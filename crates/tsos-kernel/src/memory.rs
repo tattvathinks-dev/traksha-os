@@ -250,3 +250,34 @@ pub fn paging_abi_self_test() -> bool {
 
     ok_user && ok_kern && ok_hole && ok_wx
 }
+
+/// Validates a user-space mapping span: page-aligned, non-overflowing, canonical, and W^X-safe.
+pub fn validate_user_map_span(va: u64, bytes: u64, pte_flags: u64) -> bool {
+    if va == 0 || !tsos_identity::is_page_aligned_u64(va) || !tsos_identity::is_page_aligned_u64(bytes) {
+        return false;
+    }
+    let Some(span) = tsos_identity::AddrSpan::new(va, bytes) else {
+        return false;
+    };
+    let Some(end) = span.end() else {
+        return false;
+    };
+    // Canonical lower-half user VA check (both start and last byte).
+    decode_va_indices(va).is_some()
+        && decode_va_indices(end - 1).is_some()
+        && va < 0x0000_8000_0000_0000
+        && end <= 0x0000_8000_0000_0000
+        && pte_is_wx_safe(pte_flags)
+}
+
+/// Self-test proving `memory.rs` combines `tsos_identity` span/align guards with W^X checks.
+pub fn mem_span_wx_wired_self_test() -> bool {
+    let ro_exec = 0x01u64;
+    let rw_nx = (1u64 << 63) | 0x03u64;
+    let rw_exec = 0x03u64;
+    validate_user_map_span(0x0040_0000, 0x2000, ro_exec)
+        && validate_user_map_span(0x0040_0000, 0x2000, rw_nx)
+        && !validate_user_map_span(0x0040_0000, 0x2000, rw_exec) // W+X forbidden
+        && !validate_user_map_span(0x0040_0001, 0x1000, ro_exec) // unaligned
+        && !validate_user_map_span(0xFFFF_8000_0000_0000, 0x1000, rw_nx) // kernel VA
+}
