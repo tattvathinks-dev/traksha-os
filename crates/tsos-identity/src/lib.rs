@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.97";
+pub const VERSION: &str = "8.0.98";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.97")
+    is_valid_semver("8.0.98")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.97")
+        && !is_valid_semver("v8.0.98")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -789,4 +789,68 @@ pub fn identity_fixed_buf_self_test() -> bool {
     b.clear();
     let ok_clr = b.is_empty() && b.remaining() == 8;
     ok_init && ok_ext && ok_atomic && ok_fill && ok_val && ok_clr
+}
+
+/// Compact O(1) 64-slot bitmap for `#![no_std]` fd/IRQ/task/frame slot allocation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Bitmap64(pub u64);
+
+impl Bitmap64 {
+    pub const fn new() -> Self {
+        Self(0)
+    }
+
+    pub const fn is_set(&self, bit: u32) -> bool {
+        if bit >= 64 {
+            return false;
+        }
+        (self.0 & (1u64 << bit)) != 0
+    }
+
+    pub fn set(&mut self, bit: u32) -> bool {
+        if bit >= 64 {
+            return false;
+        }
+        self.0 |= 1u64 << bit;
+        true
+    }
+
+    pub fn clear(&mut self, bit: u32) -> bool {
+        if bit >= 64 {
+            return false;
+        }
+        self.0 &= !(1u64 << bit);
+        true
+    }
+
+    /// Reserves and returns the lowest free slot index (`0..64`), or `None` if full.
+    pub fn alloc_first_free(&mut self) -> Option<u32> {
+        let free = !self.0;
+        if free == 0 {
+            return None;
+        }
+        let idx = free.trailing_zeros();
+        self.0 |= 1u64 << idx;
+        Some(idx)
+    }
+
+    pub const fn used_count(&self) -> u32 {
+        self.0.count_ones()
+    }
+}
+
+/// Self-test for shared cross-arch O(1) `Bitmap64` slot allocator.
+pub fn identity_bitmap_64_self_test() -> bool {
+    let mut bm = Bitmap64::new();
+    let ok_alloc = bm.alloc_first_free() == Some(0)
+        && bm.alloc_first_free() == Some(1)
+        && bm.set(63)
+        && !bm.set(64)
+        && bm.is_set(0)
+        && bm.is_set(63)
+        && bm.used_count() == 3;
+    let ok_reuse = bm.clear(0) && !bm.is_set(0) && bm.alloc_first_free() == Some(0);
+    let mut full = Bitmap64(u64::MAX);
+    let ok_full = full.alloc_first_free().is_none() && full.used_count() == 64;
+    ok_alloc && ok_reuse && ok_full
 }
