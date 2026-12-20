@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.19 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.20 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.19 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.20 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -329,10 +329,13 @@ pub fn run_shell(
             "sched-demo" => {
                 let _ = writeln!(serial, "[TSOS-SCHED] Running 3-task context-switch demo...");
                 let sw = task::run_scheduler_demo();
-                let _ = writeln!(serial, "[TSOS-SCHED] Completed {} live context switches.", sw);
-                if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "SCHED-DEMO: {} CONTEXT SWITCHES OK", sw);
+                let total = task::total_switches();
+                let tasks = task::active_task_count();
+                crate::wm::push_term_out("[SCHED-DEMO] 3-task switch complete");
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                 }
+                let _ = writeln!(serial, "[TSOS-SCHED] Completed {} switches (total={} tasks={}).", sw, total, tasks);
             }
             "ps" => {
                 task::list_tasks(&mut serial);
