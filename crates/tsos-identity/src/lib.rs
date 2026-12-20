@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.87";
+pub const VERSION: &str = "8.0.88";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.87")
+    is_valid_semver("8.0.88")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.87")
+        && !is_valid_semver("v8.0.88")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -165,4 +165,77 @@ pub fn identity_cap_guard_self_test() -> bool {
     let block_unknown = cap_attenuate(TSOS_CAP_ALL_KNOWN, 1 << 63).is_none();
     let block_empty_bad = cap_attenuate(1 << 40, 0).is_none();
     child_ok && block_escalate && block_unknown && block_empty_bad
+}
+
+/// Allocation-free single-producer/single-consumer ring cursor (requires power-of-two `cap`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RingCursor {
+    pub cap: usize,
+    pub head: usize,
+    pub tail: usize,
+}
+
+impl RingCursor {
+    pub const fn new(cap: usize) -> Option<Self> {
+        if cap == 0 || !cap.is_power_of_two() {
+            return None;
+        }
+        Some(Self { cap, head: 0, tail: 0 })
+    }
+
+    pub const fn len(&self) -> usize {
+        self.head.wrapping_sub(self.tail)
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.head == self.tail
+    }
+
+    pub const fn is_full(&self) -> bool {
+        self.len() >= self.cap
+    }
+
+    /// Reserves a producer slot index, returning `None` when full.
+    pub fn push_slot(&mut self) -> Option<usize> {
+        if self.is_full() {
+            return None;
+        }
+        let idx = self.head & (self.cap - 1);
+        self.head = self.head.wrapping_add(1);
+        Some(idx)
+    }
+
+    /// Consumes a consumer slot index, returning `None` when empty.
+    pub fn pop_slot(&mut self) -> Option<usize> {
+        if self.is_empty() {
+            return None;
+        }
+        let idx = self.tail & (self.cap - 1);
+        self.tail = self.tail.wrapping_add(1);
+        Some(idx)
+    }
+}
+
+/// Self-test for shared cross-arch SPSC power-of-two ring cursor ABI.
+pub fn identity_ring_spsc_self_test() -> bool {
+    if RingCursor::new(0).is_some() || RingCursor::new(3).is_some() {
+        return false;
+    }
+    let mut r = match RingCursor::new(4) {
+        Some(v) => v,
+        None => return false,
+    };
+    let ok_empty = r.is_empty() && r.pop_slot().is_none();
+    let ok_fill = r.push_slot() == Some(0)
+        && r.push_slot() == Some(1)
+        && r.push_slot() == Some(2)
+        && r.push_slot() == Some(3)
+        && r.is_full()
+        && r.push_slot().is_none();
+    let ok_wrap = r.pop_slot() == Some(0)
+        && r.pop_slot() == Some(1)
+        && r.push_slot() == Some(0)
+        && r.push_slot() == Some(1)
+        && r.len() == 4;
+    ok_empty && ok_fill && ok_wrap
 }
