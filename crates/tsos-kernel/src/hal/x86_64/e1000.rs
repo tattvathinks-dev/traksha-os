@@ -230,3 +230,92 @@ pub fn queue_self_test() -> bool {
     q.reset();
     aligned && full_rejected && reclaimed == 2 && rx_ok && q.tx_in_flight == 0
 }
+
+/// Standard Ethernet MTU buffer size rounded up for cache-friendly alignment.
+pub const PKT_BUF_SIZE: usize = 1536;
+pub const PKT_POOL_COUNT: usize = 8;
+
+pub const ETH_TYPE_IPV4: u16 = 0x0800;
+pub const ETH_TYPE_ARP: u16 = 0x0806;
+pub const ETH_BROADCAST: [u8; 6] = [0xFF; 6];
+
+/// Fixed `#![no_std]` DMA-ready packet buffer pool (12 KiB total).
+#[repr(C, align(16))]
+pub struct PacketPool {
+    pub bufs: [[u8; PKT_BUF_SIZE]; PKT_POOL_COUNT],
+}
+
+impl PacketPool {
+    pub const fn new() -> Self {
+        Self { bufs: [[0u8; PKT_BUF_SIZE]; PKT_POOL_COUNT] }
+    }
+    pub fn clear(&mut self, slot: usize) {
+        if slot < PKT_POOL_COUNT {
+            self.bufs[slot].fill(0);
+        }
+    }
+}
+
+/// Encodes a 14-byte Ethernet II header + payload into `out`, returning total frame length.
+pub fn encode_eth_frame(
+    out: &mut [u8],
+    dst_mac: [u8; 6],
+    src_mac: [u8; 6],
+    ethertype: u16,
+    payload: &[u8],
+) -> Option<usize> {
+    let total = 14 + payload.len();
+    if total > out.len() || total > PKT_BUF_SIZE {
+        return None;
+    }
+    out[0..6].copy_from_slice(&dst_mac);
+    out[6..12].copy_from_slice(&src_mac);
+    out[12..14].copy_from_slice(&ethertype.to_be_bytes());
+    out[14..total].copy_from_slice(payload);
+    Some(total)
+}
+
+/// Parses the EtherType field from a raw Ethernet II frame.
+pub fn parse_ethertype(frame: &[u8]) -> Option<u16> {
+    if frame.len() < 14 {
+        return None;
+    }
+    Some(u16::from_be_bytes([frame[12], frame[13]]))
+}
+
+/// Encodes a 42-byte RFC 826 ARP Request frame into `out`.
+pub fn encode_arp_request(
+    out: &mut [u8],
+    src_mac: [u8; 6],
+    src_ip: [u8; 4],
+    target_ip: [u8; 4],
+) -> Option<usize> {
+    let mut arp = [0u8; 28];
+    arp[0..2].copy_from_slice(&1u16.to_be_bytes());             // HTYPE: Ethernet
+    arp[2..4].copy_from_slice(&ETH_TYPE_IPV4.to_be_bytes());   // PTYPE: IPv4
+    arp[4] = 6;                                                 // HLEN
+    arp[5] = 4;                                                 // PLEN
+    arp[6..8].copy_from_slice(&1u16.to_be_bytes());             // OPER: Request
+    arp[8..14].copy_from_slice(&src_mac);                       // SHA
+    arp[14..18].copy_from_slice(&src_ip);                       // SPA
+    arp[18..24].copy_from_slice(&[0u8; 6]);                     // THA
+    arp[24..28].copy_from_slice(&target_ip);                    // TPA
+    encode_eth_frame(out, ETH_BROADCAST, src_mac, ETH_TYPE_ARP, &arp)
+}
+
+/// Pure software self-test for `PacketPool`, Ethernet II & ARP frame encoding.
+pub fn frame_self_test() -> bool {
+    let mut pool = PacketPool::new();
+    let mac = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    let n = encode_arp_request(&mut pool.bufs[0], mac, [10, 0, 2, 15], [10, 0, 2, 2]);
+    let ok_arp = n == Some(42)
+        && parse_ethertype(&pool.bufs[0][..42]) == Some(ETH_TYPE_ARP)
+        && pool.bufs[0][0..6] == ETH_BROADCAST
+        && pool.bufs[0][6..12] == mac
+        && pool.bufs[0][38..42] == [10, 0, 2, 2];
+    let ok_short = parse_ethertype(&[0u8; 8]).is_none();
+    pool.clear(0);
+    let ok_clear = pool.bufs[0][0] == 0 && pool.bufs[0][41] == 0;
+    let aligned = core::mem::align_of::<PacketPool>() == 16;
+    ok_arp && ok_short && ok_clear && aligned
+}

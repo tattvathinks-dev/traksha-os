@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.22 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.23 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.22 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.23 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -599,7 +599,8 @@ pub fn run_shell(
                     let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                     let ring_ok = crate::hal::x86_64::e1000::ring_self_test();
                     let q_ok = crate::hal::x86_64::e1000::queue_self_test();
-                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net | e1000={} | ring_abi={} | queue_abi={} | Redraw={}", e1k, if ring_ok { "PASS" } else { "FAIL" }, if q_ok { "PASS" } else { "FAIL" }, redrawn);
+                    let f_ok = crate::hal::x86_64::e1000::frame_self_test();
+                    let _ = writeln!(serial, "[TSOS-NET]  No VirtIO-Net | e1000={} | ring_abi={} | queue_abi={} | frame_abi={} | Redraw={}", e1k, if ring_ok { "PASS" } else { "FAIL" }, if q_ok { "PASS" } else { "FAIL" }, if f_ok { "PASS" } else { "FAIL" }, redrawn);
                 }
             }
             "ring3" => {
