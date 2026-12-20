@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.12 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.13 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.12 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.13 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -717,8 +717,14 @@ pub fn run_shell(
                 let _ = writeln!(serial, "[MEM] Phys={}/{} MiB free ({}/{} frames) | Heap={}/{} B ({}%)", free_mib, total_mib, free, total, heap_used, heap_total, heap_pct);
             }
             "clear" => {
+                crate::wm::clear_term_live();
                 let _ = write!(serial, "\x1b[2J\x1b[H");
-                if let Some(ref mut f) = fb { f.clear(); }
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                } else if let Some(ref mut f) = fb {
+                    f.clear();
+                }
+                let _ = writeln!(serial, "[CLEAR] Terminal live buffer reset");
             }
             "reboot" => {
                 let _ = writeln!(serial, "Rebooting {}...", ATTRIBUTION_BANNER);
