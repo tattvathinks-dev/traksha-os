@@ -151,3 +151,102 @@ pub fn hda_self_test() -> bool {
         && HDA_REG_RIRBLBASE == 0x50;
     ok_caps && ok_verbs && ok_bounds && ok_regs
 }
+
+pub const HDA_CORB_ENTRIES: usize = 16;
+
+/// 128-byte aligned CORB (Command Output Ring Buffer) for Intel HDA verbs.
+#[repr(C, align(128))]
+pub struct HdaCorbRing {
+    pub cmds: [u32; HDA_CORB_ENTRIES],
+    pub write_ptr: usize,
+    pub read_ptr: usize,
+}
+
+impl HdaCorbRing {
+    pub const fn new() -> Self {
+        Self { cmds: [0u32; HDA_CORB_ENTRIES], write_ptr: 0, read_ptr: 0 }
+    }
+
+    pub fn enqueue(&mut self, verb: u32) -> bool {
+        let next = (self.write_ptr + 1) % HDA_CORB_ENTRIES;
+        if next == self.read_ptr {
+            return false;
+        }
+        self.cmds[next] = verb;
+        self.write_ptr = next;
+        true
+    }
+
+    pub fn dequeue(&mut self) -> Option<u32> {
+        if self.read_ptr == self.write_ptr {
+            return None;
+        }
+        let next = (self.read_ptr + 1) % HDA_CORB_ENTRIES;
+        let verb = self.cmds[next];
+        self.read_ptr = next;
+        Some(verb)
+    }
+
+    pub fn reset(&mut self) {
+        self.write_ptr = 0;
+        self.read_ptr = 0;
+    }
+}
+
+/// Intel HDA RIRB (Response Input Ring Buffer) 8-byte hardware entry.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HdaRirbEntry {
+    pub response: u32,
+    pub response_ex: u32,
+}
+
+impl HdaRirbEntry {
+    pub const fn codec_addr(&self) -> u8 {
+        (self.response_ex & 0x0F) as u8
+    }
+    pub const fn is_unsolicited(&self) -> bool {
+        (self.response_ex & (1 << 4)) != 0
+    }
+}
+
+/// Intel HDA Buffer Descriptor List (BDL) 16-byte DMA entry (Spec Rev 1.0a §3.6.3).
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HdaBdlEntry {
+    pub addr: u64,
+    pub length: u32,
+    pub ioc: u32,
+}
+
+impl HdaBdlEntry {
+    pub const fn new(addr: u64, length: u32, interrupt_on_complete: bool) -> Self {
+        Self { addr, length, ioc: if interrupt_on_complete { 1 } else { 0 } }
+    }
+}
+
+/// Pure software self-test for HDA CORB ring, RIRB entry & BDL descriptor ABI.
+pub fn hda_ring_self_test() -> bool {
+    let mut corb = HdaCorbRing::new();
+    let ok_align = core::mem::align_of::<HdaCorbRing>() == 128
+        && core::mem::size_of::<HdaRirbEntry>() == 8
+        && core::mem::size_of::<HdaBdlEntry>() == 16;
+    let v1 = match verb_get_param(0, 0, HDA_PARAM_VENDOR_ID) {
+        Some(v) => v,
+        None => return false,
+    };
+    let ok_corb = corb.enqueue(v1) && corb.dequeue() == Some(v1) && corb.dequeue().is_none();
+    for i in 0..(HDA_CORB_ENTRIES - 1) {
+        if !corb.enqueue(i as u32) {
+            return false;
+        }
+    }
+    let ok_full = !corb.enqueue(0xDEAD);
+    corb.reset();
+    let ok_reset = corb.dequeue().is_none();
+    let rirb = HdaRirbEntry { response: 0x10EC_0256, response_ex: 0x12 };
+    let ok_rirb = rirb.codec_addr() == 2 && rirb.is_unsolicited();
+    let bdl = HdaBdlEntry::new(0x10_0000, 4096, true);
+    let ok_bdl = bdl.addr == 0x10_0000 && bdl.length == 4096 && bdl.ioc == 1;
+    ok_align && ok_corb && ok_full && ok_reset && ok_rirb && ok_bdl
+}
