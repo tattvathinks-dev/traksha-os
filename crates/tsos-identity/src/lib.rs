@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.95";
+pub const VERSION: &str = "8.0.96";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.95")
+    is_valid_semver("8.0.96")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.95")
+        && !is_valid_semver("v8.0.96")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -663,4 +663,64 @@ pub fn identity_cobs_frame_self_test() -> bool {
     let mut tiny = [0u8; 2];
     let ok_oom = cobs_encode(&[0x11, 0x22, 0x33], &mut tiny).is_none();
     ok_bad && ok_oom
+}
+
+const TSOS_HEX_LOWER: &[u8; 16] = b"0123456789abcdef";
+
+const fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Encodes `src` as lowercase ASCII hex into `out`, returning bytes written (`src.len() * 2`).
+pub fn hex_encode_lower(src: &[u8], out: &mut [u8]) -> Option<usize> {
+    let need = src.len().checked_mul(2)?;
+    if out.len() < need {
+        return None;
+    }
+    let mut i = 0usize;
+    while i < src.len() {
+        let b = src[i];
+        out[i * 2] = TSOS_HEX_LOWER[(b >> 4) as usize];
+        out[i * 2 + 1] = TSOS_HEX_LOWER[(b & 0x0F) as usize];
+        i += 1;
+    }
+    Some(need)
+}
+
+/// Decodes ASCII hex bytes (upper or lower case) from `src` into `out`.
+pub fn hex_decode(src: &[u8], out: &mut [u8]) -> Option<usize> {
+    if (src.len() & 1) != 0 {
+        return None;
+    }
+    let need = src.len() / 2;
+    if out.len() < need {
+        return None;
+    }
+    let mut i = 0usize;
+    while i < need {
+        let hi = hex_nibble(src[i * 2])?;
+        let lo = hex_nibble(src[i * 2 + 1])?;
+        out[i] = (hi << 4) | lo;
+        i += 1;
+    }
+    Some(need)
+}
+
+/// Self-test for shared cross-arch zero-alloc ASCII hex encoder/decoder.
+pub fn identity_hex_codec_self_test() -> bool {
+    let mut enc = [0u8; 16];
+    let mut dec = [0u8; 16];
+    let raw: [u8; 4] = [0xDE, 0xAD, 0xBE, 0xEF];
+    let ok_enc = hex_encode_lower(&raw, &mut enc) == Some(8) && &enc[..8] == b"deadbeef";
+    let ok_dec_lo = hex_decode(b"deadbeef", &mut dec) == Some(4) && &dec[..4] == &raw;
+    let ok_dec_up = hex_decode(b"DEADBEEF", &mut dec) == Some(4) && &dec[..4] == &raw;
+    let ok_bad = hex_decode(b"abc", &mut dec).is_none()
+        && hex_decode(b"zz00", &mut dec).is_none()
+        && hex_encode_lower(&raw, &mut enc[..4]).is_none();
+    ok_enc && ok_dec_lo && ok_dec_up && ok_bad
 }
