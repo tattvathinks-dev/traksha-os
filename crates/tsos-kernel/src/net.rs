@@ -743,3 +743,66 @@ pub fn net_icmp_v4_self_test() -> bool {
         && parse_icmp_echo_v4(&corrupted[..n]).is_none()
         && parse_icmp_echo_v4(&reply[..7]).is_none()
 }
+
+/// Parsed RFC 768 UDP datagram header (8 bytes).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct UdpHeader {
+    pub src_port: u16,
+    pub dst_port: u16,
+    pub length: u16,
+    pub checksum: u16,
+}
+
+/// Parses & bounds-checks an 8-byte UDP header against the enclosing slice length.
+pub fn parse_udp_hdr(buf: &[u8]) -> Option<UdpHeader> {
+    if buf.len() < 8 {
+        return None;
+    }
+    let src_port = u16::from_be_bytes([buf[0], buf[1]]);
+    let dst_port = u16::from_be_bytes([buf[2], buf[3]]);
+    let length = u16::from_be_bytes([buf[4], buf[5]]);
+    let checksum = u16::from_be_bytes([buf[6], buf[7]]);
+    if dst_port == 0 || (length as usize) < 8 || (length as usize) > buf.len() {
+        return None;
+    }
+    Some(UdpHeader { src_port, dst_port, length, checksum })
+}
+
+/// Encodes an 8-byte RFC 768 UDP header + payload slice into `out`.
+pub fn encode_udp_hdr(src_port: u16, dst_port: u16, payload: &[u8], out: &mut [u8]) -> Option<usize> {
+    let total = 8usize.checked_add(payload.len())?;
+    if dst_port == 0 || total > u16::MAX as usize || out.len() < total {
+        return None;
+    }
+    out[0..2].copy_from_slice(&src_port.to_be_bytes());
+    out[2..4].copy_from_slice(&dst_port.to_be_bytes());
+    out[4..6].copy_from_slice(&(total as u16).to_be_bytes());
+    out[6..8].copy_from_slice(&0u16.to_be_bytes()); // optional IPv4 UDP checksum
+    out[8..total].copy_from_slice(payload);
+    Some(total)
+}
+
+/// Self-test for RFC 768 UDP header codec & bounds guards.
+pub fn net_udp_hdr_self_test() -> bool {
+    let mut pkt = [0u8; 16];
+    let n = match encode_udp_hdr(5353, 53, b"DNSQ", &mut pkt) {
+        Some(len) => len,
+        None => return false,
+    };
+    let parsed = match parse_udp_hdr(&pkt[..n]) {
+        Some(u) => u,
+        None => return false,
+    };
+    let mut bad_dst = pkt;
+    bad_dst[2..4].copy_from_slice(&0u16.to_be_bytes());
+    let mut bad_len = pkt;
+    bad_len[4..6].copy_from_slice(&6u16.to_be_bytes());
+
+    n == 12
+        && parsed.src_port == 5353
+        && parsed.dst_port == 53
+        && parsed.length == 12
+        && parse_udp_hdr(&bad_dst[..n]).is_none()
+        && parse_udp_hdr(&bad_len[..n]).is_none()
+        && parse_udp_hdr(&pkt[..7]).is_none()
+}
