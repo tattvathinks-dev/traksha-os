@@ -14,3 +14,5 @@ pub mod tigerlake;
 pub mod mmio;
 
 pub mod audio;
+
+pub mod acpi;

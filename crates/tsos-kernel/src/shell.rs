@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.47 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.48 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.47 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.48 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -211,7 +211,7 @@ pub fn run_shell(
                 );
             }
             "selftest" => {
-                let checks: [(&str, bool); 20] = [
+                let checks: [(&str, bool); 21] = [
                     ("ipc_router", crate::ipc::router_self_test()),
                     ("hid_kbd6kro", crate::input::kbd_self_test()),
                     ("wm_hitzone", crate::wm::layout_self_test()),
@@ -232,6 +232,7 @@ pub fn run_shell(
                     ("audio_hda_abi", crate::hal::x86_64::audio::hda_self_test()),
                     ("audio_hda_ring", crate::hal::x86_64::audio::hda_ring_self_test()),
                     ("audio_hda_fmt", crate::hal::x86_64::audio::hda_fmt_self_test()),
+                    ("acpi_rsdp_sdt", crate::hal::x86_64::acpi::acpi_abi_self_test()),
                 ];
                 let mut passed = 0usize;
                 let _ = writeln!(serial, "[SELFTEST] Traksha OS (TSOS) — Developed by Tattvashila Labs");
@@ -240,7 +241,7 @@ pub fn run_shell(
                     let _ = writeln!(serial, "  - {}: {}", name, if ok { "PASS" } else { "FAIL" });
                 }
                 let _ = writeln!(serial, "[SELFTEST] SCORE: {}/{} {}", passed, checks.len(), if passed == checks.len() { "PASS" } else { "FAIL" });
-                crate::wm::push_term_out(if passed == checks.len() { "[SELFTEST] 20/20 PASS" } else { "[SELFTEST] FAIL" });
+                crate::wm::push_term_out(if passed == checks.len() { "[SELFTEST] 21/21 PASS" } else { "[SELFTEST] FAIL" });
                 if crate::wm::active_app() == crate::wm::AppId::Terminal {
                     let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                 }
