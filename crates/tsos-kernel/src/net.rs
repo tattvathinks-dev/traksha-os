@@ -487,3 +487,32 @@ pub fn net_cidr_self_test() -> bool {
 
     ok_mask && ok_lan && ok_bcast
 }
+
+/// Returns `true` if `mac` is a usable unicast source MAC (non-zero, I/G bit 0 clear).
+pub fn mac_is_valid_src(mac: [u8; 6]) -> bool {
+    let all_zero = mac == [0, 0, 0, 0, 0, 0];
+    let multicast = (mac[0] & 0x01) != 0; // catches broadcast FF:FF:FF:FF:FF:FF too
+    !all_zero && !multicast
+}
+
+/// Returns `true` if `ip` is a valid unicast host address (excludes `0.x`, `127.x`, `224+`).
+pub fn ipv4_is_usable_host(ip: [u8; 4]) -> bool {
+    ip[0] != 0 && ip[0] != 127 && ip[0] < 224
+}
+
+/// Self-test for L2 unicast source MAC & L3 usable IPv4 host anti-spoof guards.
+pub fn net_addr_guard_self_test() -> bool {
+    let ok_mac = mac_is_valid_src([0x52, 0x54, 0x00, 0x12, 0x34, 0x56])
+        && !mac_is_valid_src([0, 0, 0, 0, 0, 0])
+        && !mac_is_valid_src([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
+        && !mac_is_valid_src([0x01, 0x00, 0x5E, 0x00, 0x00, 0x01]);
+
+    let ok_ip = ipv4_is_usable_host([192, 168, 1, 10])
+        && ipv4_is_usable_host([10, 0, 2, 15])
+        && !ipv4_is_usable_host([0, 0, 0, 0])
+        && !ipv4_is_usable_host([127, 0, 0, 1])
+        && !ipv4_is_usable_host([224, 0, 0, 1])
+        && !ipv4_is_usable_host([255, 255, 255, 255]);
+
+    ok_mac && ok_ip
+}
