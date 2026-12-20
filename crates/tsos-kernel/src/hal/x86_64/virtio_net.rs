@@ -314,3 +314,25 @@ pub fn virtio_abi_self_test() -> bool {
 
     ok_desc && ok_guard && ok_qsize
 }
+
+
+/// Power-of-two VirtIO descriptor ring cursor backed by `tsos_identity::RingCursor`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct VirtqCursor(tsos_identity::RingCursor);
+
+impl VirtqCursor {
+    pub const fn new(depth: usize) -> Option<Self> {
+        match tsos_identity::RingCursor::new(depth) {
+            Some(c) => Some(Self(c)),
+            None => None,
+        }
+    }
+    pub fn push(&mut self) -> Option<usize> { self.0.push_slot() }
+    pub fn pop(&mut self) -> Option<usize> { self.0.pop_slot() }
+}
+
+pub fn virtio_ring_wired_self_test() -> bool {
+    if VirtqCursor::new(3).is_some() { return false; }
+    let Some(mut q) = VirtqCursor::new(8) else { return false; };
+    q.push() == Some(0) && q.pop() == Some(0) && q.pop().is_none()
+}

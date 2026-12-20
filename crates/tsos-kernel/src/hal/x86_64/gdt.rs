@@ -145,3 +145,21 @@ pub fn gdt_abi_self_test() -> bool {
 
     ok_tss && ok_rpl
 }
+
+
+/// Overflow-safe 64-bit TSS descriptor bounds check backed by `tsos_identity::AddrSpan`.
+pub const fn tss_span_safe(base: u64, limit: u32) -> Option<tsos_identity::AddrSpan> {
+    if base == 0 {
+        return None;
+    }
+    let Some(len) = (limit as u64).checked_add(1) else {
+        return None;
+    };
+    tsos_identity::AddrSpan::new(base, len)
+}
+
+pub fn gdt_tss_span_wired_self_test() -> bool {
+    tss_span_safe(0xFFFF_8000_0020_0000, 103).map(|s| s.len == 104).unwrap_or(false)
+        && tss_span_safe(0, 103).is_none()
+        && tss_span_safe(u64::MAX - 4, 16).is_none()
+}

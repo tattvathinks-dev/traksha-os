@@ -562,3 +562,15 @@ pub fn font_abi_self_test() -> bool {
 
     ok_bits && ok_width && ok_grid
 }
+
+
+/// Computes an IEEE CRC-32 digest for bitmap glyph integrity verification.
+pub fn glyph_slice_crc32(rows: &[u8]) -> u32 {
+    tsos_identity::crc32_ieee(rows)
+}
+
+pub fn font_crc_wired_self_test() -> bool {
+    let g1: [u8; 4] = [0x18, 0x24, 0x7E, 0x42];
+    let g2: [u8; 4] = [0x18, 0x24, 0x7E, 0x43];
+    glyph_slice_crc32(&g1) == glyph_slice_crc32(&g1) && glyph_slice_crc32(&g1) != glyph_slice_crc32(&g2)
+}

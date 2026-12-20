@@ -839,3 +839,25 @@ pub fn trb_abi_self_test() -> bool {
     let _ = XHCI_TRB_ADDRESS_DEVICE;
     ok_size && ok_cmd && ok_link && ok_cc && ok_ps
 }
+
+
+/// Power-of-two USB xHCI TRB ring cursor backed by `tsos_identity::RingCursor`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct XhciTrbCursor(tsos_identity::RingCursor);
+
+impl XhciTrbCursor {
+    pub const fn new(depth: usize) -> Option<Self> {
+        match tsos_identity::RingCursor::new(depth) {
+            Some(c) => Some(Self(c)),
+            None => None,
+        }
+    }
+    pub fn push(&mut self) -> Option<usize> { self.0.push_slot() }
+    pub fn pop(&mut self) -> Option<usize> { self.0.pop_slot() }
+}
+
+pub fn xhci_ring_wired_self_test() -> bool {
+    if XhciTrbCursor::new(5).is_some() { return false; }
+    let Some(mut r) = XhciTrbCursor::new(4) else { return false; };
+    r.push() == Some(0) && r.push() == Some(1) && r.pop() == Some(0) && r.pop() == Some(1) && r.pop().is_none()
+}

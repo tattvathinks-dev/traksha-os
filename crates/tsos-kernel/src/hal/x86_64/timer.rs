@@ -202,3 +202,20 @@ pub fn timer_abi_self_test() -> bool {
 
     ok_pit && ok_tsc && ok_conv
 }
+
+
+/// Monotonic tick-based event gate backed by `tsos_identity::TokenBucket`.
+#[derive(Clone, Copy)]
+pub struct TimerRateGate(tsos_identity::TokenBucket);
+
+impl TimerRateGate {
+    pub const fn new(burst: u64, per_tick: u64, start: u64) -> Self {
+        Self(tsos_identity::TokenBucket::new(burst, per_tick, start))
+    }
+    pub fn allow(&mut self, now_tick: u64) -> bool { self.0.try_take(1, now_tick) }
+}
+
+pub fn timer_bucket_wired_self_test() -> bool {
+    let mut g = TimerRateGate::new(2, 1, 100);
+    g.allow(100) && g.allow(100) && !g.allow(100) && g.allow(101)
+}
