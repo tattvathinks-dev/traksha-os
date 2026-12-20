@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "8.0.98";
+pub const VERSION: &str = "8.0.99";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("8.0.98")
+    is_valid_semver("8.0.99")
         && is_valid_semver("12.0.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v8.0.98")
+        && !is_valid_semver("v8.0.99")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -853,4 +853,57 @@ pub fn identity_bitmap_64_self_test() -> bool {
     let mut full = Bitmap64(u64::MAX);
     let ok_full = full.alloc_first_free().is_none() && full.used_count() == 64;
     ok_alloc && ok_reuse && ok_full
+}
+
+/// Allocation-free integer token-bucket rate limiter (monotonic tick clock, saturating math).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TokenBucket {
+    pub capacity: u64,
+    pub tokens: u64,
+    pub refill_per_tick: u64,
+    pub last_tick: u64,
+}
+
+impl TokenBucket {
+    pub const fn new(capacity: u64, refill_per_tick: u64, start_tick: u64) -> Self {
+        Self {
+            capacity,
+            tokens: capacity,
+            refill_per_tick,
+            last_tick: start_tick,
+        }
+    }
+
+    /// Refills tokens based on elapsed ticks since `last_tick`, ignoring backward clock jumps.
+    pub fn refill(&mut self, now_tick: u64) {
+        if now_tick <= self.last_tick {
+            return;
+        }
+        let elapsed = now_tick - self.last_tick;
+        let add = elapsed.saturating_mul(self.refill_per_tick);
+        let next = self.tokens.saturating_add(add);
+        self.tokens = if next > self.capacity { self.capacity } else { next };
+        self.last_tick = now_tick;
+    }
+
+    /// Attempts to consume `cost` tokens at `now_tick`, returning `true` if allowed.
+    pub fn try_take(&mut self, cost: u64, now_tick: u64) -> bool {
+        self.refill(now_tick);
+        if self.tokens < cost {
+            return false;
+        }
+        self.tokens -= cost;
+        true
+    }
+}
+
+/// Self-test for shared cross-arch saturating integer `TokenBucket` rate limiter.
+pub fn identity_rate_bucket_self_test() -> bool {
+    let mut tb = TokenBucket::new(10, 2, 100);
+    let ok_burst = tb.try_take(6, 100) && tb.try_take(4, 100) && !tb.try_take(1, 100);
+    let ok_back = !tb.try_take(1, 90);
+    let ok_refill = tb.try_take(4, 102) && !tb.try_take(1, 102);
+    tb.refill(500);
+    let ok_cap = tb.tokens == 10;
+    ok_burst && ok_back && ok_refill && ok_cap
 }
