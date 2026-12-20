@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.2 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.3 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.2 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.3 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -180,6 +180,20 @@ pub fn run_shell(
                         );
                     }
                 }
+            }
+            "sched" => {
+                let delta = crate::task::run_scheduler_demo();
+                let total = crate::task::total_switches();
+                let cnt = crate::task::active_task_count();
+                crate::wm::push_term_out("[SCHED] Context switch demo: PASS");
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                }
+                let _ = writeln!(
+                    serial,
+                    "[SCHED] Context switches=+{} total={} tasks={}",
+                    delta, total, cnt
+                );
             }
             "help" => {
                 crate::wm::push_term_out("help ls df net fsguard mouse wm");

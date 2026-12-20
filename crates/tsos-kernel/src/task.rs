@@ -167,3 +167,19 @@ pub fn list_tasks<W: Write>(w: &mut W) {
     }
     let _ = writeln!(w, "  Total context switches: {}", TOTAL_SWITCHES.load(Ordering::Relaxed));
 }
+
+pub fn total_switches() -> u64 {
+    TOTAL_SWITCHES.load(Ordering::Relaxed)
+}
+
+pub fn active_task_count() -> usize {
+    let mut n = 0usize;
+    unsafe {
+        for i in 0..MAX_TASKS {
+            if TASK_META[i].state != TaskState::Unused {
+                n += 1;
+            }
+        }
+    }
+    n
+}
