@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.18 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v8.0.19 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V8.0.18 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V8.0.19 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -320,10 +320,11 @@ pub fn run_shell(
             }
             "date" => {
                 let dt = rtc::now_utc();
-                let _ = writeln!(serial, "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC (CMOS RTC)", dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second);
-                if let Some(ref mut f) = fb {
-                    let _ = writeln!(f, "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second);
+                crate::wm::push_term_out("[DATE] CMOS RTC clock live");
+                if crate::wm::active_app() == crate::wm::AppId::Terminal {
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                 }
+                let _ = writeln!(serial, "[DATE] {:04}-{:02}-{:02} {:02}:{:02}:{:02} (CMOS RTC)", dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second);
             }
             "sched-demo" => {
                 let _ = writeln!(serial, "[TSOS-SCHED] Running 3-task context-switch demo...");
