@@ -254,6 +254,43 @@ where
     }
 }
 
+
+/// Validated Flattened Device Tree (FDT/DTB) header for RISC-V 64 and ARM64 boot safety.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct DtbHeader {
+    pub totalsize: u32,
+    pub off_dt_struct: u32,
+    pub off_dt_strings: u32,
+    pub version: u32,
+}
+
+/// Validates a big-endian FDT/DTB header slice (magic `0xD00DFEED`, bounds & version >= 16).
+pub fn validate_dtb_header(buf: &[u8]) -> Option<DtbHeader> {
+    if buf.len() < 40 {
+        return None;
+    }
+    let read_u32 = |off: usize| -> u32 {
+        u32::from_be_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+    };
+    if read_u32(0) != 0xD00D_FEED {
+        return None;
+    }
+    let totalsize = read_u32(4);
+    let off_dt_struct = read_u32(8);
+    let off_dt_strings = read_u32(12);
+    let version = read_u32(20);
+    if totalsize < 40 || (totalsize as usize) > buf.len() || version < 16 {
+        return None;
+    }
+    if off_dt_struct < 40 || off_dt_struct >= totalsize {
+        return None;
+    }
+    if off_dt_strings < 40 || off_dt_strings >= totalsize {
+        return None;
+    }
+    Some(DtbHeader { totalsize, off_dt_struct, off_dt_strings, version })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,5 +310,38 @@ mod tests {
         assert!(BootMode::Embedded.as_str().contains("EMBEDDED"));
         assert!(BootMode::ComputeStandard.as_str().contains("COMPUTE"));
         assert!(BootMode::ComputeFullParallel.as_str().contains("Full Parallel"));
+    }
+
+    #[test]
+    fn test_dtb_valid_header() {
+        let mut buf = [0u8; 64];
+        buf[0..4].copy_from_slice(&0xD00D_FEEDu32.to_be_bytes());
+        buf[4..8].copy_from_slice(&64u32.to_be_bytes());
+        buf[8..12].copy_from_slice(&40u32.to_be_bytes());
+        buf[12..16].copy_from_slice(&56u32.to_be_bytes());
+        buf[20..24].copy_from_slice(&17u32.to_be_bytes());
+        assert_eq!(
+            validate_dtb_header(&buf),
+            Some(DtbHeader { totalsize: 64, off_dt_struct: 40, off_dt_strings: 56, version: 17 })
+        );
+    }
+
+    #[test]
+    fn test_dtb_bad_magic() {
+        let mut buf = [0u8; 64];
+        buf[0..4].copy_from_slice(&0xDEAD_BEEFu32.to_be_bytes());
+        assert_eq!(validate_dtb_header(&buf), None);
+    }
+
+    #[test]
+    fn test_dtb_truncated_or_oob() {
+        assert_eq!(validate_dtb_header(&[0u8; 16]), None);
+        let mut buf = [0u8; 64];
+        buf[0..4].copy_from_slice(&0xD00D_FEEDu32.to_be_bytes());
+        buf[4..8].copy_from_slice(&128u32.to_be_bytes()); // exceeds buf len
+        buf[8..12].copy_from_slice(&40u32.to_be_bytes());
+        buf[12..16].copy_from_slice(&56u32.to_be_bytes());
+        buf[20..24].copy_from_slice(&17u32.to_be_bytes());
+        assert_eq!(validate_dtb_header(&buf), None);
     }
 }

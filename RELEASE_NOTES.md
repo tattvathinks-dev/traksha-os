@@ -1,3 +1,8 @@
+## v13.0.0 (Milestone: 130/130 Selftest, 17/17 Host Tests, DTB Header Guard)
+- Added `DtbHeader` and `validate_dtb_header` in `crates/tsos-core/src/lib.rs` (FDT magic `0xD00DFEED`, bounds & version >= 16 checks for RISC-V 64 and ARM64 boot safety) with 3 new native host unit tests (`17/17 PASS`).
+- Registered `v13_milestone_integrity` in `shell.rs` (`130/130 PASS`) verifying `STORAGE_READ_ONLY_ENFORCED`, `VERSION == "13.0.0"`, and Tattvashila Labs attribution.
+- Verified: `0` warnings, `0` errors, `17/17` host unit tests PASS, `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`).
+
 ## v12.9.0 (Clipped RGB888 Alpha Blit & FbDoubleBufPlan VRAM Guard, 129/129 PASS)
 - Added `blit_alpha_clipped` in `crates/tsos-kernel/src/gfx.rs` reusing `clamp_blit_rect` and `blend_rgb888` for signed-coordinate-safe surface composition.
 - Added `FbDoubleBufPlan` in `crates/tsos-kernel/src/fb.rs` enforcing framebuffer geometry, pitch padding, overflow-safe total bytes, and VRAM row-span bounds.
