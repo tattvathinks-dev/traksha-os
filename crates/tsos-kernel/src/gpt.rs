@@ -316,3 +316,57 @@ pub fn gpt_crc_wired_self_test() -> bool {
     let ok_tamper = !verify_gpt_header_crc32(&lba1);
     ok_valid && ok_tamper
 }
+
+
+/// Verifies the IEEE CRC32 checksum of a raw GPT partition entry array slice.
+pub fn verify_gpt_entry_array(entries_raw: &[u8], expected_count: usize, expected_crc32: u32) -> bool {
+    let Some(need) = expected_count.checked_mul(GPT_ENTRY_SIZE) else {
+        return false;
+    };
+    if entries_raw.len() < need {
+        return false;
+    }
+    crc32_ieee(&entries_raw[..need]) == expected_crc32
+}
+
+/// Scans `entry_count` 128-byte GPT entries and returns the first valid EFI System Partition.
+pub fn find_esp_partition(entries_raw: &[u8], entry_count: usize) -> Option<GptPartitionEntry> {
+    let need = entry_count.checked_mul(GPT_ENTRY_SIZE)?;
+    if entries_raw.len() < need {
+        return None;
+    }
+    let mut i = 0usize;
+    while i < entry_count {
+        let off = i * GPT_ENTRY_SIZE;
+        if let Some(entry) = parse_gpt_entry_v2(&entries_raw[off..off + GPT_ENTRY_SIZE]) {
+            if entry.is_esp() && entry.sector_count() > 0 {
+                return Some(entry);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn gpt_esp_locator_self_test() -> bool {
+    let mut arr = [0u8; GPT_ENTRY_SIZE * 2];
+    // Entry 0: non-ESP data partition
+    arr[0] = 0xAA;
+    arr[32..40].copy_from_slice(&2048u64.to_le_bytes());
+    arr[40..48].copy_from_slice(&4095u64.to_le_bytes());
+    // Entry 1: valid EFI System Partition (2048..=4095 -> 2048 sectors)
+    let e1 = &mut arr[GPT_ENTRY_SIZE..GPT_ENTRY_SIZE * 2];
+    e1[0..16].copy_from_slice(&GPT_GUID_EFI_SYSTEM);
+    e1[16] = 0x01;
+    e1[32..40].copy_from_slice(&2048u64.to_le_bytes());
+    e1[40..48].copy_from_slice(&4095u64.to_le_bytes());
+
+    let crc = crc32_ieee(&arr);
+    let ok_crc = verify_gpt_entry_array(&arr, 2, crc) && !verify_gpt_entry_array(&arr, 2, crc ^ 1);
+    let ok_esp = match find_esp_partition(&arr, 2) {
+        Some(esp) => esp.is_esp() && esp.sector_count() == 2048,
+        None => false,
+    };
+    let ok_oob = find_esp_partition(&arr, 3).is_none();
+    ok_crc && ok_esp && ok_oob
+}

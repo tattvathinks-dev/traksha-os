@@ -441,3 +441,67 @@ pub fn vfs_path_wired_self_test() -> bool {
         && !tsos_identity::is_safe_vfs_path("/tmp/bad\\name")
         && !tsos_identity::is_safe_vfs_path("relative/path")
 }
+
+
+/// Canonicalizes a VFS path into `out` (returns written length): requires leading `/`,
+/// collapses duplicate `/` separators, trims trailing `/` (except root `/`),
+/// and rejects null bytes, `.`/`..` traversal segments, and lengths exceeding `TSFS_MAX_PATH_LEN`.
+pub fn normalize_vfs_path(raw: &str, out: &mut [u8; TSFS_MAX_PATH_LEN]) -> Option<usize> {
+    let bytes = raw.as_bytes();
+    if bytes.is_empty() || bytes[0] != b'/' || bytes.contains(&0) {
+        return None;
+    }
+    let mut len = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i] == b'/' {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let start = i;
+        while i < bytes.len() && bytes[i] != b'/' {
+            i += 1;
+        }
+        let seg = &bytes[start..i];
+        if seg == b"." || seg == b".." {
+            return None;
+        }
+        if len + 1 + seg.len() > TSFS_MAX_PATH_LEN {
+            return None;
+        }
+        out[len] = b'/';
+        len += 1;
+        out[len..len + seg.len()].copy_from_slice(seg);
+        len += seg.len();
+    }
+    if len == 0 {
+        out[0] = b'/';
+        len = 1;
+    }
+    let s = core::str::from_utf8(&out[..len]).ok()?;
+    if !path_is_safe(s) {
+        return None;
+    }
+    Some(len)
+}
+
+pub fn vfs_path_normalize_self_test() -> bool {
+    let mut buf = [0u8; TSFS_MAX_PATH_LEN];
+    let n1 = match normalize_vfs_path("//etc///tsos//", &mut buf) {
+        Some(n) => n,
+        None => return false,
+    };
+    let ok1 = &buf[..n1] == b"/etc/tsos";
+    let n2 = match normalize_vfs_path("///", &mut buf) {
+        Some(n) => n,
+        None => return false,
+    };
+    let ok2 = &buf[..n2] == b"/";
+    let bad_rel = normalize_vfs_path("etc/tsos", &mut buf).is_none();
+    let bad_dotdot = normalize_vfs_path("/etc/../root", &mut buf).is_none();
+    let bad_dot = normalize_vfs_path("/etc/./cfg", &mut buf).is_none();
+    let bad_nul = normalize_vfs_path("/etc/a\0b", &mut buf).is_none();
+    ok1 && ok2 && bad_rel && bad_dotdot && bad_dot && bad_nul
+}
