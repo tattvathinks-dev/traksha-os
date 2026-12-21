@@ -355,3 +355,18 @@ pub fn heap_align_checked_self_test() -> bool {
         && heap_align_up_checked(0x1000, 3).is_none()
         && heap_align_up_checked(usize::MAX, 16).is_none()
 }
+
+
+/// Returns `true` when `align` is a non-zero power of two suitable for heap allocations.
+pub fn heap_is_power_of_two_align(align: usize) -> bool {
+    align.is_power_of_two()
+}
+
+pub fn v16_milestone_heap_self_test() -> bool {
+    heap_is_power_of_two_align(1)
+        && heap_is_power_of_two_align(8)
+        && heap_is_power_of_two_align(4096)
+        && !heap_is_power_of_two_align(0)
+        && !heap_is_power_of_two_align(12)
+        && tsos_identity::identity_full_audit_self_test()
+}

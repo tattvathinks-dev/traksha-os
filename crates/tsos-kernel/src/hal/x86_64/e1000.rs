@@ -1437,3 +1437,15 @@ pub fn e1000_pci_match_self_test() -> bool {
         && !is_intel_e1000_pci_id(0x10EC, 0x100E)
         && !is_intel_e1000_pci_id(0x8086, 0xFFFF)
 }
+
+
+/// Returns `true` when `mac` is the IEEE 802.3 Ethernet broadcast address (`FF:FF:FF:FF:FF:FF`).
+pub fn e1000_is_broadcast_mac(mac: &[u8; 6]) -> bool {
+    *mac == [0xFF; 6]
+}
+
+pub fn e1000_bcast_mac_self_test() -> bool {
+    e1000_is_broadcast_mac(&[0xFF; 6])
+        && !e1000_is_broadcast_mac(&[0x00; 6])
+        && !e1000_is_broadcast_mac(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE])
+}

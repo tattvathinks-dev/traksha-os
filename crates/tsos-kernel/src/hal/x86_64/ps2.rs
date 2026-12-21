@@ -444,3 +444,16 @@ pub fn ps2_status_decode_self_test() -> bool {
         && decode_ps2_status(0x21) == (false, true)
         && decode_ps2_status(0x20) == (false, false)
 }
+
+
+/// Verifies the mandatory always-1 sync bit (bit 3, `0x08`) on byte 0 of a PS/2 mouse packet.
+pub fn ps2_is_valid_mouse_sync(first_byte: u8) -> bool {
+    (first_byte & 0x08) != 0
+}
+
+pub fn ps2_mouse_sync_self_test() -> bool {
+    ps2_is_valid_mouse_sync(0x08)
+        && ps2_is_valid_mouse_sync(0xFF)
+        && !ps2_is_valid_mouse_sync(0x00)
+        && !ps2_is_valid_mouse_sync(0xF7)
+}

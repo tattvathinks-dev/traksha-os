@@ -347,3 +347,16 @@ pub fn ipc_ep_bounds_self_test() -> bool {
         && !ipc_is_valid_endpoint(EP_SHELL + 1)
         && !ipc_is_valid_endpoint(usize::MAX)
 }
+
+
+/// Returns `true` when an IPC message payload length fits within `max_len`.
+pub fn ipc_is_payload_len_valid(len: usize, max_len: usize) -> bool {
+    len <= max_len
+}
+
+pub fn ipc_payload_len_self_test() -> bool {
+    ipc_is_payload_len_valid(0, 64)
+        && ipc_is_payload_len_valid(64, 64)
+        && !ipc_is_payload_len_valid(65, 64)
+        && !ipc_is_payload_len_valid(usize::MAX, 64)
+}
