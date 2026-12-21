@@ -152,3 +152,87 @@ pub const APP_SYSINFO: [u8; 3] = [OP_SYSINFO, OP_PRINT_ID, OP_HALT];
 
 /// Built-in sample: queries hardware mode (0=Embedded, 1=Compute)
 pub const APP_ADAPT: [u8; 3] = [OP_EMIT_MODE, OP_PRINT_TOP, OP_HALT];
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NullSink;
+    impl Write for NullSink {
+        fn write_str(&mut self, _s: &str) -> core::fmt::Result {
+            Ok(())
+        }
+    }
+
+    fn base_ctx(is_compute: bool, caps: u32) -> VmContext<'static> {
+        VmContext {
+            arch: "x86_64",
+            mode_str: if is_compute { "Compute" } else { "Embedded" },
+            is_compute,
+            usable_ram_mib: if is_compute { 1024 } else { 256 },
+            cpu_count: if is_compute { 2 } else { 1 },
+            caps,
+        }
+    }
+
+    #[test]
+    fn test_app_calc() {
+        let mut sink = NullSink;
+        let ctx = base_ctx(true, CAP_MATH | CAP_LOG);
+        assert_eq!(execute("calc", &APP_CALC, &ctx, &mut sink), VmStatus::Ok(420));
+    }
+
+    #[test]
+    fn test_app_adapt_modes() {
+        let mut sink = NullSink;
+        let emb = base_ctx(false, CAP_LOG);
+        let cmp = base_ctx(true, CAP_LOG);
+        assert_eq!(execute("adapt", &APP_ADAPT, &emb, &mut sink), VmStatus::Ok(0));
+        assert_eq!(execute("adapt", &APP_ADAPT, &cmp, &mut sink), VmStatus::Ok(1));
+    }
+
+    #[test]
+    fn test_app_sysinfo_caps() {
+        let mut sink = NullSink;
+        let ok_ctx = base_ctx(true, CAP_SYSINFO | CAP_LOG);
+        assert_eq!(execute("sysinfo", &APP_SYSINFO, &ok_ctx, &mut sink), VmStatus::Ok(0));
+
+        let no_cap = base_ctx(true, CAP_LOG);
+        assert_eq!(
+            execute("sysinfo", &APP_SYSINFO, &no_cap, &mut sink),
+            VmStatus::PermissionDenied("CAP_SYSINFO")
+        );
+    }
+
+    #[test]
+    fn test_invalid_opcode() {
+        let mut sink = NullSink;
+        let ctx = base_ctx(true, CAP_MATH | CAP_LOG);
+        assert_eq!(execute("bad", &[0x99], &ctx, &mut sink), VmStatus::InvalidOpcode(0x99));
+    }
+
+    #[test]
+    fn test_division_by_zero() {
+        let mut sink = NullSink;
+        let ctx = base_ctx(true, CAP_MATH);
+        let prog = [
+            OP_PUSH_I32, 10, 0, 0, 0,
+            OP_PUSH_I32, 0, 0, 0, 0,
+            OP_DIV,
+            OP_HALT,
+        ];
+        assert_eq!(execute("div0", &prog, &ctx, &mut sink), VmStatus::DivisionByZero);
+    }
+
+    #[test]
+    fn test_stack_overflow() {
+        let mut sink = NullSink;
+        let ctx = base_ctx(true, CAP_MATH);
+        let mut prog = [OP_EMIT_MODE; 33];
+        let _ = &prog[0];
+        assert_eq!(execute("ovf", &prog, &ctx, &mut sink), VmStatus::StackOverflow);
+        prog[32] = OP_HALT;
+        assert_eq!(execute("ok32", &prog, &ctx, &mut sink), VmStatus::Ok(1));
+    }
+}

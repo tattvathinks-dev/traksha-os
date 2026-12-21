@@ -281,3 +281,111 @@ pub fn mem_span_wx_wired_self_test() -> bool {
         && !validate_user_map_span(0x0040_0001, 0x1000, ro_exec) // unaligned
         && !validate_user_map_span(0xFFFF_8000_0000_0000, 0x1000, rw_nx) // kernel VA
 }
+
+
+/// Per-process user virtual address-space descriptor enforcing W^X and non-overlapping regions.
+#[allow(dead_code)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct UserAddrSpace {
+    pub cr3_phys: u64,
+    pub code_base: u64,
+    pub code_len: u64,
+    pub heap_base: u64,
+    pub heap_brk: u64,
+    pub heap_limit: u64,
+    pub stack_top: u64,
+}
+
+#[allow(dead_code)]
+impl UserAddrSpace {
+    pub const fn new(
+        cr3_phys: u64,
+        code_base: u64,
+        code_len: u64,
+        heap_base: u64,
+        heap_limit: u64,
+        stack_top: u64,
+    ) -> Self {
+        Self {
+            cr3_phys,
+            code_base,
+            code_len,
+            heap_base,
+            heap_brk: heap_base,
+            heap_limit,
+            stack_top,
+        }
+    }
+
+    /// Validates alignment, CR3 page alignment, W^X flags, and non-overlapping user regions.
+    pub fn validate_layout(&self) -> bool {
+        let ro_exec = 0x01u64;
+        let rw_nx = (1u64 << 63) | 0x03u64;
+        if self.cr3_phys == 0 || !tsos_identity::is_page_aligned_u64(self.cr3_phys) {
+            return false;
+        }
+        if !validate_user_map_span(self.code_base, self.code_len, ro_exec) {
+            return false;
+        }
+        let Some(code_end) = self.code_base.checked_add(self.code_len) else {
+            return false;
+        };
+        if self.heap_base < code_end || self.heap_limit <= self.heap_base {
+            return false;
+        }
+        if self.heap_brk < self.heap_base || self.heap_brk > self.heap_limit {
+            return false;
+        }
+        let heap_span = self.heap_limit - self.heap_base;
+        if !validate_user_map_span(self.heap_base, heap_span, rw_nx) {
+            return false;
+        }
+        // Require at least one guard page between heap_limit and stack_top.
+        let Some(guard_end) = self.heap_limit.checked_add(PAGE_SIZE) else {
+            return false;
+        };
+        self.stack_top > guard_end
+            && tsos_identity::is_page_aligned_u64(self.stack_top)
+            && self.stack_top < 0x0000_8000_0000_0000
+    }
+
+    /// Advances the process heap break by a page-aligned `delta`; returns the previous break.
+    pub fn grow_heap(&mut self, delta: u64) -> Option<u64> {
+        if delta == 0 || !tsos_identity::is_page_aligned_u64(delta) {
+            return None;
+        }
+        let next = self.heap_brk.checked_add(delta)?;
+        if next > self.heap_limit {
+            return None;
+        }
+        let rw_nx = (1u64 << 63) | 0x03u64;
+        if !validate_user_map_span(self.heap_brk, delta, rw_nx) {
+            return None;
+        }
+        let old = self.heap_brk;
+        self.heap_brk = next;
+        Some(old)
+    }
+}
+
+/// Merge-ready self-test for `UserAddrSpace` layout validation and checked heap growth.
+#[allow(dead_code)]
+pub fn mem_user_addr_space_self_test() -> bool {
+    let mut aspace = UserAddrSpace::new(
+        0x0020_0000,
+        0x0040_0000,
+        0x2000,
+        0x0060_0000,
+        0x0060_4000,
+        0x0080_0000,
+    );
+    let ok_layout = aspace.validate_layout();
+    let ok_g1 = aspace.grow_heap(0x2000) == Some(0x0060_0000) && aspace.heap_brk == 0x0060_2000;
+    let ok_unaligned = aspace.grow_heap(0x123).is_none();
+    let ok_overflow = aspace.grow_heap(0x3000).is_none();
+    let ok_g2 = aspace.grow_heap(0x2000) == Some(0x0060_2000) && aspace.heap_brk == 0x0060_4000;
+    let ok_full = aspace.grow_heap(0x1000).is_none();
+    let bad_cr3 = !UserAddrSpace::new(0x1234, 0x0040_0000, 0x2000, 0x0060_0000, 0x0060_4000, 0x0080_0000).validate_layout();
+    let bad_overlap = !UserAddrSpace::new(0x0020_0000, 0x0040_0000, 0x2000, 0x0040_1000, 0x0060_0000, 0x0080_0000).validate_layout();
+    ok_layout && ok_g1 && ok_unaligned && ok_overflow && ok_g2 && ok_full && bad_cr3 && bad_overlap
+}
