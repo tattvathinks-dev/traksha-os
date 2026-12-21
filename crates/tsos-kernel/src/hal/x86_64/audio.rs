@@ -489,3 +489,16 @@ pub fn audio_sample_rate_self_test() -> bool {
         && !audio_is_standard_sample_rate(0)
         && !audio_is_standard_sample_rate(12345)
 }
+
+
+/// Returns `true` for supported PCM channel layouts (`1` = mono, `2` = stereo).
+pub fn audio_is_supported_channels(ch: u8) -> bool {
+    matches!(ch, 1 | 2)
+}
+
+pub fn audio_channels_self_test() -> bool {
+    audio_is_supported_channels(1)
+        && audio_is_supported_channels(2)
+        && !audio_is_supported_channels(0)
+        && !audio_is_supported_channels(6)
+}

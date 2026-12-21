@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v17.0.0";
+    let status_right = "x86_64  |  v17.1.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -759,4 +759,17 @@ pub fn desktop_center_origin_self_test() -> bool {
     desktop_center_origin(1920, 800) == 560
         && desktop_center_origin(800, 800) == 0
         && desktop_center_origin(400, 800) == 0
+}
+
+
+/// Returns `true` when cursor Y coordinate `py` falls within the top bar `[0, bar_h)`.
+pub fn desktop_is_point_in_topbar(py: u32, bar_h: u32) -> bool {
+    bar_h > 0 && py < bar_h
+}
+
+pub fn desktop_topbar_hit_self_test() -> bool {
+    desktop_is_point_in_topbar(0, 28)
+        && desktop_is_point_in_topbar(27, 28)
+        && !desktop_is_point_in_topbar(28, 28)
+        && !desktop_is_point_in_topbar(0, 0)
 }

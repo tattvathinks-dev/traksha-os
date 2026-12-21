@@ -797,3 +797,15 @@ pub fn user_va_bounds_self_test() -> bool {
         && !user_is_canonical_user_va(0x0FFF)
         && !user_is_canonical_user_va(0xFFFF_8000_0000_0000)
 }
+
+
+/// Returns `true` when an ELF `EI_CLASS` byte denotes 64-bit (`ELFCLASS64 = 2`).
+pub fn user_is_elf64_class(ei_class: u8) -> bool {
+    ei_class == 2
+}
+
+pub fn user_elf64_class_self_test() -> bool {
+    user_is_elf64_class(2)
+        && !user_is_elf64_class(1)
+        && !user_is_elf64_class(0)
+}
