@@ -67,12 +67,30 @@ pub extern "C" fn _start() -> ! {
     } else {
         None
     };
-    wm::sync_net_ui(nic.is_some());
+    let mut e1000_link_up = false;
     if nic.is_none() {
         if let Some(d) = pci_devs.iter().find(|d| hal::x86_64::e1000::is_intel_e1000_pci_id(d.vendor_id, d.device_id)) {
-            let _ = writeln!(serial, "[NET] Intel e1000 detected ({:04X}:{:04X}) — awaiting link bring-up", d.vendor_id, d.device_id);
+            let bar0_phys = d.read_bar64(0) & !0xFu64;
+            if let Some(mmio_ptr) = hal::x86_64::mmio::map_mmio(bar0_phys, 0x1000, &mut mem, profile.hhdm_offset) {
+                e1000_link_up = unsafe { hal::x86_64::e1000::is_link_up(mmio_ptr as usize) };
+                let _ = writeln!(
+                    serial,
+                    "[NET] Intel e1000 ({:04X}:{:04X}) BAR0={:#x} LINK={}",
+                    d.vendor_id,
+                    d.device_id,
+                    bar0_phys,
+                    if e1000_link_up { "UP" } else { "DOWN" }
+                );
+            } else {
+                let _ = writeln!(
+                    serial,
+                    "[NET] Intel e1000 detected ({:04X}:{:04X}) — BAR0 unmapped",
+                    d.vendor_id, d.device_id
+                );
+            }
         }
     }
+    wm::sync_net_ui(nic.is_some() || e1000_link_up);
 
     let _ = writeln!(serial, "============================================================");
     let _ = writeln!(serial, "{}", ATTRIBUTION_BANNER);
