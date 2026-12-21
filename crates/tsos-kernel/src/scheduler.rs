@@ -255,3 +255,61 @@ pub fn sched_pool_wired_self_test() -> bool {
         && ms.next_pid() == Some(p2)
         && ms.next_pid() == Some(p1)
 }
+
+/// Per-core preemptive time-slice countdown driving Round-Robin context switches.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PreemptTimer {
+    pub quantum_ticks: u32,
+    pub ticks_left: u32,
+    pub context_switches: u64,
+}
+
+impl PreemptTimer {
+    pub const fn new(quantum_ticks: u32) -> Self {
+        let q = if quantum_ticks == 0 { 1 } else { quantum_ticks };
+        Self { quantum_ticks: q, ticks_left: q, context_switches: 0 }
+    }
+
+    /// Advances by one timer tick; returns `true` when the active task must be preempted.
+    pub fn on_timer_tick(&mut self) -> bool {
+        if self.ticks_left <= 1 {
+            self.ticks_left = self.quantum_ticks;
+            self.context_switches = self.context_switches.wrapping_add(1);
+            true
+        } else {
+            self.ticks_left -= 1;
+            false
+        }
+    }
+
+    /// Resets the slice immediately (e.g. after a voluntary yield or task exit).
+    pub fn reset_slice(&mut self) {
+        self.ticks_left = self.quantum_ticks;
+    }
+
+    /// Performs a voluntary yield: resets quantum slice, records switch, and picks next PID.
+    pub fn yield_to_next<const N: usize>(&mut self, sched: &mut ManagedScheduler<N>) -> Option<u32> {
+        self.reset_slice();
+        self.context_switches = self.context_switches.wrapping_add(1);
+        sched.next_pid()
+    }
+}
+
+/// Merge-ready self-test for preemptive quantum accounting & managed RR rotation.
+#[allow(dead_code)] // Registered in shell.rs during main merge
+pub fn sched_preempt_timer_self_test() -> bool {
+    let mut pt = PreemptTimer::new(3);
+    let mut ms: ManagedScheduler<4> = ManagedScheduler::new();
+    let Some(p1) = ms.spawn_managed(3) else { return false; };
+    let Some(p2) = ms.spawn_managed(3) else { return false; };
+    let mut current = ms.next_pid();
+    let mut switched = 0u32;
+    for _ in 0..6 {
+        if pt.on_timer_tick() {
+            current = ms.next_pid();
+            switched += 1;
+        }
+    }
+    let y = pt.yield_to_next(&mut ms);
+    switched == 2 && pt.context_switches == 3 && pt.ticks_left == 3 && y.is_some() && (current == Some(p1) || current == Some(p2))
+}
