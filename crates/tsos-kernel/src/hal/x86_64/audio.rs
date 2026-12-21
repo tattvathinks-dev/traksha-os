@@ -502,3 +502,18 @@ pub fn audio_channels_self_test() -> bool {
         && !audio_is_supported_channels(0)
         && !audio_is_supported_channels(6)
 }
+
+
+/// Returns `true` for standard PCM bit depths (`8`, `16`, `24`, `32`).
+pub fn audio_is_valid_bit_depth(bits: u16) -> bool {
+    matches!(bits, 8 | 16 | 24 | 32)
+}
+
+pub fn audio_bit_depth_self_test() -> bool {
+    audio_is_valid_bit_depth(8)
+        && audio_is_valid_bit_depth(16)
+        && audio_is_valid_bit_depth(24)
+        && audio_is_valid_bit_depth(32)
+        && !audio_is_valid_bit_depth(12)
+        && !audio_is_valid_bit_depth(0)
+}

@@ -282,3 +282,15 @@ pub fn runtime_pf_vec_self_test() -> bool {
         && !runtime_is_page_fault_vector(13)
         && !runtime_is_page_fault_vector(0)
 }
+
+
+/// Returns `true` when `vec` is the x86_64 General Protection Fault (`#GP`, vector `13`).
+pub fn runtime_is_gp_fault_vector(vec: u8) -> bool {
+    vec == 13
+}
+
+pub fn runtime_gp_vec_self_test() -> bool {
+    runtime_is_gp_fault_vector(13)
+        && !runtime_is_gp_fault_vector(14)
+        && !runtime_is_gp_fault_vector(0)
+}

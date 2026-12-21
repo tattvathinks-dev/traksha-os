@@ -809,3 +809,16 @@ pub fn user_elf64_class_self_test() -> bool {
         && !user_is_elf64_class(1)
         && !user_is_elf64_class(0)
 }
+
+
+/// Returns `true` when segment selector `cs` encodes Ring-3 privilege (`RPL == 3`).
+pub fn user_is_ring3_cpl(cs: u16) -> bool {
+    (cs & 0b11) == 3
+}
+
+pub fn user_ring3_cpl_self_test() -> bool {
+    user_is_ring3_cpl(0x1B)
+        && user_is_ring3_cpl(0x23)
+        && !user_is_ring3_cpl(0x08)
+        && !user_is_ring3_cpl(0x10)
+}

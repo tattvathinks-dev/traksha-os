@@ -403,3 +403,15 @@ pub fn v17_milestone_task_self_test() -> bool {
         && !task_is_aligned_stack_16(0x1008)
         && tsos_identity::identity_full_audit_self_test()
 }
+
+
+/// Returns `true` when task exit status indicates clean success (`0`).
+pub fn task_is_success_exit_code(code: i32) -> bool {
+    code == 0
+}
+
+pub fn task_exit_ok_self_test() -> bool {
+    task_is_success_exit_code(0)
+        && !task_is_success_exit_code(1)
+        && !task_is_success_exit_code(-1)
+}
