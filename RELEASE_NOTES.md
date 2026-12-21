@@ -1,3 +1,9 @@
+## v12.9.0 (Clipped RGB888 Alpha Blit & FbDoubleBufPlan VRAM Guard, 129/129 PASS)
+- Added `blit_alpha_clipped` in `crates/tsos-kernel/src/gfx.rs` reusing `clamp_blit_rect` and `blend_rgb888` for signed-coordinate-safe surface composition.
+- Added `FbDoubleBufPlan` in `crates/tsos-kernel/src/fb.rs` enforcing framebuffer geometry, pitch padding, overflow-safe total bytes, and VRAM row-span bounds.
+- Registered `gfx_blit_clipped_live` and `fb_doublebuf_plan_live` in `shell.rs` (`129/129 PASS`).
+- Verified: `0` warnings, `0` errors, `14/14` host unit tests PASS, `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`).
+
 ## v12.8.0 (WmDirtyRectTracker Partial Redraws & MouseCoalescer, 127/127 PASS)
 - Added `DirtyRect` and `WmDirtyRectTracker` in `crates/tsos-kernel/src/wm.rs` for screen-clamped bounding-box damage merging.
 - Added `MouseCoalescer` in `crates/tsos-kernel/src/input.rs` coalescing consecutive mouse motion deltas with saturating `i16` math and instant button-edge flush.

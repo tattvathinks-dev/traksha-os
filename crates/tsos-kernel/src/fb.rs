@@ -448,3 +448,58 @@ pub fn fb_span_wired_self_test() -> bool {
         && fb_page_count(1080, 7680) == Some(2025)
         && fb_page_count(1, 1) == Some(1)
 }
+
+
+/// Validated linear framebuffer geometry for safe, overflow-free double-buffered swaps.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FbDoubleBufPlan {
+    pub width: u32,
+    pub height: u32,
+    pub pitch_bytes: u32,
+    pub bpp: u8,
+    pub total_bytes: usize,
+}
+
+impl FbDoubleBufPlan {
+    pub fn new(width: u32, height: u32, pitch_bytes: u32, bpp: u8) -> Option<Self> {
+        let bytes_per_px = match bpp {
+            24 => 3u32,
+            32 => 4u32,
+            _ => return None,
+        };
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let min_pitch = width.checked_mul(bytes_per_px)?;
+        if pitch_bytes < min_pitch {
+            return None;
+        }
+        let total_bytes = (pitch_bytes as usize).checked_mul(height as usize)?;
+        Some(Self { width, height, pitch_bytes, bpp, total_bytes })
+    }
+
+    /// Returns `(row_start, row_end)` byte offsets inside the framebuffer for a clipped span.
+    pub fn row_span_bytes(&self, x: u32, y: u32, w: u32) -> Option<(usize, usize)> {
+        if w == 0 || x >= self.width || y >= self.height {
+            return None;
+        }
+        let end_x = x.checked_add(w)?.min(self.width);
+        let bpp_bytes = (self.bpp / 8) as usize;
+        let start = fb_pixel_offset(x, y, self.width, self.height, self.pitch_bytes, self.bpp)?;
+        let span = (end_x - x) as usize;
+        let bytes = span.checked_mul(bpp_bytes)?;
+        let end = start.checked_add(bytes)?;
+        if end <= self.total_bytes { Some((start, end)) } else { None }
+    }
+}
+
+/// Live self-test verifying VRAM geometry validation, pitch padding, and span bounds.
+pub fn fb_doublebuf_plan_self_test() -> bool {
+    let deny_pitch = FbDoubleBufPlan::new(100, 100, 200, 32).is_none();
+    let deny_bpp = FbDoubleBufPlan::new(100, 100, 400, 16).is_none();
+    let Some(plan) = FbDoubleBufPlan::new(100, 50, 448, 32) else { return false; };
+    let ok_tot = plan.total_bytes == 448 * 50;
+    let ok_span = plan.row_span_bytes(10, 2, 20) == Some((2 * 448 + 40, 2 * 448 + 120));
+    let deny_oob = plan.row_span_bytes(10, 50, 5).is_none();
+    deny_pitch && deny_bpp && ok_tot && ok_span && deny_oob
+}

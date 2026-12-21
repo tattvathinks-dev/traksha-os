@@ -258,3 +258,53 @@ pub fn gfx_dirty_digest_self_test() -> bool {
     damage_rect_crc32(r1) == damage_rect_crc32(r1)
         && damage_rect_crc32(r1) != damage_rect_crc32(r2)
 }
+
+
+/// Alpha-blits a `src_w x src_h` RGB888 buffer onto `dst` at signed coordinates `(dst_x, dst_y)`
+/// with strict clipping via `clamp_blit_rect` and `blend_rgb888`. Returns the damaged `BlitRect`.
+pub fn blit_alpha_clipped(
+    dst: &mut [u32],
+    dst_w: u32,
+    dst_h: u32,
+    src: &[u32],
+    src_w: u32,
+    src_h: u32,
+    dst_x: i32,
+    dst_y: i32,
+    alpha: u8,
+) -> Option<BlitRect> {
+    let dst_need = (dst_w as usize).checked_mul(dst_h as usize)?;
+    let src_need = (src_w as usize).checked_mul(src_h as usize)?;
+    if dst.len() < dst_need || src.len() < src_need {
+        return None;
+    }
+    let clipped = clamp_blit_rect(dst_x, dst_y, src_w, src_h, dst_w, dst_h)?;
+    let sx_off = (clipped.x as i32 - dst_x).max(0) as u32;
+    let sy_off = (clipped.y as i32 - dst_y).max(0) as u32;
+
+    for row in 0..clipped.h {
+        let dy = (clipped.y + row) as usize;
+        let sy = (sy_off + row) as usize;
+        for col in 0..clipped.w {
+            let dx = (clipped.x + col) as usize;
+            let sx = (sx_off + col) as usize;
+            let d_idx = dy * dst_w as usize + dx;
+            let s_idx = sy * src_w as usize + sx;
+            dst[d_idx] = blend_rgb888(src[s_idx], dst[d_idx], alpha);
+        }
+    }
+    Some(clipped)
+}
+
+/// Live self-test verifying negative-origin clipping, alpha blending, and OOB rejection.
+pub fn gfx_blit_clipped_self_test() -> bool {
+    let mut dst = [0x0000_0000u32; 16]; // 4x4
+    let src = [0x00FF_0000u32; 4];      // 2x2 red
+    let Some(rect) = blit_alpha_clipped(&mut dst, 4, 4, &src, 2, 2, -1, -1, 255) else {
+        return false;
+    };
+    let ok_rect = rect.x == 0 && rect.y == 0 && rect.w == 1 && rect.h == 1;
+    let ok_px = dst[0] == 0x00FF_0000 && dst[1] == 0 && dst[4] == 0;
+    let ok_oob = blit_alpha_clipped(&mut dst, 4, 4, &src, 2, 2, 10, 10, 255).is_none();
+    ok_rect && ok_px && ok_oob
+}
