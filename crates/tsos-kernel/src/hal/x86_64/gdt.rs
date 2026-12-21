@@ -276,3 +276,16 @@ pub fn gdt_ring0_check_self_test() -> bool {
         && !gdt_selector_is_ring0(0x1B)
         && !gdt_selector_is_ring0(0x0C)
 }
+
+
+/// Extracts the descriptor table entry index from an x86_64 segment selector.
+pub fn gdt_selector_table_index(selector: u16) -> u16 {
+    selector >> 3
+}
+
+pub fn gdt_sel_idx_self_test() -> bool {
+    gdt_selector_table_index(0x00) == 0
+        && gdt_selector_table_index(0x08) == 1
+        && gdt_selector_table_index(0x10) == 2
+        && gdt_selector_table_index(0x1B) == 3
+}

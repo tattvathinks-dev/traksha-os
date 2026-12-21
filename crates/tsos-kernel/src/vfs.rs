@@ -567,3 +567,16 @@ pub fn vfs_hidden_name_self_test() -> bool {
         && !vfs_is_hidden_name("..")
         && !vfs_is_hidden_name("README.md")
 }
+
+
+/// Returns `true` when `path` is exactly the VFS root directory (`"/"`).
+pub fn vfs_is_root_path(path: &str) -> bool {
+    path == "/"
+}
+
+pub fn vfs_root_path_self_test() -> bool {
+    vfs_is_root_path("/")
+        && !vfs_is_root_path("/etc")
+        && !vfs_is_root_path("")
+        && !vfs_is_root_path("//")
+}

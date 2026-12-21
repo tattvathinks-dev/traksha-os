@@ -262,3 +262,16 @@ pub fn serial_baud_allow_self_test() -> bool {
         && !uart_is_standard_baud(0)
         && !uart_is_standard_baud(1234)
 }
+
+
+/// Returns `true` when 16550A Line Status Register bit 5 (`0x20`, THRE) is set.
+pub fn uart_is_tx_holding_empty(lsr: u8) -> bool {
+    (lsr & 0x20) != 0
+}
+
+pub fn serial_lsr_thre_self_test() -> bool {
+    uart_is_tx_holding_empty(0x20)
+        && uart_is_tx_holding_empty(0x60)
+        && !uart_is_tx_holding_empty(0x00)
+        && !uart_is_tx_holding_empty(0x01)
+}

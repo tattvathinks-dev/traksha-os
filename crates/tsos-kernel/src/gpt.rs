@@ -425,3 +425,16 @@ pub fn gpt_zero_guid_self_test() -> bool {
     gpt_is_zero_guid(&[0u8; 16])
         && !gpt_is_zero_guid(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
 }
+
+
+/// Returns `true` when `[first_lba, last_lba]` is non-empty and excludes protective MBR LBA 0.
+pub fn gpt_is_valid_lba_range(first_lba: u64, last_lba: u64) -> bool {
+    first_lba > 0 && last_lba >= first_lba
+}
+
+pub fn gpt_lba_range_self_test() -> bool {
+    gpt_is_valid_lba_range(2048, 4095)
+        && gpt_is_valid_lba_range(34, 34)
+        && !gpt_is_valid_lba_range(0, 100)
+        && !gpt_is_valid_lba_range(500, 499)
+}
