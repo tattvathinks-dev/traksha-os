@@ -363,3 +363,16 @@ pub fn task_state_fsm_self_test() -> bool {
         && !can_transition_task_state(TaskState::Unused, TaskState::Running)
         && !can_transition_task_state(TaskState::Done, TaskState::Ready)
 }
+
+
+/// Verifies a kernel task stack top is 16-byte aligned and in higher-half canonical space.
+pub fn task_is_valid_stack_top(rsp: u64) -> bool {
+    rsp >= 0xFFFF_8000_0000_0000 && (rsp & 0x0F) == 0
+}
+
+pub fn task_stack_align_self_test() -> bool {
+    task_is_valid_stack_top(0xFFFF_8000_0020_4000)
+        && !task_is_valid_stack_top(0xFFFF_8000_0020_4008)
+        && !task_is_valid_stack_top(0x0000_0000_0040_0000)
+        && !task_is_valid_stack_top(0)
+}

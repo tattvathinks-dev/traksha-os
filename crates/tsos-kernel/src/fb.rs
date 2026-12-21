@@ -536,3 +536,26 @@ pub fn fb_pixel_offset_self_test() -> bool {
     let bad_pitch = fb_pixel_offset_checked(10, 0, 1024, 768, 40, 32).is_none();
     ok && oob_x && oob_y && bad_bpp && bad_pitch
 }
+
+
+/// Returns the GCD-simplified display aspect ratio `(w, h)`, or `None` if either dimension is 0.
+pub fn fb_aspect_ratio_simplified(width: u32, height: u32) -> Option<(u32, u32)> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let mut a = width;
+    let mut b = height;
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    Some((width / a, height / a))
+}
+
+pub fn fb_aspect_ratio_self_test() -> bool {
+    fb_aspect_ratio_simplified(1920, 1080) == Some((16, 9))
+        && fb_aspect_ratio_simplified(1280, 720) == Some((16, 9))
+        && fb_aspect_ratio_simplified(1024, 768) == Some((4, 3))
+        && fb_aspect_ratio_simplified(0, 720).is_none()
+}

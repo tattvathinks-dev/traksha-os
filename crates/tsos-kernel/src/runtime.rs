@@ -242,3 +242,16 @@ pub fn runtime_bytecode_verify_self_test() -> bool {
         && validate_sandbox_bytecode(&no_halt_app).is_err()
         && validate_sandbox_bytecode(&empty_app).is_err()
 }
+
+
+/// Returns `true` when `child_caps` holds no privilege bits absent from `parent_caps`.
+pub fn runtime_cap_subset_ok(parent_caps: u32, child_caps: u32) -> bool {
+    (child_caps & !parent_caps) == 0
+}
+
+pub fn runtime_cap_subset_self_test() -> bool {
+    runtime_cap_subset_ok(0b111, 0b011)
+        && runtime_cap_subset_ok(0b111, 0b111)
+        && runtime_cap_subset_ok(0b111, 0)
+        && !runtime_cap_subset_ok(0b011, 0b100)
+}

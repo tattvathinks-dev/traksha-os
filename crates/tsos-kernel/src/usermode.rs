@@ -763,3 +763,22 @@ pub fn user_syscall_buf_guard_self_test() -> bool {
     let zero_len = validate_user_syscall_buf(USER_CODE_VADDR, 0, cap, cap).is_err();
     ok && no_cap && kern_va && cross && zero_len
 }
+
+
+/// Validates the 4-byte ELF magic (`\x7FELF`), 64-bit class (`2`), and little-endian encoding (`1`).
+pub fn user_elf_has_magic(bytes: &[u8]) -> bool {
+    bytes.len() >= 6
+        && bytes[0] == 0x7F
+        && bytes[1] == b'E'
+        && bytes[2] == b'L'
+        && bytes[3] == b'F'
+        && bytes[4] == 2
+        && bytes[5] == 1
+}
+
+pub fn user_elf_magic_self_test() -> bool {
+    user_elf_has_magic(&[0x7F, b'E', b'L', b'F', 2, 1])
+        && !user_elf_has_magic(&[0x7F, b'E', b'L', b'F', 1, 1])
+        && !user_elf_has_magic(&[0x7F, b'E', b'L', b'F', 2, 2])
+        && !user_elf_has_magic(&[0x7F, b'E', b'L'])
+}
