@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "12.1.0";
+pub const VERSION: &str = "12.2.0";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("12.1.0")
-        && is_valid_semver("12.1.0")
+    is_valid_semver("12.2.0")
+        && is_valid_semver("12.2.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v12.1.0")
+        && !is_valid_semver("v12.2.0")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -958,7 +958,7 @@ pub fn identity_seq_window_self_test() -> bool {
     ok_init && ok_ooo && ok_jump && ok_stale
 }
 
-/// Release-gate cross-check across core `tsos_identity` primitives for v12.1.0.
+/// Release-gate cross-check across core `tsos_identity` primitives for v12.2.0.
 pub fn identity_full_audit_self_test() -> bool {
     let tier_ok = matches!(SharedBootMode::classify(256, 2), SharedBootMode::Embedded)
         && matches!(SharedBootMode::classify(1024, 2), SharedBootMode::Compute);
@@ -970,6 +970,57 @@ pub fn identity_full_audit_self_test() -> bool {
     let bm_ok = bm.set(7) && bm.is_set(7) && bm.clear(7) && !bm.is_set(7);
     let mut tb = TokenBucket::new(1, 1, 0);
     let tb_ok = tb.try_take(1, 0) && !tb.try_take(1, 0) && tb.try_take(1, 1);
-    let ver_ok = VERSION.as_bytes() == b"12.1.0";
+    let ver_ok = VERSION.as_bytes() == b"12.2.0";
     tier_ok && span_ok && ring_ok && crc_ok && bm_ok && tb_ok && ver_ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_version_and_attribution() {
+        assert!(is_valid_semver(VERSION));
+        assert!(attribution_intact(ATTRIBUTION_BANNER));
+        assert!(identity_abi_self_test());
+    }
+
+    #[test]
+    fn test_crypto_and_crc32() {
+        assert!(crypto_util_self_test());
+        assert!(identity_crc32_ieee_self_test());
+        assert_eq!(crc32_ieee(b"123456789"), 0xCBF4_3926);
+    }
+
+    #[test]
+    fn test_path_and_cap_guards() {
+        assert!(identity_path_guard_self_test());
+        assert!(identity_cap_guard_self_test());
+        assert!(!is_safe_vfs_path("/etc/../shadow"));
+    }
+
+    #[test]
+    fn test_ring_and_codecs() {
+        assert!(identity_ring_spsc_self_test());
+        assert!(identity_tlv_codec_self_test());
+        assert!(identity_varint_leb128_self_test());
+        assert!(identity_cobs_frame_self_test());
+        assert!(identity_hex_codec_self_test());
+    }
+
+    #[test]
+    fn test_sched_and_security_primitives() {
+        assert!(identity_page_align_self_test());
+        assert!(identity_span_guard_self_test());
+        assert!(identity_boot_tier_self_test());
+        assert!(identity_fixed_buf_self_test());
+        assert!(identity_bitmap_64_self_test());
+        assert!(identity_rate_bucket_self_test());
+        assert!(identity_seq_window_self_test());
+    }
+
+    #[test]
+    fn test_full_audit() {
+        assert!(identity_full_audit_self_test());
+    }
 }

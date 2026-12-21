@@ -4,7 +4,7 @@
 
 A sovereign, clean-room, hardware-adaptive operating system written in memory-safe `#![no_std]` Rust with zero GPL code in the kernel or runtime.
 
-## Current Release: `v12.1.0`
+## Current Release: `v12.2.0`
 
 - **Zero-Discrimination Adaptive Boot:** Automatically detects RAM, CPU/hart count, and architecture at boot to switch between:
   - **Embedded Mode** (`< 512 MiB` RAM or `<= 1` core): bump allocator, `128 KiB` heap, single-core loop, networking disabled.
@@ -29,7 +29,7 @@ A sovereign, clean-room, hardware-adaptive operating system written in memory-sa
 
 ## Workspace Crates
 
-- `crates/tsos-identity` — Permanent attribution banner and release version (`12.1.0`).
+- `crates/tsos-identity` — Permanent attribution banner and release version (`12.2.0`).
 - `crates/tsos-core` — Shared zero-`alloc` `BootMode`, DTB parser, universal shell, and `tsos-vm` dispatch.
 - `crates/tsos-vm` — Shared zero-`alloc` capability-gated stack bytecode VM.
 - `crates/tsos-kernel` — `x86_64` Limine kernel (`hal/x86_64/*`, `net.rs`, `vfs.rs`, `task.rs`, `shell.rs`).
@@ -57,3 +57,17 @@ A sovereign, clean-room, hardware-adaptive operating system written in memory-sa
 Original intellectual property retained by **Tattvashila Labs**. Every boot log, panic handler, and identity report permanently preserves:
 
     Traksha OS (TSOS) — Developed by Tattvashila Labs
+
+## Build Requirements
+- **Rust toolchain:** Pinned via `rust-toolchain.toml` (`nightly` with `x86_64-unknown-none`, `riscv64gc-unknown-none-elf`, `aarch64-unknown-none-softfloat`).
+- **ISO / Bootloader:** `xorriso` and Limine `v8.x-binary` (placed in `./limine` + `iso_root`).
+- **Host Unit Tests:** `cargo test -p tsos-identity --target x86_64-unknown-linux-gnu`
+- **Multi-Arch QEMU Suite:** `./verify.sh` (`6/6` profiles) and in-kernel `selftest` (`112/112 PASS`).
+
+## Current Scope (Honest Status)
+- **Working Today:** Limine UEFI/BIOS boot, adaptive Embedded/Compute mode selection, read-only NVMe probe (`0x02`/`0x06`), hard-enforced read-only runtime guard across VFS/AHCI/ATA, desktop shell frame with RTC/dock/cursor, `tsos-vm` + FIPS 180-4 SHA-256 verification, VirtIO-Net in QEMU, and `112/112` in-kernel self-tests.
+- **Prototype / In Progress:** Preemptive SMP scheduling (secondary cores currently come online and idle; task demo is cooperative), full ELF process loader & per-process address spaces, wired `e1000` / Wi-Fi on real laptops, interactive desktop apps, writable persistent journaling FS (dedicated target disk only), and full `riscv64` / `aarch64` drivers beyond boot stubs.
+
+## Third-Party Attribution
+- **Kernel & Runtime:** Clean-room `#![no_std]` Rust, zero GPL code.
+- **Bitmap Font (`crates/tsos-kernel/src/font.rs`):** Derived from **DejaVu Sans / Bitstream Vera** under the permissive Bitstream Vera license (non-GPL).

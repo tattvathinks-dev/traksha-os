@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v12.1.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v12.2.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V12.1.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V12.2.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -317,7 +317,7 @@ pub fn run_shell(
                     ("desktop_diag_wired", crate::desktop::desktop_diag_wired_self_test()),
                     ("identity_full_audit", tsos_identity::identity_full_audit_self_test()),
                     ("storage_ro_attest", crate::hal::storage_ro_attest_self_test()),
-                    ("shell_version_sync", tsos_identity::VERSION == "12.1.0"),
+                    ("shell_version_sync", tsos_identity::VERSION == "12.2.0"),
                     ("core_selftest_parity", tsos_identity::identity_abi_self_test() && tsos_identity::crypto_util_self_test() && tsos_identity::identity_path_guard_self_test() && tsos_identity::identity_cap_guard_self_test() && tsos_identity::identity_ring_spsc_self_test() && tsos_identity::identity_crc32_ieee_self_test()),
                     ("core_tier_parity", tsos_identity::SharedBootMode::classify(512, 2) == tsos_identity::SharedBootMode::Compute && crate::discovery::classify_boot_tier(512, 2) == crate::discovery::BootTier::Compute && tsos_identity::SharedBootMode::classify(511, 4) == tsos_identity::SharedBootMode::Embedded),
                     ("storage_ro_live_block", crate::hal::storage_ro_runtime_block_self_test()),
