@@ -350,3 +350,24 @@ pub fn timer_tsc_calib_self_test() -> bool {
         && bad_zero_win
         && bad_zero_hz
 }
+
+
+/// Overflow-safe `u128` conversion from monotonic timer `ticks` at `hz` to milliseconds.
+pub fn ticks_to_ms_u128(ticks: u64, hz: u32) -> Option<u64> {
+    if hz == 0 {
+        return None;
+    }
+    let ms = (ticks as u128) * 1000u128 / (hz as u128);
+    if ms > u64::MAX as u128 {
+        None
+    } else {
+        Some(ms as u64)
+    }
+}
+
+pub fn timer_ticks_ms_self_test() -> bool {
+    ticks_to_ms_u128(100, 100) == Some(1000)
+        && ticks_to_ms_u128(25, 100) == Some(250)
+        && ticks_to_ms_u128(10, 0).is_none()
+        && ticks_to_ms_u128(u64::MAX, 1).is_none()
+}

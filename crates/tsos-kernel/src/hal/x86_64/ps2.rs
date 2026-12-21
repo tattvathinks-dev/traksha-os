@@ -429,3 +429,18 @@ pub fn ps2_packet_stream_self_test() -> bool {
     };
     pkt.dx == 5 && pkt.dy == -3 || pkt.dx == 5 && pkt.dy == 3
 }
+
+
+/// Decodes i8042 controller status port (`0x64`) into `(kbd_ready, mouse_ready)`.
+pub fn decode_ps2_status(status: u8) -> (bool, bool) {
+    let obf = (status & 0x01) != 0;
+    let aux = (status & 0x20) != 0;
+    (obf && !aux, obf && aux)
+}
+
+pub fn ps2_status_decode_self_test() -> bool {
+    decode_ps2_status(0x00) == (false, false)
+        && decode_ps2_status(0x01) == (true, false)
+        && decode_ps2_status(0x21) == (false, true)
+        && decode_ps2_status(0x20) == (false, false)
+}

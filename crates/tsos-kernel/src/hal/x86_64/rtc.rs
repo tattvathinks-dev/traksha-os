@@ -270,3 +270,24 @@ pub fn rtc_iso8601_self_test() -> bool {
     };
     format_iso8601_utc(ep, &mut buf) && &buf == b"2026-12-21T20:22:23Z"
 }
+
+
+/// Returns the Gregorian calendar day count for `month` (`1..=12`) in `year`, or `0` if invalid.
+pub fn rtc_days_in_month(year: u16, month: u8) -> u8 {
+    let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if leap { 29 } else { 28 },
+        _ => 0,
+    }
+}
+
+pub fn rtc_calendar_self_test() -> bool {
+    rtc_days_in_month(1900, 2) == 28
+        && rtc_days_in_month(2000, 2) == 29
+        && rtc_days_in_month(2024, 2) == 29
+        && rtc_days_in_month(2025, 2) == 28
+        && rtc_days_in_month(2025, 4) == 30
+        && rtc_days_in_month(2025, 13) == 0
+}

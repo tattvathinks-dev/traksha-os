@@ -1419,3 +1419,21 @@ pub fn e1000_tcp_demux_self_test() -> bool {
     let bad_short = validate_ipv4_tcp_frame(&frame[..30]).is_none();
     ip.proto == IP_PROTO_TCP && tcp.dst_port == 80 && tcp.seq == 100 && body == payload && bad_short
 }
+
+
+/// Returns `true` when `(vendor_id, device_id)` matches an Intel e1000/e1000e NIC
+/// supported by `e1000::probe`.
+pub fn is_intel_e1000_pci_id(vendor_id: u16, device_id: u16) -> bool {
+    vendor_id == 0x8086
+        && matches!(
+            device_id,
+            0x100E | 0x100F | 0x10D3 | 0x153A | 0x153B | 0x15B7 | 0x15B8
+        )
+}
+
+pub fn e1000_pci_match_self_test() -> bool {
+    is_intel_e1000_pci_id(0x8086, 0x100E)
+        && is_intel_e1000_pci_id(0x8086, 0x15B8)
+        && !is_intel_e1000_pci_id(0x10EC, 0x100E)
+        && !is_intel_e1000_pci_id(0x8086, 0xFFFF)
+}
