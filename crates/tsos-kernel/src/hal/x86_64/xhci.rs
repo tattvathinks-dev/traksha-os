@@ -731,6 +731,24 @@ pub fn init_and_noop<W: Write>(
                                 } else {
                                     let _ = writeln!(out, "  [USB KBD] Interrupt IN armed (waiting for key)");
                                 }
+                                unsafe {
+                                    let next_evt_slot = if (ir_dw3 & 1) == 1 { 9usize } else { 8usize };
+                                    LIVE_HID = LiveHidState {
+                                        cap_base: cap_base as usize,
+                                        dboff,
+                                        slot_id: slot_id as u8,
+                                        dci: dci as u8,
+                                        intr_ring: intr_ring as usize,
+                                        intr_phys,
+                                        evt_trb: evt_trb as usize,
+                                        evt_phys,
+                                        ir0: ir0 as usize,
+                                        evt_slot: next_evt_slot,
+                                        trb_cycle: 1,
+                                        is_hid_mouse,
+                                    };
+                                    LIVE_HID_READY.store(true, core::sync::atomic::Ordering::Release);
+                                }
                             }
                         }
                     }
@@ -1025,4 +1043,76 @@ pub fn xhci_portsc_ped_self_test() -> bool {
         && xhci_is_port_enabled(0x0000_0203)
         && !xhci_is_port_enabled(0x0000_0001)
         && !xhci_is_port_enabled(0)
+}
+
+#[derive(Clone, Copy)]
+struct LiveHidState {
+    cap_base: usize,
+    dboff: usize,
+    slot_id: u8,
+    dci: u8,
+    intr_ring: usize,
+    intr_phys: u64,
+    evt_trb: usize,
+    evt_phys: u64,
+    ir0: usize,
+    evt_slot: usize,
+    trb_cycle: u32,
+    is_hid_mouse: bool,
+}
+
+static LIVE_HID_READY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static mut LIVE_HID: LiveHidState = LiveHidState {
+    cap_base: 0, dboff: 0, slot_id: 0, dci: 0,
+    intr_ring: 0, intr_phys: 0, evt_trb: 0, evt_phys: 0,
+    ir0: 0, evt_slot: 8, trb_cycle: 1, is_hid_mouse: false,
+};
+
+/// Non-blocking runtime poll of the armed xHCI HID Interrupt-IN endpoint.
+/// Returns immediately (1 atomic load) when no live USB HID device was enumerated at boot.
+pub fn poll_live_hid() {
+    if !LIVE_HID_READY.load(core::sync::atomic::Ordering::Acquire) {
+        return;
+    }
+    unsafe {
+        let s = &mut LIVE_HID;
+        let evt_ptr = s.evt_trb as *mut u32;
+        let dw3 = evt_ptr.add(s.evt_slot * 4 + 3).read_volatile();
+        if (dw3 & 1) == 0 {
+            return;
+        }
+        // Clear consumed cycle bit & advance ERDP (wrap safely inside 16-TRB window)
+        evt_ptr.add(s.evt_slot * 4 + 3).write_volatile(0);
+        let next_slot = if s.evt_slot >= 15 { 8 } else { s.evt_slot + 1 };
+        s.evt_slot = next_slot;
+        let ir0 = s.ir0 as *mut u8;
+        (ir0.add(0x18) as *mut u64).write_volatile((s.evt_phys + (next_slot as u64) * 16) | (1 << 3));
+
+        // Decode 8-byte HID Boot Keyboard or Mouse report into central input ring
+        let rep_buf = (s.intr_ring as *mut u8).add(2048);
+        let rep = core::slice::from_raw_parts(rep_buf, 8);
+        if s.is_hid_mouse {
+            let _ = crate::input::push_boot_mouse_report(&rep[..4]);
+        } else {
+            let mods = rep[0];
+            let shift = (mods & 0x22) != 0;
+            let usage = rep[2];
+            let ch = crate::input::hid_usage_to_ascii(usage, shift);
+            if usage != 0 && ch != 0 {
+                let _ = crate::input::push_key(usage, ch, true, mods, crate::input::InputSource::UsbHid);
+            }
+        }
+
+        // Re-arm Interrupt-IN TRB slot 0 with toggled cycle bit and ring doorbell
+        let rep_phys = s.intr_phys + 2048;
+        core::ptr::write_bytes(rep_buf, 0, 16);
+        let itr = s.intr_ring as *mut u32;
+        s.trb_cycle ^= 1;
+        itr.add(0).write_volatile(rep_phys as u32);
+        itr.add(1).write_volatile((rep_phys >> 32) as u32);
+        itr.add(2).write_volatile(8);
+        itr.add(3).write_volatile((TRB_TYPE_NORMAL << 10) | (1u32 << 5) | (1u32 << 2) | (s.trb_cycle & 1));
+        let cap = s.cap_base as *mut u8;
+        (cap.add(s.dboff + (s.slot_id as usize) * 4) as *mut u32).write_volatile(s.dci as u32);
+    }
 }

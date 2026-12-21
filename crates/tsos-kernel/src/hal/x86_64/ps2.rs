@@ -189,7 +189,9 @@ fn scancode_to_ascii(sc: u8, shift: bool) -> Option<u8> {
         0x0B => if shift { b')' } else { b'0' },
         0x0C => if shift { b'_' } else { b'-' },
         0x0D => if shift { b'+' } else { b'=' },
+        0x01 => 0x1B, // Esc
         0x0E => 0x08, // Backspace
+        0x0F => b'\t', // Tab
         0x10 => if shift { b'Q' } else { b'q' },
         0x11 => if shift { b'W' } else { b'w' },
         0x12 => if shift { b'E' } else { b'e' },
