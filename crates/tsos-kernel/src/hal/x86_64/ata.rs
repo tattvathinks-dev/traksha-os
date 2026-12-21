@@ -225,3 +225,16 @@ pub fn ata_status_decode_self_test() -> bool {
         && ata_status_has_fault(0x20)
         && !ata_status_has_fault(0x58)
 }
+
+
+/// Returns `true` when `lba` fits in standard 28-bit ATA PIO addressing (`0..=0x0FFF_FFFF`).
+pub fn ata_lba28_in_bounds(lba: u32) -> bool {
+    lba <= 0x0FFF_FFFF
+}
+
+pub fn ata_lba28_bounds_self_test() -> bool {
+    ata_lba28_in_bounds(0)
+        && ata_lba28_in_bounds(0x0FFF_FFFF)
+        && !ata_lba28_in_bounds(0x1000_0000)
+        && !ata_lba28_in_bounds(u32::MAX)
+}

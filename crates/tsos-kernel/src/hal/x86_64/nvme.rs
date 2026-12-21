@@ -564,3 +564,18 @@ pub fn nvme_cap_decode_self_test() -> bool {
     decode_nvme_cap_mqes_mps(cap_std) == (256, 4096)
         && decode_nvme_cap_mqes_mps(cap_max) == (65536, 8192)
 }
+
+
+/// Allowlist for strictly read-only NVMe Admin opcodes (`0x01`, `0x05`, `0x06`).
+pub fn nvme_is_allowed_admin_ro_opcode(opcode: u8) -> bool {
+    matches!(opcode, 0x01 | 0x05 | 0x06)
+}
+
+pub fn nvme_admin_ro_self_test() -> bool {
+    nvme_is_allowed_admin_ro_opcode(0x06)
+        && nvme_is_allowed_admin_ro_opcode(0x05)
+        && nvme_is_allowed_admin_ro_opcode(0x01)
+        && !nvme_is_allowed_admin_ro_opcode(0x80)
+        && !nvme_is_allowed_admin_ro_opcode(0x84)
+        && !nvme_is_allowed_admin_ro_opcode(0x10)
+}

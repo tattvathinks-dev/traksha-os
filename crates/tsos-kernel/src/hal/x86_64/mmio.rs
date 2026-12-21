@@ -208,3 +208,18 @@ pub fn mmio_pte_safety_self_test() -> bool {
     let cached_pte = 0xFE00_0000 | PTE_PRESENT | PTE_NX;
     is_mmio_pte_safe(safe_pte) && !is_mmio_pte_safe(exec_pte) && !is_mmio_pte_safe(cached_pte)
 }
+
+
+/// Verifies that an MMIO window `[base, base + len)` is non-empty, 4 KiB page-aligned,
+/// and does not overflow `u64`.
+pub fn mmio_is_page_aligned_range(base: u64, len: u64) -> bool {
+    len > 0 && (base & 0xFFF) == 0 && (len & 0xFFF) == 0 && base.checked_add(len).is_some()
+}
+
+pub fn mmio_range_align_self_test() -> bool {
+    mmio_is_page_aligned_range(0xFE00_0000, 0x1000)
+        && !mmio_is_page_aligned_range(0xFE00_0000, 0)
+        && !mmio_is_page_aligned_range(0xFE00_0100, 0x1000)
+        && !mmio_is_page_aligned_range(0xFE00_0000, 0x0500)
+        && !mmio_is_page_aligned_range(u64::MAX - 0xFFF, 0x2000)
+}

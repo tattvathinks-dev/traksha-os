@@ -870,3 +870,16 @@ pub fn ahci_sata_link_self_test() -> bool {
         && !ahci_port_has_sata_device(active_sata, SIG_ATAPI)
         && !ahci_port_has_sata_device(no_dev, SIG_ATA)
 }
+
+
+/// Returns `true` when `port` (`0..32`) is marked implemented in the HBA `PI` bitmask.
+pub fn ahci_port_bit_is_implemented(pi_mask: u32, port: u8) -> bool {
+    port < 32 && (pi_mask & (1u32 << port)) != 0
+}
+
+pub fn ahci_port_mask_self_test() -> bool {
+    ahci_port_bit_is_implemented(0b0000_0101, 0)
+        && ahci_port_bit_is_implemented(0b0000_0101, 2)
+        && !ahci_port_bit_is_implemented(0b0000_0101, 1)
+        && !ahci_port_bit_is_implemented(0xFFFF_FFFF, 32)
+}
