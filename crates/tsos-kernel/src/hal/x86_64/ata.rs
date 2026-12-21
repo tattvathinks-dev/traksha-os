@@ -182,3 +182,25 @@ pub fn ata_ro_abi_self_test() -> bool {
 
     ok_read && ok_id && ok_guard
 }
+
+
+/// Constructs validated, strictly read-only ATA PIO LBA28 registers for `ATA_PIO_RO_READ28`,
+/// enforcing `STORAGE_READ_ONLY_ENFORCED`, 28-bit LBA bounds, and non-zero sector count.
+pub fn ata_build_ro_pio_read(lba: u32, sectors: u8, slave: bool) -> Option<AtaLba28Regs> {
+    if !crate::hal::STORAGE_READ_ONLY_ENFORCED {
+        return None;
+    }
+    if !is_allowed_ata_pio_ro(ATA_PIO_RO_READ28) || sectors == 0 || lba >= (1u32 << 28) {
+        return None;
+    }
+    encode_ata_lba28_regs(ATA_PIO_RO_READ28, lba, sectors, slave)
+}
+
+pub fn ata_ro_packet_self_test() -> bool {
+    let ok_master = ata_build_ro_pio_read(128, 2, false).is_some();
+    let ok_slave = ata_build_ro_pio_read(2048, 1, true).is_some();
+    let bad_zero = ata_build_ro_pio_read(128, 0, false).is_none();
+    let bad_lba = ata_build_ro_pio_read(1u32 << 28, 1, false).is_none();
+    let write_blocked = !is_allowed_ata_pio_ro(0x30) && !is_allowed_ata_pio_ro(0x34) && !is_allowed_ata_pio_ro(0xE7);
+    ok_master && ok_slave && bad_zero && bad_lba && write_blocked
+}

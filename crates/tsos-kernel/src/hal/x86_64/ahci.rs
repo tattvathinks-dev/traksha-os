@@ -815,3 +815,41 @@ pub fn ahci_ro_abi_self_test() -> bool {
 
     ok_read && ok_id && ok_write_blocked && ok_prdt && ok_prdt_guard
 }
+
+
+/// Builds a strictly read-only AHCI command pair `(h2d_fis, prdt_entry)` for
+/// `ATA_CMD_READ_DMA_EXT`, enforcing `STORAGE_READ_ONLY_ENFORCED`, bounded sector
+/// count (`1..=128`), and valid DMA buffer alignment.
+pub fn ahci_build_ro_cmd_packet(
+    lba: u64,
+    sector_count: u16,
+    prdt_phys: u64,
+) -> Option<([u8; 20], [u8; 16])> {
+    if !crate::hal::STORAGE_READ_ONLY_ENFORCED {
+        return None;
+    }
+    if !is_allowed_readonly_ata_cmd(ATA_CMD_READ_DMA_EXT) {
+        return None;
+    }
+    if sector_count == 0 || sector_count > 128 || prdt_phys == 0 || (prdt_phys & 1) != 0 {
+        return None;
+    }
+    let byte_count = (sector_count as u32).checked_mul(512)?;
+    let fis = encode_h2d_readonly_fis(ATA_CMD_READ_DMA_EXT, lba, sector_count)?;
+    let prdt = encode_prdt_entry(prdt_phys, byte_count, true)?;
+    Some((fis, prdt))
+}
+
+pub fn ahci_ro_packet_self_test() -> bool {
+    let Some((fis, prdt)) = ahci_build_ro_cmd_packet(2048, 4, 0x0040_0000) else {
+        return false;
+    };
+    let ok_fis = fis[0] == FIS_TYPE_REG_H2D && fis[2] == ATA_CMD_READ_DMA_EXT;
+    let ok_prdt = prdt[0..4] == 0x0040_0000u32.to_le_bytes();
+    let bad_zero = ahci_build_ro_cmd_packet(2048, 0, 0x0040_0000).is_none();
+    let bad_big = ahci_build_ro_cmd_packet(2048, 129, 0x0040_0000).is_none();
+    let bad_null = ahci_build_ro_cmd_packet(2048, 1, 0).is_none();
+    let bad_align = ahci_build_ro_cmd_packet(2048, 1, 0x0040_0001).is_none();
+    let write_blocked = !is_allowed_readonly_ata_cmd(0x35) && !is_allowed_readonly_ata_cmd(0x30);
+    ok_fis && ok_prdt && bad_zero && bad_big && bad_null && bad_align && write_blocked
+}
