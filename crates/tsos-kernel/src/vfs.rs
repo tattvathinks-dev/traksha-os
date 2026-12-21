@@ -553,3 +553,17 @@ pub fn vfs_extension_self_test() -> bool {
         && vfs_file_extension("/dir.v1/file").is_none()
         && vfs_file_extension("/dir/file.").is_none()
 }
+
+
+/// Returns `true` when `name` is a hidden dotfile (starts with `.`, excluding `.` and `..`).
+pub fn vfs_is_hidden_name(name: &str) -> bool {
+    name.starts_with('.') && name != "." && name != ".."
+}
+
+pub fn vfs_hidden_name_self_test() -> bool {
+    vfs_is_hidden_name(".env")
+        && vfs_is_hidden_name(".tsosrc")
+        && !vfs_is_hidden_name(".")
+        && !vfs_is_hidden_name("..")
+        && !vfs_is_hidden_name("README.md")
+}

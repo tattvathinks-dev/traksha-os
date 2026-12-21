@@ -248,3 +248,17 @@ pub fn serial_com_port_self_test() -> bool {
         && !uart_is_standard_com_port(0x3F9)
         && !uart_is_standard_com_port(0)
 }
+
+
+/// Returns `true` for standard PC 16550A UART baud rates.
+pub fn uart_is_standard_baud(baud: u32) -> bool {
+    matches!(baud, 9600 | 19200 | 38400 | 57600 | 115200)
+}
+
+pub fn serial_baud_allow_self_test() -> bool {
+    uart_is_standard_baud(115200)
+        && uart_is_standard_baud(9600)
+        && uart_is_standard_baud(57600)
+        && !uart_is_standard_baud(0)
+        && !uart_is_standard_baud(1234)
+}

@@ -414,3 +414,14 @@ pub fn gpt_lba_offset_self_test() -> bool {
         && gpt_lba_byte_offset(1, 300).is_none()
         && gpt_lba_byte_offset(u64::MAX, 512).is_none()
 }
+
+
+/// Returns `true` when `guid` is the all-zero unused GPT partition entry GUID.
+pub fn gpt_is_zero_guid(guid: &[u8; 16]) -> bool {
+    *guid == [0u8; 16]
+}
+
+pub fn gpt_zero_guid_self_test() -> bool {
+    gpt_is_zero_guid(&[0u8; 16])
+        && !gpt_is_zero_guid(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+}

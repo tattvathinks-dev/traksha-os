@@ -325,3 +325,16 @@ pub fn discovery_ram_tier_self_test() -> bool {
         && discovery_classify_ram_tier(4096) == "Standard"
         && discovery_classify_ram_tier(16384) == "Workstation"
 }
+
+
+/// Returns `true` when at least 2 logical CPUs are detected.
+pub fn discovery_is_multicore(cpus: u32) -> bool {
+    cpus >= 2
+}
+
+pub fn discovery_multicore_self_test() -> bool {
+    discovery_is_multicore(2)
+        && discovery_is_multicore(8)
+        && !discovery_is_multicore(1)
+        && !discovery_is_multicore(0)
+}
