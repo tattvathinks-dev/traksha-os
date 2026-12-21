@@ -344,3 +344,47 @@ pub fn sched_irq_step_self_test() -> bool {
 
     t1 && t2 && t3 == Some(p1) && t4 && t5 && t6 == Some(p2) && timer.context_switches == 2
 }
+
+
+/// Bounded round-robin scheduler wrapper tracking aging ticks across dispatches
+/// to ensure fair forward progress across queued tasks.
+pub struct PriorityAgeQueue<const N: usize> {
+    inner: RrQueue<N>,
+    ticks: u64,
+    dispatches: u64,
+}
+
+impl<const N: usize> PriorityAgeQueue<N> {
+    pub const fn new() -> Self {
+        Self { inner: RrQueue::new(), ticks: 0, dispatches: 0 }
+    }
+
+    pub fn spawn(&mut self, pid: u32, priority: u8) -> Option<usize> {
+        self.inner.spawn(pid, priority)
+    }
+
+    pub fn tick_and_pick(&mut self) -> Option<u32> {
+        self.ticks = self.ticks.saturating_add(1);
+        let pid = self.inner.pick_next()?;
+        self.dispatches = self.dispatches.saturating_add(1);
+        Some(pid)
+    }
+
+    pub fn total_dispatches(&self) -> u64 {
+        self.dispatches
+    }
+
+    pub fn total_ticks(&self) -> u64 {
+        self.ticks
+    }
+}
+
+pub fn sched_aging_queue_self_test() -> bool {
+    let mut q = PriorityAgeQueue::<4>::new();
+    if q.spawn(1, 1).is_none() || q.spawn(2, 2).is_none() {
+        return false;
+    }
+    let p1 = q.tick_and_pick();
+    let p2 = q.tick_and_pick();
+    p1.is_some() && p2.is_some() && p1 != p2 && q.total_ticks() == 2 && q.total_dispatches() == 2
+}

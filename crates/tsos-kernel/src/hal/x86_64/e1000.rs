@@ -1369,3 +1369,53 @@ pub fn e1000_udp_demux_self_test() -> bool {
     let bad_short = validate_ipv4_udp_frame(&frame[..20]).is_none();
     ip.proto == IP_PROTO_UDP && udp.dst_port == DNS_PORT && body == payload && bad_short
 }
+
+
+/// Zero-copy L2 -> L3 -> L4 demux for Ethernet II + IPv4 + TCP frames.
+/// Returns `(ipv4_hdr, tcp_hdr, tcp_payload)` after validating EtherType,
+/// IP protocol, `ip.total_len`, and `tcp.data_offset_bytes` bounds.
+pub fn validate_ipv4_tcp_frame(frame: &[u8]) -> Option<(Ipv4Header, TcpHeader, &[u8])> {
+    if frame.len() < 14 + 20 + TCP_HEADER_MIN_LEN {
+        return None;
+    }
+    if parse_ethertype(frame)? != ETH_TYPE_IPV4 {
+        return None;
+    }
+    let ip_slice = &frame[14..];
+    let ip = parse_ipv4_header(ip_slice)?;
+    if ip.proto != IP_PROTO_TCP {
+        return None;
+    }
+    let ihl = ip.ihl_bytes as usize;
+    let total_len = ip.total_len as usize;
+    if ihl < 20 || total_len < ihl + TCP_HEADER_MIN_LEN || total_len > ip_slice.len() {
+        return None;
+    }
+    let tcp_slice = &ip_slice[ihl..total_len];
+    let tcp = parse_tcp_header(tcp_slice)?;
+    if tcp.data_offset_bytes < TCP_HEADER_MIN_LEN || tcp.data_offset_bytes > tcp_slice.len() {
+        return None;
+    }
+    Some((ip, tcp, &tcp_slice[tcp.data_offset_bytes..]))
+}
+
+pub fn e1000_tcp_demux_self_test() -> bool {
+    let payload = b"HELLO";
+    let mut tcp_buf = [0u8; 64];
+    let Some(tlen) = encode_tcp_segment(5000, 80, 100, 1, TCP_FLAG_PSH | TCP_FLAG_ACK, 4096, payload, &mut tcp_buf) else {
+        return false;
+    };
+    let mut ip_buf = [0u8; 96];
+    let Some(ilen) = encode_ipv4_packet(&mut ip_buf, [10, 0, 2, 15], [93, 184, 216, 34], IP_PROTO_TCP, &tcp_buf[..tlen]) else {
+        return false;
+    };
+    let mut frame = [0u8; 160];
+    let Some(flen) = encode_eth_frame(&mut frame, ETH_BROADCAST, [0x52, 0x54, 0, 0x12, 0x34, 0x56], ETH_TYPE_IPV4, &ip_buf[..ilen]) else {
+        return false;
+    };
+    let Some((ip, tcp, body)) = validate_ipv4_tcp_frame(&frame[..flen]) else {
+        return false;
+    };
+    let bad_short = validate_ipv4_tcp_frame(&frame[..30]).is_none();
+    ip.proto == IP_PROTO_TCP && tcp.dst_port == 80 && tcp.seq == 100 && body == payload && bad_short
+}

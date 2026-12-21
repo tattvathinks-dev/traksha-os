@@ -280,3 +280,59 @@ pub fn heap_guarded_pool_self_test() -> bool {
 
     bad_zero && ok_peak && ok_free1 && deny_df && deny_canary && tr.live_count() == 1
 }
+
+
+/// Fixed-budget heap allocator wrapper that enforces a per-subsystem byte quota
+/// on top of `HeapBounds`.
+pub struct HeapQuotaPool {
+    bounds: HeapBounds,
+    quota_bytes: usize,
+    used_bytes: usize,
+}
+
+impl HeapQuotaPool {
+    pub const fn new(start: usize, size: usize, quota_bytes: usize) -> Option<Self> {
+        let bounds = match HeapBounds::new(start, size) {
+            Some(b) => b,
+            None => return None,
+        };
+        if quota_bytes == 0 || quota_bytes > size {
+            return None;
+        }
+        Some(Self { bounds, quota_bytes, used_bytes: 0 })
+    }
+
+    pub fn alloc_with_quota(&mut self, size: usize, align: usize) -> Option<usize> {
+        if size == 0 {
+            return None;
+        }
+        let next_used = self.used_bytes.checked_add(size)?;
+        if next_used > self.quota_bytes {
+            return None;
+        }
+        let addr = self.bounds.alloc_block(size, align)?;
+        self.used_bytes = next_used;
+        Some(addr)
+    }
+
+    pub fn used(&self) -> usize {
+        self.used_bytes
+    }
+
+    pub fn remaining_quota(&self) -> usize {
+        self.quota_bytes.saturating_sub(self.used_bytes)
+    }
+}
+
+pub fn heap_quota_pool_self_test() -> bool {
+    if HeapQuotaPool::new(0x2000_0000, 0x1000, 0x2000).is_some() {
+        return false;
+    }
+    let Some(mut pool) = HeapQuotaPool::new(0x2000_0000, 0x4000, 0x0200) else {
+        return false;
+    };
+    let a1 = pool.alloc_with_quota(0x100, 16);
+    let a2 = pool.alloc_with_quota(0x100, 16);
+    let over = pool.alloc_with_quota(0x10, 16);
+    a1.is_some() && a2.is_some() && over.is_none() && pool.used() == 0x200 && pool.remaining_quota() == 0
+}

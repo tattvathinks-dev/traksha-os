@@ -307,3 +307,30 @@ pub fn ipc_cap_bridge_self_test() -> bool {
 
     deny_cap && deny_ep && deny_len && ok_send && ok_recv
 }
+
+
+/// Performs a capability-gated TLV IPC send via `send_ipc_with_cap`, drains the target
+/// mailbox, decodes the TLV payload via `decode_msg_tlv`, and verifies exact tag & bytes.
+pub fn rpc_ping_pong_tlv(
+    sender_ep: usize,
+    target_ep: usize,
+    held_caps: u64,
+    tag: u8,
+    payload: &[u8],
+) -> Result<usize, &'static str> {
+    send_ipc_with_cap(sender_ep, target_ep, held_caps, MSG_PING, tag, payload)?;
+    let msg = recv(target_ep).ok_or("EAGAIN: mailbox empty after send")?;
+    let (rx_tag, rx_payload) = decode_msg_tlv(&msg).ok_or("EBADMSG: invalid TLV frame")?;
+    if rx_tag != tag || rx_payload != payload {
+        return Err("EPROTO: TLV mismatch");
+    }
+    Ok(rx_payload.len())
+}
+
+pub fn ipc_tlv_roundtrip_self_test() -> bool {
+    let caps = tsos_identity::TSOS_CAP_IPC_SEND;
+    while recv(EP_SHELL).is_some() {}
+    let ok = rpc_ping_pong_tlv(EP_KERNEL, EP_SHELL, caps, 0x42, b"TSOS14") == Ok(6);
+    let denied = rpc_ping_pong_tlv(EP_KERNEL, EP_SHELL, 0, 0x42, b"NO").is_err();
+    ok && denied
+}
