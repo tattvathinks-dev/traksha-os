@@ -591,3 +591,18 @@ pub fn fb_res_bounds_self_test() -> bool {
         && !fb_is_valid_resolution(100, 100)
         && !fb_is_valid_resolution(9000, 1080)
 }
+
+
+/// Returns `true` when framebuffer pixel depth is 32 bits per pixel.
+pub fn fb_is_32bpp_depth(bpp: u16) -> bool {
+    bpp == 32
+}
+
+pub fn v17_300_milestone_fb_self_test() -> bool {
+    fb_is_32bpp_depth(32)
+        && !fb_is_32bpp_depth(24)
+        && !fb_is_32bpp_depth(16)
+        && !fb_is_32bpp_depth(0)
+        && crate::hal::STORAGE_READ_ONLY_ENFORCED
+        && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs")
+}

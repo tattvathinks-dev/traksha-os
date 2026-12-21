@@ -383,3 +383,15 @@ pub fn gfx_channel_clamp_self_test() -> bool {
         && gfx_clamp_channel_u8(128) == 128
         && gfx_clamp_channel_u8(300) == 255
 }
+
+
+/// Extracts the 8-bit alpha channel from a packed `0xAARRGGBB` pixel.
+pub fn gfx_unpack_alpha_u8(argb: u32) -> u8 {
+    (argb >> 24) as u8
+}
+
+pub fn gfx_unpack_alpha_self_test() -> bool {
+    gfx_unpack_alpha_u8(0xFF112233) == 0xFF
+        && gfx_unpack_alpha_u8(0x80AABBCC) == 0x80
+        && gfx_unpack_alpha_u8(0x00FFFFFF) == 0x00
+}

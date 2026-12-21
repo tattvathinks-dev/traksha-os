@@ -739,3 +739,15 @@ pub fn wm_opacity_clamp_self_test() -> bool {
         && wm_clamp_opacity_u8(255) == 255
         && wm_clamp_opacity_u8(300) == 255
 }
+
+
+/// Returns `true` when window stacking `z` is within `0..=255`.
+pub fn wm_is_valid_z_order(z: u16) -> bool {
+    z <= 255
+}
+
+pub fn wm_z_order_self_test() -> bool {
+    wm_is_valid_z_order(0)
+        && wm_is_valid_z_order(255)
+        && !wm_is_valid_z_order(256)
+}

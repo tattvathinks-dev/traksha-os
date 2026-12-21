@@ -500,3 +500,16 @@ pub fn input_digit_hid_self_test() -> bool {
         && !input_is_digit_hid_usage(0x1D)
         && !input_is_digit_hid_usage(0x28)
 }
+
+
+/// Returns `true` for USB HID modifier key usages (`0xE0..=0xE7`, Ctrl/Shift/Alt/GUI).
+pub fn input_is_modifier_hid_usage(usage: u8) -> bool {
+    matches!(usage, 0xE0..=0xE7)
+}
+
+pub fn input_mod_hid_self_test() -> bool {
+    input_is_modifier_hid_usage(0xE0)
+        && input_is_modifier_hid_usage(0xE7)
+        && !input_is_modifier_hid_usage(0xDF)
+        && !input_is_modifier_hid_usage(0xE8)
+}
