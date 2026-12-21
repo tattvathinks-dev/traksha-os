@@ -1524,6 +1524,8 @@ pub unsafe fn enable_rx_tx_dma(
         (*d1).buffer_addr = buf_page + 2048;
     }
 
+    E1000_RX_RING_PHYS.store(rx_ring_phys, core::sync::atomic::Ordering::Release);
+    E1000_TX_RING_PHYS.store(tx_ring_phys, core::sync::atomic::Ordering::Release);
     if !program_rx_ring(mmio_base, rx_ring_phys, RING_BYTES, DESC_COUNT as u32)
         || !program_tx_ring(mmio_base, tx_ring_phys, RING_BYTES)
     {
@@ -1537,4 +1539,120 @@ pub unsafe fn enable_rx_tx_dma(
     core::ptr::write_volatile((mmio_base + E1000_REG_RCTRL) as *mut u32, rctrl);
     core::ptr::write_volatile((mmio_base + E1000_REG_TCTRL) as *mut u32, tctrl);
     true
+}
+
+static E1000_RX_RING_PHYS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+static E1000_TX_RING_PHYS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+fn ipv4_hdr_checksum(hdr: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    let mut i = 0;
+    while i + 1 < hdr.len() {
+        sum += u16::from_be_bytes([hdr[i], hdr[i + 1]]) as u32;
+        i += 2;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+/// Sends a real Ethernet/IPv4/UDP DHCP Discover broadcast over the active e1000 TX DMA ring
+/// and polls the RX DMA ring for a matching DHCP Offer/ACK (bounded timeout).
+/// # Safety
+/// `enable_rx_tx_dma()` must have succeeded and `mmio_base` must be mapped BAR0.
+pub unsafe fn dhcp_probe_live(
+    mmio_base: usize,
+    mac: [u8; 6],
+    mem: &mut crate::memory::AdaptiveMemoryManager,
+    hhdm: u64,
+) -> Option<DhcpLease> {
+    let rx_ring_phys = E1000_RX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    let tx_ring_phys = E1000_TX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    if rx_ring_phys == 0 || tx_ring_phys == 0 {
+        return None;
+    }
+    let tx_buf_phys = mem.alloc_frame()?;
+    let frame = core::slice::from_raw_parts_mut((tx_buf_phys + hhdm) as *mut u8, 1514);
+    frame.fill(0);
+
+    // Build DHCP Discover payload at Ethernet(14) + IPv4(20) + UDP(8) = offset 42
+    let xid: u32 = 0x5453_4F53; // "TSOS"
+    let dhcp_len = encode_dhcp_discover(xid, mac, &mut frame[42..])?;
+    let udp_len = 8 + dhcp_len;
+    let ip_total_len = 20 + udp_len;
+    let eth_len = 14 + ip_total_len;
+
+    // Ethernet II header (broadcast FF:FF:FF:FF:FF:FF, EtherType 0x0800)
+    frame[0..6].copy_from_slice(&[0xFF; 6]);
+    frame[6..12].copy_from_slice(&mac);
+    frame[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+
+    // IPv4 header (0.0.0.0 -> 255.255.255.255, UDP=17)
+    frame[14] = 0x45;
+    frame[15] = 0;
+    frame[16..18].copy_from_slice(&(ip_total_len as u16).to_be_bytes());
+    frame[18..20].copy_from_slice(&1u16.to_be_bytes());
+    frame[20..22].copy_from_slice(&0u16.to_be_bytes());
+    frame[22] = 64;
+    frame[23] = 17;
+    frame[24..26].copy_from_slice(&0u16.to_be_bytes());
+    frame[26..30].copy_from_slice(&[0, 0, 0, 0]);
+    frame[30..34].copy_from_slice(&[255, 255, 255, 255]);
+    let ip_ck = ipv4_hdr_checksum(&frame[14..34]);
+    frame[24..26].copy_from_slice(&ip_ck.to_be_bytes());
+
+    // UDP header (68 -> 67, checksum 0 = optional for IPv4)
+    frame[34..36].copy_from_slice(&68u16.to_be_bytes());
+    frame[36..38].copy_from_slice(&67u16.to_be_bytes());
+    frame[38..40].copy_from_slice(&(udp_len as u16).to_be_bytes());
+    frame[40..42].copy_from_slice(&0u16.to_be_bytes());
+
+    // Submit TX descriptor 0 (EOP=0x01 | IFCS=0x02 | RS=0x08 = 0x0B)
+    let tx_descs = (tx_ring_phys + hhdm) as *mut E1000TxDesc;
+    (*tx_descs).buffer_addr = tx_buf_phys;
+    (*tx_descs).length = eth_len as u16;
+    (*tx_descs).cso = 0;
+    (*tx_descs).cmd = 0x0B;
+    (*tx_descs).status = 0;
+    (*tx_descs).css = 0;
+    (*tx_descs).special = 0;
+    core::ptr::write_volatile((mmio_base + E1000_REG_TDT) as *mut u32, 1);
+
+    // Poll RX descriptors 0..8 for DHCP Offer/ACK reply
+    let rx_descs = (rx_ring_phys + hhdm) as *mut E1000RxDesc;
+    for _ in 0..8_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 {
+                continue;
+            }
+            let pkt_len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            if pkt_len >= 282 && pkt_len <= 2048 {
+                let rx_pkt = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, pkt_len);
+                let eth_type = u16::from_be_bytes([rx_pkt[12], rx_pkt[13]]);
+                if eth_type == 0x0800 && rx_pkt[23] == 17 {
+                    let ihl = ((rx_pkt[14] & 0x0F) as usize) * 4;
+                    let udp_off = 14 + ihl;
+                    if pkt_len > udp_off + 8 {
+                        let sport = u16::from_be_bytes([rx_pkt[udp_off], rx_pkt[udp_off + 1]]);
+                        let dport = u16::from_be_bytes([rx_pkt[udp_off + 2], rx_pkt[udp_off + 3]]);
+                        if sport == 67 && dport == 68 {
+                            if let Some(lease) = parse_dhcp_offer_ack(&rx_pkt[udp_off + 8..], xid) {
+                                core::ptr::write_volatile(&mut (*d).status, 0);
+                                core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+                                return Some(lease);
+                            }
+                        }
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+        }
+        core::hint::spin_loop();
+    }
+    None
 }

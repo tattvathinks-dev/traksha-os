@@ -86,6 +86,17 @@ pub extern "C" fn _start() -> ! {
                     mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
                     if dma_ok { "RX8/TX8" } else { "FAIL" }
                 );
+                if dma_ok && e1000_link_up {
+                    if let Some(lease) = unsafe { hal::x86_64::e1000::dhcp_probe_live(mmio_ptr as usize, mac, &mut mem, profile.hhdm_offset) } {
+                        let _ = writeln!(
+                            serial,
+                            "[NET] DHCP OFFER IP={}.{}.{}.{} GW={}.{}.{}.{} DNS={}.{}.{}.{}",
+                            lease.yiaddr[0], lease.yiaddr[1], lease.yiaddr[2], lease.yiaddr[3],
+                            lease.router[0], lease.router[1], lease.router[2], lease.router[3],
+                            lease.dns[0], lease.dns[1], lease.dns[2], lease.dns[3]
+                        );
+                    }
+                }
             } else {
                 let _ = writeln!(
                     serial,
