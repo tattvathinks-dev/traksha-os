@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v14.5.0";
+    let status_right = "x86_64  |  v14.6.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -636,4 +636,96 @@ pub fn desktop_focus_router_self_test() -> bool {
     let pill_ok = desktop_pill_crc32(b"TSOS-OK") != 0
         && desktop_pill_crc32(b"TSOS-OK") != desktop_pill_crc32(b"TSOS-ERR");
     oob && mid && pill_ok
+}
+
+
+#[derive(Copy, Clone)]
+struct ToastEntry {
+    text: [u8; 48],
+    len: u8,
+    ttl_ticks: u32,
+}
+
+impl ToastEntry {
+    const fn empty() -> Self {
+        Self { text: [0u8; 48], len: 0, ttl_ticks: 0 }
+    }
+}
+
+/// Zero-alloc bounded notification queue for desktop status/event toasts with TTL expiry.
+pub struct DesktopToastQueue<const N: usize> {
+    items: [ToastEntry; N],
+    len: usize,
+}
+
+impl<const N: usize> DesktopToastQueue<N> {
+    pub const fn new() -> Self {
+        Self { items: [ToastEntry::empty(); N], len: 0 }
+    }
+
+    pub fn push_toast(&mut self, msg: &[u8], ttl_ticks: u32) -> bool {
+        if N == 0 || msg.is_empty() || ttl_ticks == 0 {
+            return false;
+        }
+        if self.len == N {
+            let mut i = 0;
+            while i + 1 < N {
+                self.items[i] = self.items[i + 1];
+                i += 1;
+            }
+            self.len -= 1;
+        }
+        let mut entry = ToastEntry::empty();
+        let copy_len = if msg.len() > 48 { 48 } else { msg.len() };
+        entry.text[..copy_len].copy_from_slice(&msg[..copy_len]);
+        entry.len = copy_len as u8;
+        entry.ttl_ticks = ttl_ticks;
+        self.items[self.len] = entry;
+        self.len += 1;
+        true
+    }
+
+    pub fn tick(&mut self) {
+        let mut write = 0;
+        let mut read = 0;
+        while read < self.len {
+            let mut e = self.items[read];
+            if e.ttl_ticks > 1 {
+                e.ttl_ticks -= 1;
+                self.items[write] = e;
+                write += 1;
+            }
+            read += 1;
+        }
+        let new_len = write;
+        while write < self.len {
+            self.items[write] = ToastEntry::empty();
+            write += 1;
+        }
+        self.len = new_len;
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.len
+    }
+
+    pub fn latest_bytes(&self) -> Option<&[u8]> {
+        if self.len == 0 {
+            None
+        } else {
+            let e = &self.items[self.len - 1];
+            Some(&e.text[..e.len as usize])
+        }
+    }
+}
+
+pub fn desktop_toast_queue_self_test() -> bool {
+    let mut q = DesktopToastQueue::<2>::new();
+    let ok1 = q.push_toast(b"USB Ready", 1) && q.push_toast(b"Net Up", 3) && q.active_count() == 2;
+    let ok2 = q.push_toast(b"RO Lock", 2) && q.active_count() == 2 && q.latest_bytes() == Some(b"RO Lock");
+    q.tick();
+    let ok3 = q.active_count() == 2;
+    q.tick();
+    let ok4 = q.active_count() == 1 && q.latest_bytes() == Some(b"Net Up");
+    ok1 && ok2 && ok3 && ok4
 }

@@ -425,3 +425,28 @@ pub fn virtio_frame_ring_self_test() -> bool {
     let exp1 = match encode_virtq_desc(0x3000, 1514, 0, 0) { Some(b) => b, None => return false };
     d0 == exp0 && d1 == exp1 && ring.pop_frame().is_none() && ring.is_empty()
 }
+
+
+/// Validates a legacy 10-byte VirtIO-net header prepended to an Ethernet II RX frame.
+/// Returns the Ethernet frame payload length (`buf.len() - NET_HDR_LEN`) when valid.
+pub fn validate_virtio_net_hdr(buf: &[u8]) -> Option<usize> {
+    if buf.len() < NET_HDR_LEN + 14 {
+        return None;
+    }
+    let gso_type = buf[1] & 0x7F;
+    if gso_type > 4 {
+        return None;
+    }
+    Some(buf.len() - NET_HDR_LEN)
+}
+
+pub fn virtio_net_hdr_self_test() -> bool {
+    let mut ok_buf = [0u8; NET_HDR_LEN + 60];
+    ok_buf[1] = 0; // VIRTIO_NET_HDR_GSO_NONE
+    let mut bad_gso = ok_buf;
+    bad_gso[1] = 9;
+    let short_buf = [0u8; NET_HDR_LEN + 10];
+    validate_virtio_net_hdr(&ok_buf) == Some(60)
+        && validate_virtio_net_hdr(&bad_gso).is_none()
+        && validate_virtio_net_hdr(&short_buf).is_none()
+}

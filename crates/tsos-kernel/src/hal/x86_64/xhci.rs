@@ -940,3 +940,36 @@ pub fn xhci_cmd_ring_self_test() -> bool {
         && ring.pop_cmd().is_none()
         && ring.is_empty()
 }
+
+
+/// Maps an xHCI `PORTSC.Speed` ID (bits 13:10) to a human-readable USB link speed label.
+pub fn xhci_speed_label(speed_id: u8) -> &'static str {
+    match speed_id {
+        1 => "Full-Speed (12 Mbps)",
+        2 => "Low-Speed (1.5 Mbps)",
+        3 => "High-Speed (480 Mbps)",
+        4 => "SuperSpeed (5 Gbps)",
+        5 => "SuperSpeedPlus (10 Gbps)",
+        _ => "Unknown",
+    }
+}
+
+/// Returns `true` for supported xHCI command ring TRB opcodes.
+pub fn xhci_trb_is_command(trb_type: u32) -> bool {
+    matches!(
+        trb_type,
+        TRB_TYPE_ENABLE_SLOT
+            | TRB_TYPE_ADDRESS_DEVICE
+            | TRB_TYPE_CONFIGURE_ENDPOINT
+            | TRB_TYPE_NOOP_CMD
+    )
+}
+
+pub fn xhci_speed_trb_self_test() -> bool {
+    xhci_speed_label(3) == "High-Speed (480 Mbps)"
+        && xhci_speed_label(4) == "SuperSpeed (5 Gbps)"
+        && xhci_speed_label(0) == "Unknown"
+        && xhci_trb_is_command(TRB_TYPE_ENABLE_SLOT)
+        && xhci_trb_is_command(TRB_TYPE_NOOP_CMD)
+        && !xhci_trb_is_command(99)
+}

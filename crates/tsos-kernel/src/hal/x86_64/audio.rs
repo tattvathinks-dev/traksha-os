@@ -421,3 +421,44 @@ pub fn audio_pcm_ring_self_test() -> bool {
     let p_empty = ring.pop_stereo().is_none();
     ok1 && ok2 && deny_full && p1 && p2 && p_empty
 }
+
+
+/// Integer-only PCM amplitude and clipping telemetry for 16-bit signed audio buffers.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct AudioSampleStats {
+    pub peak: u16,
+    pub clipped: usize,
+    pub mean_abs: u16,
+}
+
+/// Analyzes signed 16-bit PCM samples safely (including `i16::MIN` via `unsigned_abs()`).
+pub fn analyze_pcm_i16(samples: &[i16]) -> AudioSampleStats {
+    if samples.is_empty() {
+        return AudioSampleStats { peak: 0, clipped: 0, mean_abs: 0 };
+    }
+    let mut peak: u16 = 0;
+    let mut clipped: usize = 0;
+    let mut sum: u64 = 0;
+    for &s in samples {
+        let mag = s.unsigned_abs();
+        if mag > peak {
+            peak = mag;
+        }
+        if s == i16::MIN || s == i16::MAX {
+            clipped += 1;
+        }
+        sum += mag as u64;
+    }
+    let mean_abs = (sum / (samples.len() as u64)) as u16;
+    AudioSampleStats { peak, clipped, mean_abs }
+}
+
+pub fn audio_pcm_stats_self_test() -> bool {
+    let empty = analyze_pcm_i16(&[]);
+    let buf = [0i16, 1000, -1000, i16::MAX, i16::MIN];
+    let st = analyze_pcm_i16(&buf);
+    empty == AudioSampleStats { peak: 0, clipped: 0, mean_abs: 0 }
+        && st.peak == 32768
+        && st.clipped == 2
+        && st.mean_abs > 10000
+}
