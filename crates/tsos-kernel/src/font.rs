@@ -574,3 +574,73 @@ pub fn font_crc_wired_self_test() -> bool {
     let g2: [u8; 4] = [0x18, 0x24, 0x7E, 0x43];
     glyph_slice_crc32(&g1) == glyph_slice_crc32(&g1) && glyph_slice_crc32(&g1) != glyph_slice_crc32(&g2)
 }
+
+
+/// Splits ASCII text into byte-range `(start, end)` lines fitting within `max_width_px`
+/// using `measure_text`, preferring word boundaries and falling back to hard splits
+/// for single words wider than `max_width_px`. Returns the number of written lines.
+pub fn wrap_text_lines(text: &str, max_width_px: usize, out: &mut [(usize, usize)]) -> usize {
+    if text.is_empty() || max_width_px == 0 || out.is_empty() {
+        return 0;
+    }
+    let bytes = text.as_bytes();
+    let mut lines = 0usize;
+    let mut line_start = 0usize;
+    while line_start < bytes.len() && lines < out.len() {
+        while line_start < bytes.len() && bytes[line_start] == b' ' {
+            line_start += 1;
+        }
+        if line_start >= bytes.len() {
+            break;
+        }
+        let mut end = line_start;
+        let mut last_space: Option<usize> = None;
+        while end < bytes.len() {
+            if bytes[end] == b'\n' {
+                break;
+            }
+            let next_end = end + 1;
+            let cand = match core::str::from_utf8(&bytes[line_start..next_end]) {
+                Ok(s) => s,
+                Err(_) => break,
+            };
+            if measure_text(cand) > max_width_px && end > line_start {
+                break;
+            }
+            if bytes[end] == b' ' {
+                last_space = Some(end);
+            }
+            end = next_end;
+        }
+        let line_end = if end < bytes.len() && bytes[end] != b'\n' {
+            if let Some(sp) = last_space {
+                if sp > line_start { sp } else { end }
+            } else {
+                end
+            }
+        } else {
+            end
+        };
+        out[lines] = (line_start, line_end);
+        lines += 1;
+        line_start = if line_end < bytes.len() && (bytes[line_end] == b' ' || bytes[line_end] == b'\n') {
+            line_end + 1
+        } else {
+            line_end
+        };
+    }
+    lines
+}
+
+pub fn font_word_wrap_self_test() -> bool {
+    let sample = "Traksha OS Sovereign Kernel";
+    let full_w = measure_text(sample);
+    let mut ranges = [(0usize, 0usize); 6];
+    let one_line = wrap_text_lines(sample, full_w.saturating_add(16), &mut ranges);
+    if one_line != 1 || &sample[ranges[0].0..ranges[0].1] != sample {
+        return false;
+    }
+    let narrow_w = measure_text("Traksha OS");
+    let multi = wrap_text_lines(sample, narrow_w, &mut ranges);
+    multi >= 2 && wrap_text_lines("", narrow_w, &mut ranges) == 0 && wrap_text_lines(sample, 0, &mut ranges) == 0
+}

@@ -250,3 +250,36 @@ pub fn discovery_tier_wired_self_test() -> bool {
         && classify_boot_tier(4096, 1) == BootTier::Embedded
         && classify_boot_tier(4096, 0) == BootTier::Embedded
 }
+
+
+
+/// Concrete runtime resource budget derived from `classify_boot_tier` so Traksha OS
+/// scales smoothly across `Embedded` and `Compute` hardware with zero device discrimination.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AdaptiveBudget {
+    pub tier: BootTier,
+    pub gui_enabled: bool,
+    pub max_procs: usize,
+    pub cache_mib: u64,
+    pub worker_slots: u32,
+}
+
+pub fn compute_adaptive_budget(usable_ram_mib: u64, cpu_count: u32) -> AdaptiveBudget {
+    let cpus = cpu_count.max(1);
+    let tier = classify_boot_tier(usable_ram_mib, cpus);
+    let (gui_enabled, max_procs, cache_cap, worker_slots) = match tier {
+        BootTier::Embedded => (false, 16, 16u64, 1),
+        BootTier::Compute => (true, 128, 256u64, cpus.min(16)),
+    };
+    let cache_mib = (usable_ram_mib / 8).min(cache_cap);
+    AdaptiveBudget { tier, gui_enabled, max_procs, cache_mib, worker_slots }
+}
+
+pub fn discovery_budget_self_test() -> bool {
+    let emb = compute_adaptive_budget(256, 1);
+    let comp = compute_adaptive_budget(512, 4);
+    let hi = compute_adaptive_budget(8192, 32);
+    emb.tier == BootTier::Embedded && !emb.gui_enabled && emb.max_procs == 16 && emb.cache_mib == 16 && emb.worker_slots == 1
+        && comp.tier == BootTier::Compute && comp.gui_enabled && comp.max_procs == 128 && comp.cache_mib == 64 && comp.worker_slots == 4
+        && hi.tier == BootTier::Compute && hi.cache_mib == 256 && hi.worker_slots == 16
+}
