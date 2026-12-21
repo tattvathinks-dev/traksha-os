@@ -201,3 +201,35 @@ pub fn serial_tx_ring_self_test() -> bool {
         && ring.pop_byte().is_none()
         && ring.is_empty()
 }
+
+
+const UART_BASE_CLOCK_HZ: u32 = 115_200;
+
+/// Computes the 16550A UART divisor for `baud` (`1..=115_200`), rejecting overflow.
+pub fn uart_baud_divisor(baud: u32) -> Option<u16> {
+    if baud == 0 || baud > UART_BASE_CLOCK_HZ {
+        return None;
+    }
+    let div = UART_BASE_CLOCK_HZ / baud;
+    if div == 0 || div > 0xFFFF {
+        return None;
+    }
+    Some(div as u16)
+}
+
+/// Computes the actual achieved UART baud rate for a non-zero `divisor`.
+pub fn uart_actual_baud(divisor: u16) -> Option<u32> {
+    if divisor == 0 {
+        return None;
+    }
+    Some(UART_BASE_CLOCK_HZ / (divisor as u32))
+}
+
+pub fn serial_baud_math_self_test() -> bool {
+    uart_baud_divisor(115_200) == Some(1)
+        && uart_baud_divisor(38_400) == Some(3)
+        && uart_actual_baud(3) == Some(38_400)
+        && uart_baud_divisor(0).is_none()
+        && uart_baud_divisor(230_400).is_none()
+        && uart_actual_baud(0).is_none()
+}

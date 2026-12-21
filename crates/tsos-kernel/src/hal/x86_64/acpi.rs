@@ -492,3 +492,40 @@ pub fn acpi_sdt_dir_self_test() -> bool {
 
     ok_valid && ok_bad_csum && ok_bad_sig
 }
+
+
+/// Validates an ACPI System Description Table (SDT) header's minimum length,
+/// declared `length` field against `buf.len()`, and modulo-256 checksum.
+pub fn validate_sdt_header(buf: &[u8]) -> Option<SdtHeaderMeta> {
+    if buf.len() < SDT_HEADER_LEN {
+        return None;
+    }
+    let length = u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
+    if (length as usize) < SDT_HEADER_LEN || (length as usize) > buf.len() {
+        return None;
+    }
+    if !checksum_valid(&buf[..length as usize]) {
+        return None;
+    }
+    let signature = [buf[0], buf[1], buf[2], buf[3]];
+    let revision = buf[8];
+    Some(SdtHeaderMeta { signature, length, revision })
+}
+
+pub fn acpi_sdt_validator_self_test() -> bool {
+    let mut sdt = [0u8; SDT_HEADER_LEN];
+    sdt[0..4].copy_from_slice(b"APIC");
+    sdt[4..8].copy_from_slice(&(SDT_HEADER_LEN as u32).to_le_bytes());
+    sdt[8] = 3;
+    let sum: u8 = sdt.iter().fold(0u8, |acc, &b| acc.wrapping_add(b));
+    sdt[9] = 0u8.wrapping_sub(sum);
+
+    let ok = validate_sdt_header(&sdt) == Some(SdtHeaderMeta {
+        signature: *b"APIC",
+        length: SDT_HEADER_LEN as u32,
+        revision: 3,
+    });
+    let mut bad = sdt;
+    bad[9] = bad[9].wrapping_add(1);
+    ok && validate_sdt_header(&bad).is_none() && validate_sdt_header(&sdt[..20]).is_none()
+}

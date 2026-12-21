@@ -218,3 +218,27 @@ pub fn gdt_seg_validator_self_test() -> bool {
         && !validate_segment_selector(0x0018, 3, false);
     bad_dpl && bad_lim && ok_kcode && ok_udata && ok_sel
 }
+
+
+/// Splits an x86_64 segment selector into `(descriptor_index, rpl)`.
+pub fn decode_selector_rpl(selector: u16) -> (u16, u8) {
+    (selector >> 3, (selector & 0x03) as u8)
+}
+
+/// Validates that `selector` points to a non-null entry in the 7-slot kernel GDT (`1..=6`)
+/// without selecting LDT (`TI` bit 2 must be 0).
+pub fn is_valid_gdt_selector(selector: u16) -> bool {
+    let ti = (selector >> 2) & 1;
+    let (idx, _) = decode_selector_rpl(selector);
+    ti == 0 && idx >= 1 && idx <= 6
+}
+
+pub fn gdt_selector_decode_self_test() -> bool {
+    decode_selector_rpl(0x23) == (4, 3)
+        && decode_selector_rpl(0x08) == (1, 0)
+        && is_valid_gdt_selector(0x08)
+        && is_valid_gdt_selector(0x23)
+        && !is_valid_gdt_selector(0x00)
+        && !is_valid_gdt_selector(0x04)
+        && !is_valid_gdt_selector(0x38)
+}

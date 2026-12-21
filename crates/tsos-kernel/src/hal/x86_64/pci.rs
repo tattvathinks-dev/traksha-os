@@ -518,3 +518,27 @@ pub fn pci_bar_span_self_test() -> bool {
         && io.is_io && !io.is_64bit && io.base == 0xC000 && io.size == 0x20
         && bad_zero && bad_pow2 && bad_null && bad_align && bad_ovf
 }
+
+
+/// Encodes a checked PCI Configuration Mechanism #1 (`0xCF8`) address.
+/// Rejects invalid `slot >= 32`, `func >= 8`, or unaligned `offset`.
+pub fn pci_config_addr(bus: u8, slot: u8, func: u8, offset: u8) -> Option<u32> {
+    if slot >= 32 || func >= 8 || (offset & 0x03) != 0 {
+        return None;
+    }
+    Some(
+        (1u32 << 31)
+            | ((bus as u32) << 16)
+            | ((slot as u32) << 11)
+            | ((func as u32) << 8)
+            | (offset as u32),
+    )
+}
+
+pub fn pci_config_addr_self_test() -> bool {
+    let ok = pci_config_addr(0, 2, 0, 0x10) == Some(0x8000_1010);
+    let bad_slot = pci_config_addr(0, 32, 0, 0).is_none();
+    let bad_func = pci_config_addr(0, 1, 8, 0).is_none();
+    let bad_align = pci_config_addr(0, 1, 0, 0x02).is_none();
+    ok && bad_slot && bad_func && bad_align
+}
