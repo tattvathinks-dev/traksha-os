@@ -236,3 +236,16 @@ pub fn mmio_nx_bit_self_test() -> bool {
         && !mmio_is_nx_set(0x0000_0000_FE00_001B)
         && !mmio_is_nx_set(0)
 }
+
+
+/// Returns `true` when bit 0 (Present) is set in an x86_64 page-table entry.
+pub fn mmio_is_present_pte(pte: u64) -> bool {
+    (pte & 1) != 0
+}
+
+pub fn mmio_present_bit_self_test() -> bool {
+    mmio_is_present_pte(1)
+        && mmio_is_present_pte(0xFE00_001B)
+        && !mmio_is_present_pte(0)
+        && !mmio_is_present_pte(0xFE00_001A)
+}

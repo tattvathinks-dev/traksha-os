@@ -695,3 +695,17 @@ pub fn font_text_height_self_test() -> bool {
         && font_text_height_px(25, 16) == Some(400)
         && font_text_height_px(u32::MAX, 2).is_none()
 }
+
+
+/// Returns `true` when `ch` is a printable 7-bit ASCII glyph code (`0x20..=0x7E`).
+pub fn font_is_printable_glyph_byte(ch: u8) -> bool {
+    (0x20..=0x7E).contains(&ch)
+}
+
+pub fn font_printable_byte_self_test() -> bool {
+    font_is_printable_glyph_byte(b' ')
+        && font_is_printable_glyph_byte(b'A')
+        && font_is_printable_glyph_byte(b'~')
+        && !font_is_printable_glyph_byte(0x1F)
+        && !font_is_printable_glyph_byte(0x7F)
+}

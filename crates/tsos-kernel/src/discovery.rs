@@ -338,3 +338,17 @@ pub fn discovery_multicore_self_test() -> bool {
         && !discovery_is_multicore(1)
         && !discovery_is_multicore(0)
 }
+
+
+/// Validates reported physical address width within `32..=52` bits.
+pub fn discovery_is_valid_phys_bits(bits: u8) -> bool {
+    (32..=52).contains(&bits)
+}
+
+pub fn discovery_phys_bits_self_test() -> bool {
+    discovery_is_valid_phys_bits(36)
+        && discovery_is_valid_phys_bits(48)
+        && discovery_is_valid_phys_bits(52)
+        && !discovery_is_valid_phys_bits(0)
+        && !discovery_is_valid_phys_bits(64)
+}

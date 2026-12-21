@@ -592,3 +592,15 @@ pub fn nvme_io_ro_self_test() -> bool {
         && !nvme_is_allowed_io_ro_opcode(0x00)
         && !nvme_is_allowed_io_ro_opcode(0x09)
 }
+
+
+/// Returns `true` when NVMe `CSTS.RDY` (bit 0) indicates the controller is ready.
+pub fn nvme_is_ready_csts(csts: u32) -> bool {
+    (csts & 1) != 0
+}
+
+pub fn nvme_csts_rdy_self_test() -> bool {
+    nvme_is_ready_csts(0x0000_0001)
+        && !nvme_is_ready_csts(0x0000_0000)
+        && !nvme_is_ready_csts(0x0000_0002)
+}
