@@ -1,3 +1,9 @@
+## v12.5.0 (Capability-Gated IPC TLV Bridge & Timer-IRQ Preempt Step, 121/121 PASS)
+- Added `send_ipc_with_cap` in `crates/tsos-kernel/src/ipc.rs` enforcing `TSOS_CAP_IPC_SEND`, endpoint bounds, and TLV payload limits before calling live `send_tlv`.
+- Added reusable `drive_preempt_step` in `crates/tsos-kernel/src/scheduler.rs` connecting `PreemptTimer::on_timer_tick` to `ManagedScheduler::next_pid`.
+- Registered `ipc_cap_bridge_live` and `sched_irq_step_live` in `shell.rs` (`121/121 PASS`).
+- Verified: `0` warnings, `0` errors, `14/14` host unit tests PASS, `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`).
+
 ## v12.4.0 (Unified Capability-Gated Ring-3 Syscall Router, 119/119 PASS)
 - Added `SyscallErr`, `SYS_BRK` (`6`), and `dispatch_syscall_checked` in `crates/tsos-kernel/src/usermode.rs` connecting `UserProcTable`, `UserAddrSpace::grow_heap`, `PreemptTimer::yield_to_next`, `is_user_buf_safe`, and `check_syscall_cap`.
 - Registered live end-to-end `syscall_router_live` selftest in `shell.rs` (`119/119 PASS`).

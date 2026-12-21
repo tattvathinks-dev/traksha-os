@@ -251,3 +251,59 @@ pub fn ipc_tlv_wired_self_test() -> bool {
     let ok_bad = !send_tlv(0, 1, 7, 0x01, &[0xAA; MSG_PAYLOAD_LEN]);
     ok_dec && ok_bad
 }
+
+
+/// Capability-gated TLV IPC send enforcing `TSOS_CAP_IPC_SEND`, endpoint bounds,
+/// and payload size limits before invoking the live `send_tlv` mailbox path.
+pub fn send_ipc_with_cap(
+    sender_pid: usize,
+    target_ep: usize,
+    held_caps: u64,
+    kind: u16,
+    tag: u8,
+    payload: &[u8],
+) -> Result<(), &'static str> {
+    if !tsos_identity::cap_has_all(held_caps, tsos_identity::TSOS_CAP_IPC_SEND) {
+        return Err("EPERM: missing TSOS_CAP_IPC_SEND");
+    }
+    if target_ep >= MAX_ENDPOINTS {
+        return Err("EINVAL: invalid IPC endpoint");
+    }
+    if payload.len() > MSG_PAYLOAD_LEN.saturating_sub(2) {
+        return Err("EMSGSIZE: TLV payload exceeds mailbox slot");
+    }
+    if send_tlv(sender_pid, target_ep, kind, tag, payload) {
+        Ok(())
+    } else {
+        Err("EAGAIN: mailbox full")
+    }
+}
+
+/// Live end-to-end self-test for capability-gated TLV IPC delivery & rejection paths.
+pub fn ipc_cap_bridge_self_test() -> bool {
+    let ep = EP_NET;
+    while recv(ep).is_some() {}
+
+    let deny_cap = send_ipc_with_cap(1, ep, 0, MSG_NET_STATE, 0x42, b"NO").is_err();
+    let deny_ep = send_ipc_with_cap(1, MAX_ENDPOINTS, tsos_identity::TSOS_CAP_IPC_SEND, MSG_NET_STATE, 0x42, b"NO").is_err();
+    let deny_len = send_ipc_with_cap(1, ep, tsos_identity::TSOS_CAP_IPC_SEND, MSG_NET_STATE, 0x42, &[0u8; MSG_PAYLOAD_LEN]).is_err();
+
+    let ok_send = send_ipc_with_cap(
+        2,
+        ep,
+        tsos_identity::TSOS_CAP_IPC_SEND,
+        MSG_NET_STATE,
+        0x55,
+        b"OK",
+    )
+    .is_ok();
+
+    let ok_recv = recv(ep)
+        .and_then(|m| {
+            let ok_hdr = m.sender_pid == 2 && m.kind == MSG_NET_STATE;
+            decode_msg_tlv(&m).map(|(t, v)| ok_hdr && t == 0x55 && v == b"OK")
+        })
+        .unwrap_or(false);
+
+    deny_cap && deny_ep && deny_len && ok_send && ok_recv
+}

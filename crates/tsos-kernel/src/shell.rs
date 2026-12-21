@@ -44,9 +44,9 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v12.4.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v12.5.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V12.4.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\n[TSOS-SH] V12.5.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
 
     crate::wm::reset_fs_entries();
@@ -211,7 +211,7 @@ pub fn run_shell(
                 );
             }
             "selftest" => {
-                let checks: [(&str, bool); 119] = [
+                let checks: [(&str, bool); 121] = [
                     ("ipc_router", crate::ipc::router_self_test()),
                     ("hid_kbd6kro", crate::input::kbd_self_test()),
                     ("wm_hitzone", crate::wm::layout_self_test()),
@@ -317,7 +317,7 @@ pub fn run_shell(
                     ("desktop_diag_wired", crate::desktop::desktop_diag_wired_self_test()),
                     ("identity_full_audit", tsos_identity::identity_full_audit_self_test()),
                     ("storage_ro_attest", crate::hal::storage_ro_attest_self_test()),
-                    ("shell_version_sync", tsos_identity::VERSION == "12.4.0"),
+                    ("shell_version_sync", tsos_identity::VERSION == "12.5.0"),
                     ("core_selftest_parity", tsos_identity::identity_abi_self_test() && tsos_identity::crypto_util_self_test() && tsos_identity::identity_path_guard_self_test() && tsos_identity::identity_cap_guard_self_test() && tsos_identity::identity_ring_spsc_self_test() && tsos_identity::identity_crc32_ieee_self_test()),
                     ("core_tier_parity", tsos_identity::SharedBootMode::classify(512, 2) == tsos_identity::SharedBootMode::Compute && crate::discovery::classify_boot_tier(512, 2) == crate::discovery::BootTier::Compute && tsos_identity::SharedBootMode::classify(511, 4) == tsos_identity::SharedBootMode::Embedded),
                     ("storage_ro_live_block", crate::hal::storage_ro_runtime_block_self_test()),
@@ -331,6 +331,8 @@ pub fn run_shell(
                     ("ps2_aux_live", crate::hal::x86_64::ps2::ps2_aux_live_self_test()),
                     ("e1000_hw_ring", crate::hal::x86_64::e1000::e1000_hw_ring_self_test()),
                     ("syscall_router_live", crate::usermode::syscall_router_live_self_test()),
+                    ("ipc_cap_bridge_live", crate::ipc::ipc_cap_bridge_self_test()),
+                    ("sched_irq_step_live", crate::scheduler::sched_irq_step_self_test()),
                 ];
                 let mut passed = 0usize;
                 let _ = writeln!(serial, "[SELFTEST] Traksha OS (TSOS) — Developed by Tattvashila Labs");
@@ -339,7 +341,7 @@ pub fn run_shell(
                     let _ = writeln!(serial, "  - {}: {}", name, if ok { "PASS" } else { "FAIL" });
                 }
                 let _ = writeln!(serial, "[SELFTEST] SCORE: {}/{} {}", passed, checks.len(), if passed == checks.len() { "PASS" } else { "FAIL" });
-                crate::wm::push_term_out(if passed == checks.len() { "[SELFTEST] 119/119 PASS" } else { "[SELFTEST] FAIL" });
+                crate::wm::push_term_out(if passed == checks.len() { "[SELFTEST] 121/121 PASS" } else { "[SELFTEST] FAIL" });
                 if crate::wm::active_app() == crate::wm::AppId::Terminal {
                     let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                 }

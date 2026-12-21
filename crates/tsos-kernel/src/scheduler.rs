@@ -313,3 +313,34 @@ pub fn sched_preempt_timer_self_test() -> bool {
     let y = pt.yield_to_next(&mut ms);
     switched == 2 && pt.context_switches == 3 && pt.ticks_left == 3 && y.is_some() && (current == Some(p1) || current == Some(p2))
 }
+
+
+/// Advances the active time slice on a timer IRQ tick and returns `Some(next_pid)`
+/// only when the quantum expires and a context switch should occur.
+pub fn drive_preempt_step<const N: usize>(
+    timer: &mut PreemptTimer,
+    sched: &mut ManagedScheduler<N>,
+) -> Option<u32> {
+    if timer.on_timer_tick() {
+        sched.next_pid()
+    } else {
+        None
+    }
+}
+
+/// Live self-test verifying exact timer-IRQ quantum countdown and switch dispatch.
+pub fn sched_irq_step_self_test() -> bool {
+    let mut timer = PreemptTimer::new(3);
+    let mut sched: ManagedScheduler<4> = ManagedScheduler::new();
+    let Some(p1) = sched.spawn_managed(1) else { return false; };
+    let Some(p2) = sched.spawn_managed(1) else { return false; };
+
+    let t1 = drive_preempt_step(&mut timer, &mut sched).is_none();
+    let t2 = drive_preempt_step(&mut timer, &mut sched).is_none();
+    let t3 = drive_preempt_step(&mut timer, &mut sched);
+    let t4 = drive_preempt_step(&mut timer, &mut sched).is_none();
+    let t5 = drive_preempt_step(&mut timer, &mut sched).is_none();
+    let t6 = drive_preempt_step(&mut timer, &mut sched);
+
+    t1 && t2 && t3 == Some(p1) && t4 && t5 && t6 == Some(p2) && timer.context_switches == 2
+}
