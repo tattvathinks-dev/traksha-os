@@ -417,3 +417,78 @@ pub fn acpi_ecam_span_self_test() -> bool {
         && ecam_window_span(u64::MAX - 1024, 0, 1).is_none();
     ok_full && ok_bad
 }
+
+
+/// Validates an RSDT (`*b"RSDT"`, 4-byte entries) or XSDT (`*b"XSDT"`, 8-byte entries)
+/// buffer (length, header, checksum) and extracts non-zero physical table pointers into `out`.
+pub fn extract_sdt_phys_addrs(table: &[u8], out: &mut [u64]) -> Option<usize> {
+    let hdr = parse_sdt_header(table)?;
+    let total_len = hdr.length as usize;
+    if total_len < SDT_HEADER_LEN || total_len > table.len() {
+        return None;
+    }
+    if !checksum_valid(&table[..total_len]) {
+        return None;
+    }
+    let entry_size = if hdr.signature == *b"RSDT" {
+        4usize
+    } else if hdr.signature == *b"XSDT" {
+        8usize
+    } else {
+        return None;
+    };
+    let body = &table[SDT_HEADER_LEN..total_len];
+    if body.len() % entry_size != 0 {
+        return None;
+    }
+    let mut written = 0usize;
+    let mut off = 0usize;
+    while off < body.len() && written < out.len() {
+        let addr = if entry_size == 4 {
+            u32::from_le_bytes([body[off], body[off + 1], body[off + 2], body[off + 3]]) as u64
+        } else {
+            u64::from_le_bytes([
+                body[off], body[off + 1], body[off + 2], body[off + 3],
+                body[off + 4], body[off + 5], body[off + 6], body[off + 7],
+            ])
+        };
+        if addr != 0 {
+            out[written] = addr;
+            written += 1;
+        }
+        off += entry_size;
+    }
+    Some(written)
+}
+
+pub fn acpi_sdt_dir_self_test() -> bool {
+    // Build valid XSDT with 2 entries (44 + 8 = 52 bytes)
+    let mut xsdt = [0u8; 52];
+    xsdt[0..4].copy_from_slice(b"XSDT");
+    xsdt[4..8].copy_from_slice(&52u32.to_le_bytes());
+    xsdt[8] = 1;
+    xsdt[36..44].copy_from_slice(&0x0000_0000_FEE0_1000u64.to_le_bytes());
+    xsdt[44..52].copy_from_slice(&0x0000_0001_0000_2000u64.to_le_bytes());
+    let mut sum = 0u8;
+    for b in xsdt.iter() {
+        sum = sum.wrapping_add(*b);
+    }
+    xsdt[9] = 0u8.wrapping_sub(sum);
+
+    let mut addrs = [0u64; 4];
+    let ok_valid = extract_sdt_phys_addrs(&xsdt, &mut addrs) == Some(2)
+        && addrs[0] == 0xFEE0_1000
+        && addrs[1] == 0x0001_0000_2000;
+
+    // Corrupt checksum must fail
+    let mut bad_csum = xsdt;
+    bad_csum[9] = bad_csum[9].wrapping_add(1);
+    let ok_bad_csum = extract_sdt_phys_addrs(&bad_csum, &mut addrs).is_none();
+
+    // Non-directory signature must fail
+    let mut bad_sig = xsdt;
+    bad_sig[0..4].copy_from_slice(b"APIC");
+    let ok_bad_sig = extract_sdt_phys_addrs(&bad_sig, &mut addrs).is_none();
+
+    ok_valid && ok_bad_csum && ok_bad_sig
+}

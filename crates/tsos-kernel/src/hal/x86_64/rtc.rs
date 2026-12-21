@@ -177,3 +177,57 @@ pub fn rtc_buf_wired_self_test() -> bool {
         && !format_rtc_hhmm(24, 0, &mut buf)
         && !format_rtc_hhmm(12, 60, &mut buf)
 }
+
+
+/// Converts a Unix timestamp (seconds since 1970-01-01 00:00:00 UTC) back into
+/// `(year, month, day, hour, min, sec)` for years `1970..=2199`.
+pub fn unix_epoch_to_datetime(epoch: u64) -> Option<(u16, u8, u8, u8, u8, u8)> {
+    let mut days = epoch / 86_400;
+    let sod = epoch % 86_400;
+    let hour = (sod / 3_600) as u8;
+    let min = ((sod % 3_600) / 60) as u8;
+    let sec = (sod % 60) as u8;
+
+    let mut year: u16 = 1970;
+    loop {
+        if year > 2199 {
+            return None;
+        }
+        let ydays = if is_leap_year(year) { 366u64 } else { 365u64 };
+        if days < ydays {
+            break;
+        }
+        days -= ydays;
+        year += 1;
+    }
+
+    let mut month: u8 = 1;
+    while month <= 12 {
+        let mdays = days_in_month(year, month)? as u64;
+        if days < mdays {
+            let day = (days + 1) as u8;
+            return Some((year, month, day, hour, min, sec));
+        }
+        days -= mdays;
+        month += 1;
+    }
+    None
+}
+
+pub fn rtc_epoch_roundtrip_self_test() -> bool {
+    let cases: [(u16, u8, u8, u8, u8, u8); 4] = [
+        (1970, 1, 1, 0, 0, 0),
+        (2000, 2, 29, 23, 59, 59),
+        (2024, 2, 29, 12, 34, 56),
+        (2026, 12, 21, 17, 40, 0),
+    ];
+    for &(y, mo, d, h, mi, s) in &cases {
+        let Some(ep) = rtc_to_unix_epoch(y, mo, d, h, mi, s) else {
+            return false;
+        };
+        if unix_epoch_to_datetime(ep) != Some((y, mo, d, h, mi, s)) {
+            return false;
+        }
+    }
+    true
+}
