@@ -529,3 +529,16 @@ pub fn acpi_sdt_validator_self_test() -> bool {
     bad[9] = bad[9].wrapping_add(1);
     ok && validate_sdt_header(&bad).is_none() && validate_sdt_header(&sdt[..20]).is_none()
 }
+
+
+/// Returns `true` for core x86_64 ACPI table signatures used during platform discovery.
+pub fn acpi_is_core_table_sig(sig: &[u8; 4]) -> bool {
+    matches!(sig, b"APIC" | b"MCFG" | b"FACP" | b"HPET" | b"SSDT" | b"DSDT")
+}
+
+pub fn acpi_sig_match_self_test() -> bool {
+    acpi_is_core_table_sig(b"APIC")
+        && acpi_is_core_table_sig(b"MCFG")
+        && acpi_is_core_table_sig(b"FACP")
+        && !acpi_is_core_table_sig(b"XXXX")
+}

@@ -233,3 +233,18 @@ pub fn serial_baud_math_self_test() -> bool {
         && uart_baud_divisor(230_400).is_none()
         && uart_actual_baud(0).is_none()
 }
+
+
+/// Returns `true` for standard PC 16550A COM1..COM4 base I/O ports.
+pub fn uart_is_standard_com_port(port: u16) -> bool {
+    matches!(port, 0x3F8 | 0x2F8 | 0x3E8 | 0x2E8)
+}
+
+pub fn serial_com_port_self_test() -> bool {
+    uart_is_standard_com_port(0x3F8)
+        && uart_is_standard_com_port(0x2F8)
+        && uart_is_standard_com_port(0x3E8)
+        && uart_is_standard_com_port(0x2E8)
+        && !uart_is_standard_com_port(0x3F9)
+        && !uart_is_standard_com_port(0)
+}

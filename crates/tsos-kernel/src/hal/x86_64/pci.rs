@@ -542,3 +542,24 @@ pub fn pci_config_addr_self_test() -> bool {
     let bad_align = pci_config_addr(0, 1, 0, 0x02).is_none();
     ok && bad_slot && bad_func && bad_align
 }
+
+
+/// Classifies PCI mass storage controllers (`class == 0x01`).
+pub fn pci_storage_controller_label(class_id: u8, subclass_id: u8) -> Option<&'static str> {
+    if class_id != 0x01 {
+        return None;
+    }
+    match subclass_id {
+        0x01 => Some("IDE"),
+        0x06 => Some("SATA/AHCI"),
+        0x08 => Some("NVMe"),
+        _ => Some("Other Storage"),
+    }
+}
+
+pub fn pci_storage_class_self_test() -> bool {
+    pci_storage_controller_label(0x01, 0x08) == Some("NVMe")
+        && pci_storage_controller_label(0x01, 0x06) == Some("SATA/AHCI")
+        && pci_storage_controller_label(0x01, 0x01) == Some("IDE")
+        && pci_storage_controller_label(0x02, 0x00).is_none()
+}
