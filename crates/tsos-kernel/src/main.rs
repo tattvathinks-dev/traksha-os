@@ -67,6 +67,12 @@ pub extern "C" fn _start() -> ! {
     } else {
         None
     };
+    wm::sync_net_ui(nic.is_some());
+    if nic.is_none() {
+        if let Some(d) = pci_devs.iter().find(|d| hal::x86_64::e1000::is_intel_e1000_pci_id(d.vendor_id, d.device_id)) {
+            let _ = writeln!(serial, "[NET] Intel e1000 detected ({:04X}:{:04X}) — awaiting link bring-up", d.vendor_id, d.device_id);
+        }
+    }
 
     let _ = writeln!(serial, "============================================================");
     let _ = writeln!(serial, "{}", ATTRIBUTION_BANNER);
