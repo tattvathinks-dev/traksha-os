@@ -420,3 +420,40 @@ pub fn input_coalescer_self_test() -> bool {
         && mc.coalesced_count() == 2;
     none1 && none2 && ok_click && none3 && none4 && ok_flush
 }
+
+
+/// Edge detector for 3-bit mouse button state masks (bit0=L, bit1=R, bit2=M).
+/// Returns `(pressed_mask, released_mask)` so UI clicks trigger once per transition.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct MouseButtonEdge {
+    prev_buttons: u8,
+}
+
+impl MouseButtonEdge {
+    pub const fn new() -> Self {
+        Self { prev_buttons: 0 }
+    }
+
+    pub fn update(&mut self, raw_buttons: u8) -> (u8, u8) {
+        let cur = raw_buttons & 0x07;
+        let pressed = cur & !self.prev_buttons;
+        let released = self.prev_buttons & !cur;
+        self.prev_buttons = cur;
+        (pressed, released)
+    }
+
+    pub fn current(&self) -> u8 {
+        self.prev_buttons
+    }
+}
+
+pub fn mouse_button_edge_self_test() -> bool {
+    let mut e = MouseButtonEdge::new();
+    let ok1 = e.update(0x01) == (0x01, 0x00);
+    let ok2 = e.update(0x01) == (0x00, 0x00);
+    let ok3 = e.update(0x03) == (0x02, 0x00);
+    let ok4 = e.update(0x02) == (0x00, 0x01);
+    let ok5 = e.update(0x00) == (0x00, 0x02);
+    let ok6 = e.update(0xFF) == (0x07, 0x00) && e.current() == 0x07;
+    ok1 && ok2 && ok3 && ok4 && ok5 && ok6
+}

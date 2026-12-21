@@ -1145,3 +1145,50 @@ pub fn net_arp_cache_self_test() -> bool {
 
     deny_bcast_mac && deny_zero_ip && ok_ins && ok_hit && ok_refresh && ok_expired
 }
+
+
+/// Validates IPv4 version (`4`), IHL bounds (`20..=hdr.len()`), and RFC 1071 header checksum.
+pub fn ipv4_header_checksum_valid(hdr: &[u8]) -> bool {
+    if hdr.len() < 20 {
+        return false;
+    }
+    let version = hdr[0] >> 4;
+    let ihl = ((hdr[0] & 0x0F) as usize) * 4;
+    if version != 4 || ihl < 20 || hdr.len() < ihl {
+        return false;
+    }
+    internet_checksum(&hdr[..ihl]) == 0
+}
+
+/// Returns `true` when `ip_a` and `ip_b` share the same network prefix under `mask`.
+pub fn same_ipv4_subnet(ip_a: [u8; 4], ip_b: [u8; 4], mask: [u8; 4]) -> bool {
+    let mut i = 0;
+    while i < 4 {
+        if (ip_a[i] & mask[i]) != (ip_b[i] & mask[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn net_ipv4_route_check_self_test() -> bool {
+    let mut hdr = [0u8; 20];
+    hdr[0] = 0x45;
+    hdr[2..4].copy_from_slice(&40u16.to_be_bytes());
+    hdr[8] = 64;
+    hdr[9] = 1;
+    hdr[12..16].copy_from_slice(&GUEST_IP);
+    hdr[16..20].copy_from_slice(&DEFAULT_GW_IP);
+    let csum = internet_checksum(&hdr);
+    hdr[10..12].copy_from_slice(&csum.to_be_bytes());
+
+    let ok_valid = ipv4_header_checksum_valid(&hdr);
+    let ok_short = !ipv4_header_checksum_valid(&hdr[..19]);
+    let mut bad = hdr;
+    bad[9] ^= 0x01;
+    let ok_corrupt = !ipv4_header_checksum_valid(&bad);
+    let ok_sub = same_ipv4_subnet([10, 0, 2, 15], [10, 0, 2, 2], [255, 255, 255, 0])
+        && !same_ipv4_subnet([10, 0, 2, 15], [10, 0, 3, 2], [255, 255, 255, 0]);
+    ok_valid && ok_short && ok_corrupt && ok_sub
+}

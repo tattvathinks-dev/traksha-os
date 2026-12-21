@@ -598,3 +598,84 @@ pub fn wm_dirty_rect_self_test() -> bool {
         && tr.take().is_none();
     ok_merged
 }
+
+
+/// Bounded, deduplicated window focus history stack so closing or switching windows
+/// cleanly restores the previously focused `AppId`.
+pub struct WmFocusStack<const N: usize> {
+    items: [Option<AppId>; N],
+    len: usize,
+}
+
+impl<const N: usize> WmFocusStack<N> {
+    pub const fn new() -> Self {
+        Self { items: [None; N], len: 0 }
+    }
+
+    pub fn push_focus(&mut self, app: AppId) -> bool {
+        if N == 0 {
+            return false;
+        }
+        // Remove existing occurrence to keep entries unique and move `app` to top.
+        let mut i = 0;
+        while i < self.len {
+            if self.items[i] == Some(app) {
+                let mut j = i;
+                while j + 1 < self.len {
+                    self.items[j] = self.items[j + 1];
+                    j += 1;
+                }
+                self.len -= 1;
+                self.items[self.len] = None;
+                break;
+            }
+            i += 1;
+        }
+        // Evict oldest entry when full so focus switching never stalls.
+        if self.len == N {
+            let mut j = 0;
+            while j + 1 < self.len {
+                self.items[j] = self.items[j + 1];
+                j += 1;
+            }
+            self.len -= 1;
+        }
+        self.items[self.len] = Some(app);
+        self.len += 1;
+        true
+    }
+
+    pub fn pop_focus(&mut self) -> Option<AppId> {
+        if self.len == 0 {
+            return None;
+        }
+        self.len -= 1;
+        self.items[self.len].take()
+    }
+
+    pub fn top(&self) -> Option<AppId> {
+        if self.len == 0 {
+            None
+        } else {
+            self.items[self.len - 1]
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+pub fn wm_focus_stack_self_test() -> bool {
+    let mut s = WmFocusStack::<3>::new();
+    s.push_focus(AppId::Files)
+        && s.push_focus(AppId::Terminal)
+        && s.push_focus(AppId::System)
+        && s.push_focus(AppId::Files)
+        && s.len() == 3
+        && s.top() == Some(AppId::Files)
+        && s.pop_focus() == Some(AppId::Files)
+        && s.pop_focus() == Some(AppId::System)
+        && s.pop_focus() == Some(AppId::Terminal)
+        && s.pop_focus().is_none()
+}

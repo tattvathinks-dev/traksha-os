@@ -731,3 +731,35 @@ pub fn syscall_router_live_self_test() -> bool {
 
     ok_write && ok_deny_read && ok_deny_child_ipc && ok_bad_ptr && ok_bad_num && ok_brk && ok_brk_bad && ok_yield && ok_exit
 }
+
+
+/// Validates both syscall capability authorization and canonical Ring-3 buffer bounds
+/// (`addr + len <= 0x0000_8000_0000_0000`, non-null, non-zero, non-wrapping).
+pub fn validate_user_syscall_buf(
+    addr: u64,
+    len: u64,
+    held_caps: u64,
+    required_cap: u64,
+) -> Result<(), &'static str> {
+    if !check_syscall_cap(held_caps, required_cap) {
+        return Err("EACCES: missing required capability");
+    }
+    if !is_user_buf_safe(addr, len) {
+        return Err("EFAULT: invalid user buffer");
+    }
+    let end = addr.checked_add(len).ok_or("EFAULT: address overflow")?;
+    if end > 0x0000_8000_0000_0000 {
+        return Err("EFAULT: crosses kernel VA boundary");
+    }
+    Ok(())
+}
+
+pub fn user_syscall_buf_guard_self_test() -> bool {
+    let cap = tsos_identity::TSOS_CAP_IPC_SEND;
+    let ok = validate_user_syscall_buf(USER_CODE_VADDR, 256, cap, cap).is_ok();
+    let no_cap = validate_user_syscall_buf(USER_CODE_VADDR, 256, 0, cap).is_err();
+    let kern_va = validate_user_syscall_buf(0xFFFF_8000_0000_0000, 16, cap, cap).is_err();
+    let cross = validate_user_syscall_buf(0x0000_7FFF_FFFF_F000, 0x2000, cap, cap).is_err();
+    let zero_len = validate_user_syscall_buf(USER_CODE_VADDR, 0, cap, cap).is_err();
+    ok && no_cap && kern_va && cross && zero_len
+}
