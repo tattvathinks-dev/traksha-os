@@ -231,3 +231,42 @@ pub fn rtc_epoch_roundtrip_self_test() -> bool {
     }
     true
 }
+
+
+/// Formats a Unix epoch timestamp into a fixed 20-byte ISO-8601 UTC string (`YYYY-MM-DDTHH:MM:SSZ`).
+pub fn format_iso8601_utc(epoch: u64, out: &mut [u8; 20]) -> bool {
+    let Some((y, mo, d, h, mi, s)) = unix_epoch_to_datetime(epoch) else {
+        return false;
+    };
+    let write_2 = |dst: &mut [u8], val: u8| {
+        dst[0] = b'0' + (val / 10);
+        dst[1] = b'0' + (val % 10);
+    };
+    out[0] = b'0' + ((y / 1000) % 10) as u8;
+    out[1] = b'0' + ((y / 100) % 10) as u8;
+    out[2] = b'0' + ((y / 10) % 10) as u8;
+    out[3] = b'0' + (y % 10) as u8;
+    out[4] = b'-';
+    write_2(&mut out[5..7], mo);
+    out[7] = b'-';
+    write_2(&mut out[8..10], d);
+    out[10] = b'T';
+    write_2(&mut out[11..13], h);
+    out[13] = b':';
+    write_2(&mut out[14..16], mi);
+    out[16] = b':';
+    write_2(&mut out[17..19], s);
+    out[19] = b'Z';
+    true
+}
+
+pub fn rtc_iso8601_self_test() -> bool {
+    let mut buf = [0u8; 20];
+    if !format_iso8601_utc(0, &mut buf) || &buf != b"1970-01-01T00:00:00Z" {
+        return false;
+    }
+    let Some(ep) = rtc_to_unix_epoch(2026, 12, 21, 20, 22, 23) else {
+        return false;
+    };
+    format_iso8601_utc(ep, &mut buf) && &buf == b"2026-12-21T20:22:23Z"
+}

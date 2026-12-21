@@ -1318,3 +1318,54 @@ pub fn e1000_hw_ring_self_test() -> bool {
     let ok_drop = matches!(poll_rx_frame_guarded(&[0u8; 8], &mut guard, 10), crate::net::RxNetAction::Drop);
     ok_abi && ok_drop
 }
+
+
+
+/// Zero-copy L2 -> L3 -> L4 demux for Ethernet II + IPv4 + UDP frames.
+/// Returns `(ipv4_hdr, udp_hdr, udp_payload)` after validating EtherType,
+/// IP protocol, header bounds, and UDP total length.
+pub fn validate_ipv4_udp_frame(frame: &[u8]) -> Option<(Ipv4Header, UdpHeader, &[u8])> {
+    if frame.len() < 14 + 20 + UDP_HEADER_LEN {
+        return None;
+    }
+    if parse_ethertype(frame)? != ETH_TYPE_IPV4 {
+        return None;
+    }
+    let ip_slice = &frame[14..];
+    let ip = parse_ipv4_header(ip_slice)?;
+    if ip.proto != IP_PROTO_UDP {
+        return None;
+    }
+    let ihl = ip.ihl_bytes as usize;
+    if ihl < 20 || ip_slice.len() < ihl + UDP_HEADER_LEN {
+        return None;
+    }
+    let udp_slice = &ip_slice[ihl..];
+    let udp = parse_udp_header(udp_slice)?;
+    let udp_len = udp.len as usize;
+    if udp_len < UDP_HEADER_LEN || udp_len > udp_slice.len() {
+        return None;
+    }
+    Some((ip, udp, &udp_slice[UDP_HEADER_LEN..udp_len]))
+}
+
+pub fn e1000_udp_demux_self_test() -> bool {
+    let mut udp_buf = [0u8; 32];
+    let payload = b"TSOS";
+    let Some(udp_len) = encode_udp_datagram(1234, DNS_PORT, payload, &mut udp_buf) else {
+        return false;
+    };
+    let mut ip_buf = [0u8; 64];
+    let Some(ip_len) = encode_ipv4_packet(&mut ip_buf, [10, 0, 2, 15], [10, 0, 2, 3], IP_PROTO_UDP, &udp_buf[..udp_len]) else {
+        return false;
+    };
+    let mut frame = [0u8; 128];
+    let Some(flen) = encode_eth_frame(&mut frame, ETH_BROADCAST, [0x52, 0x54, 0, 0x12, 0x34, 0x56], ETH_TYPE_IPV4, &ip_buf[..ip_len]) else {
+        return false;
+    };
+    let Some((ip, udp, body)) = validate_ipv4_udp_frame(&frame[..flen]) else {
+        return false;
+    };
+    let bad_short = validate_ipv4_udp_frame(&frame[..20]).is_none();
+    ip.proto == IP_PROTO_UDP && udp.dst_port == DNS_PORT && body == payload && bad_short
+}

@@ -317,3 +317,36 @@ pub fn timer_deadline_queue_self_test() -> bool {
         && q.is_empty();
     ok && ticks_to_ms(50, 100) == Some(500)
 }
+
+
+/// Validated PIT-assisted TSC calibration profile for sub-millisecond timing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TscCalibration {
+    pub pit_divisor: u16,
+    pub tsc_hz: u64,
+    pub ticks_per_ms: u64,
+}
+
+/// Computes a coherent PIT divisor + TSC frequency + cycles-per-ms profile.
+pub fn calibrate_tsc_window(tsc_delta: u64, window_ms: u32, target_pit_hz: u32) -> Option<TscCalibration> {
+    let pit_divisor = pit_divisor_for_hz(target_pit_hz)?;
+    let tsc_hz = tsc_hz_from_pit_window(tsc_delta, window_ms)?;
+    if tsc_hz == 0 {
+        return None;
+    }
+    let ticks_per_ms = ms_to_tsc_delta(1, tsc_hz)?;
+    Some(TscCalibration { pit_divisor, tsc_hz, ticks_per_ms })
+}
+
+pub fn timer_tsc_calib_self_test() -> bool {
+    let Some(cal) = calibrate_tsc_window(25_000_000, 10, 1000) else {
+        return false;
+    };
+    let bad_zero_win = calibrate_tsc_window(25_000_000, 0, 1000).is_none();
+    let bad_zero_hz = calibrate_tsc_window(25_000_000, 10, 0).is_none();
+    cal.pit_divisor > 0
+        && cal.tsc_hz == 2_500_000_000
+        && cal.ticks_per_ms == 2_500_000
+        && bad_zero_win
+        && bad_zero_hz
+}

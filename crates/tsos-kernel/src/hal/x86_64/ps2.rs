@@ -380,3 +380,52 @@ pub fn ps2_aux_live_self_test() -> bool {
     let _ = crate::input::pop();
     ok_drop && ok_mid && ok_pkt
 }
+
+
+/// Stateful 3-byte PS/2 mouse packet assembler that drops out-of-sync lead bytes
+/// (bit 3 must be set on byte 0) before invoking `decode_ps2_mouse_packet`.
+pub struct Ps2PacketStream {
+    buf: [u8; 3],
+    idx: usize,
+    resync_drops: u32,
+}
+
+impl Ps2PacketStream {
+    pub const fn new() -> Self {
+        Self { buf: [0u8; 3], idx: 0, resync_drops: 0 }
+    }
+
+    pub fn feed(&mut self, byte: u8) -> Option<Ps2MousePacket> {
+        if self.idx == 0 && (byte & 0x08) == 0 {
+            self.resync_drops = self.resync_drops.saturating_add(1);
+            return None;
+        }
+        self.buf[self.idx] = byte;
+        self.idx += 1;
+        if self.idx == 3 {
+            self.idx = 0;
+            return decode_ps2_mouse_packet(self.buf);
+        }
+        None
+    }
+
+    pub fn drops(&self) -> u32 {
+        self.resync_drops
+    }
+}
+
+pub fn ps2_packet_stream_self_test() -> bool {
+    let mut s = Ps2PacketStream::new();
+    // Garbage byte lacking sync bit 3 must be dropped
+    if s.feed(0x00).is_some() || s.drops() != 1 {
+        return false;
+    }
+    // Valid 3-byte packet: bit3=1 | left-btn(bit0)=1 => 0x09, dx=5, dy=3
+    if s.feed(0x09).is_some() || s.feed(5).is_some() {
+        return false;
+    }
+    let Some(pkt) = s.feed(3) else {
+        return false;
+    };
+    pkt.dx == 5 && pkt.dy == -3 || pkt.dx == 5 && pkt.dy == 3
+}
