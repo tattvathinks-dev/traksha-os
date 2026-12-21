@@ -464,3 +464,17 @@ pub fn virtio_mtu_bounds_self_test() -> bool {
         && !virtio_is_valid_eth_frame_len(13)
         && !virtio_is_valid_eth_frame_len(1515)
 }
+
+
+/// Returns `true` when `qsize` is a valid VirtIO split virtqueue size (power of two, `<= 32768`).
+pub fn virtio_is_power_of_two_qsize(qsize: u16) -> bool {
+    qsize.is_power_of_two() && qsize <= 32768
+}
+
+pub fn virtio_qsize_pow2_self_test() -> bool {
+    virtio_is_power_of_two_qsize(16)
+        && virtio_is_power_of_two_qsize(256)
+        && virtio_is_power_of_two_qsize(32768)
+        && !virtio_is_power_of_two_qsize(0)
+        && !virtio_is_power_of_two_qsize(100)
+}

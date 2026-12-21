@@ -475,3 +475,17 @@ pub fn audio_volume_scale_self_test() -> bool {
         && audio_scale_sample_i16(i16::MIN, 255) == i16::MIN
         && audio_scale_sample_i16(i16::MAX, 0) == 0
 }
+
+
+/// Returns `true` for standard PCM audio sample rates (Hz).
+pub fn audio_is_standard_sample_rate(hz: u32) -> bool {
+    matches!(hz, 8000 | 16000 | 22050 | 44100 | 48000 | 96000)
+}
+
+pub fn audio_sample_rate_self_test() -> bool {
+    audio_is_standard_sample_rate(44100)
+        && audio_is_standard_sample_rate(48000)
+        && audio_is_standard_sample_rate(16000)
+        && !audio_is_standard_sample_rate(0)
+        && !audio_is_standard_sample_rate(12345)
+}

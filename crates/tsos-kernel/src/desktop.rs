@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v16.2.0";
+    let status_right = "x86_64  |  v16.3.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -747,4 +747,16 @@ pub fn desktop_cursor_clamp_self_test() -> bool {
     desktop_clamp_cursor(-10, 999, 1280, 720) == (0, 719)
         && desktop_clamp_cursor(5000, -5, 1280, 720) == (1279, 0)
         && desktop_clamp_cursor(100, 200, 0, 720) == (0, 0)
+}
+
+
+/// Computes the centered start coordinate of `inner` inside `outer` without underflow.
+pub fn desktop_center_origin(outer: u32, inner: u32) -> u32 {
+    outer.saturating_sub(inner) / 2
+}
+
+pub fn desktop_center_origin_self_test() -> bool {
+    desktop_center_origin(1920, 800) == 560
+        && desktop_center_origin(800, 800) == 0
+        && desktop_center_origin(400, 800) == 0
 }

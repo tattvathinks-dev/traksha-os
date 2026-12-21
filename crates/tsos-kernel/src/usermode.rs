@@ -782,3 +782,18 @@ pub fn user_elf_magic_self_test() -> bool {
         && !user_elf_has_magic(&[0x7F, b'E', b'L', b'F', 2, 2])
         && !user_elf_has_magic(&[0x7F, b'E', b'L'])
 }
+
+
+/// Returns `true` when `va` is a non-null lower-half canonical user virtual address
+/// above the 4 KiB guard page (`0x1000..0x0000_8000_0000_0000`).
+pub fn user_is_canonical_user_va(va: u64) -> bool {
+    va >= 0x1000 && va < 0x0000_8000_0000_0000
+}
+
+pub fn user_va_bounds_self_test() -> bool {
+    user_is_canonical_user_va(0x40_0000)
+        && user_is_canonical_user_va(0x0000_7FFF_FFFF_F000)
+        && !user_is_canonical_user_va(0x0)
+        && !user_is_canonical_user_va(0x0FFF)
+        && !user_is_canonical_user_va(0xFFFF_8000_0000_0000)
+}
