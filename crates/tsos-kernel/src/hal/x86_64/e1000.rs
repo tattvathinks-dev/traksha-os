@@ -1206,19 +1206,33 @@ pub fn e1000_ring_wired_self_test() -> bool {
 }
 
 /// Standard Intel 8254x (e1000) register offsets for link status and descriptor rings.
+#[allow(dead_code)]
 pub const E1000_REG_STATUS: usize = 0x0008;
+#[allow(dead_code)]
 pub const E1000_STATUS_LU: u32 = 1 << 1;
+#[allow(dead_code)]
 pub const E1000_REG_RCTRL: usize = 0x0100;
+#[allow(dead_code)]
 pub const E1000_REG_TCTRL: usize = 0x0400;
+#[allow(dead_code)]
 pub const E1000_REG_RDBAL: usize = 0x2800;
+#[allow(dead_code)]
 pub const E1000_REG_RDBAH: usize = 0x2804;
+#[allow(dead_code)]
 pub const E1000_REG_RDLEN: usize = 0x2808;
+#[allow(dead_code)]
 pub const E1000_REG_RDH: usize = 0x2810;
+#[allow(dead_code)]
 pub const E1000_REG_RDT: usize = 0x2818;
+#[allow(dead_code)]
 pub const E1000_REG_TDBAL: usize = 0x3800;
+#[allow(dead_code)]
 pub const E1000_REG_TDBAH: usize = 0x3804;
+#[allow(dead_code)]
 pub const E1000_REG_TDLEN: usize = 0x3808;
+#[allow(dead_code)]
 pub const E1000_REG_TDH: usize = 0x3810;
+#[allow(dead_code)]
 pub const E1000_REG_TDT: usize = 0x3818;
 
 /// Hardware legacy 16-byte Intel e1000 RX descriptor.
@@ -1249,6 +1263,7 @@ pub struct E1000TxDesc {
 /// Reads the live e1000 `STATUS` MMIO register and returns true when Link Up (`LU`) is set.
 /// # Safety
 /// `mmio_base` must be a valid mapped e1000 BAR0 virtual address.
+#[allow(dead_code)]
 pub unsafe fn is_link_up(mmio_base: usize) -> bool {
     let val = core::ptr::read_volatile((mmio_base + E1000_REG_STATUS) as *const u32);
     (val & E1000_STATUS_LU) != 0
@@ -1257,6 +1272,7 @@ pub unsafe fn is_link_up(mmio_base: usize) -> bool {
 /// Programs RX descriptor ring base/length/head/tail registers (128-byte aligned length).
 /// # Safety
 /// `mmio_base` must be mapped BAR0 and `ring_phys` must be DMA-safe 16-byte aligned memory.
+#[allow(dead_code)]
 pub unsafe fn program_rx_ring(mmio_base: usize, ring_phys: u64, len_bytes: u32, desc_count: u32) -> bool {
     if ring_phys == 0 || (ring_phys & 0x0F) != 0 || len_bytes == 0 || (len_bytes & 0x7F) != 0 || desc_count == 0 {
         return false;
@@ -1272,6 +1288,7 @@ pub unsafe fn program_rx_ring(mmio_base: usize, ring_phys: u64, len_bytes: u32, 
 /// Programs TX descriptor ring base/length/head/tail registers (128-byte aligned length).
 /// # Safety
 /// `mmio_base` must be mapped BAR0 and `ring_phys` must be DMA-safe 16-byte aligned memory.
+#[allow(dead_code)]
 pub unsafe fn program_tx_ring(mmio_base: usize, ring_phys: u64, len_bytes: u32) -> bool {
     if ring_phys == 0 || (ring_phys & 0x0F) != 0 || len_bytes == 0 || (len_bytes & 0x7F) != 0 {
         return false;

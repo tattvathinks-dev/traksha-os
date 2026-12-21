@@ -10,16 +10,19 @@ unsafe fn inb(port: u16) -> u8 {
     val
 }
 
+#[allow(dead_code)]
 static MOUSE_READY: AtomicBool = AtomicBool::new(false);
 static AUX_LOCK: AtomicBool = AtomicBool::new(false);
 static mut AUX_RING: Ps2ByteRing<64> = Ps2ByteRing::new_const();
 
 #[inline]
+#[allow(dead_code)]
 unsafe fn outb(port: u16, val: u8) {
     asm!("out dx, al", in("dx") port, in("al") val, options(nomem, nostack, preserves_flags));
 }
 
 #[inline]
+#[allow(dead_code)]
 fn wait_input_clear() -> bool {
     for _ in 0..10_000 {
         if (unsafe { inb(0x64) } & 0x02) == 0 { return true; }
@@ -29,6 +32,7 @@ fn wait_input_clear() -> bool {
 }
 
 #[inline]
+#[allow(dead_code)]
 fn wait_output_ready() -> bool {
     for _ in 0..10_000 {
         if (unsafe { inb(0x64) } & 0x01) != 0 { return true; }
@@ -38,6 +42,7 @@ fn wait_output_ready() -> bool {
 }
 
 #[inline]
+#[allow(dead_code)]
 fn ps2_write_cmd(cmd: u8) -> bool {
     if !wait_input_clear() { return false; }
     unsafe { outb(0x64, cmd); }
@@ -45,6 +50,7 @@ fn ps2_write_cmd(cmd: u8) -> bool {
 }
 
 #[inline]
+#[allow(dead_code)]
 fn ps2_write_data(val: u8) -> bool {
     if !wait_input_clear() { return false; }
     unsafe { outb(0x60, val); }
@@ -52,6 +58,7 @@ fn ps2_write_data(val: u8) -> bool {
 }
 
 #[inline]
+#[allow(dead_code)]
 fn ps2_mouse_write(val: u8) -> Option<u8> {
     if !ps2_write_cmd(0xD4) || !ps2_write_data(val) || !wait_output_ready() {
         return None;
@@ -61,6 +68,7 @@ fn ps2_mouse_write(val: u8) -> Option<u8> {
 
 /// Enables PS/2 auxiliary mouse port (0xA8), enables IRQ12/aux clock,
 /// sets defaults (0xF6), and enables data reporting (0xF4).
+#[allow(dead_code)]
 pub fn init_mouse() -> bool {
     if !ps2_write_cmd(0xA8) {
         return false;
@@ -75,6 +83,7 @@ pub fn init_mouse() -> bool {
     ok
 }
 
+#[allow(dead_code)]
 pub fn mouse_ready() -> bool {
     MOUSE_READY.load(Ordering::Relaxed)
 }
@@ -115,6 +124,7 @@ pub fn feed_aux_byte(b: u8) -> Option<Ps2MousePacket> {
 }
 
 /// Drains up to 16 pending keyboard/mouse bytes from the i8042 controller.
+#[allow(dead_code)]
 pub fn poll_all() -> Option<u8> {
     let mut last_key = None;
     for _ in 0..16 {

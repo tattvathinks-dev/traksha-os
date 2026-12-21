@@ -1,3 +1,10 @@
+## v12.3.1 (Merged Lane A + Lane B, 0 Warnings, 118/118 Selftest, 14/14 Host Tests)
+- Merged `lane-a/kernel` (`8f0c97e`): `PreemptTimer` + `yield_to_next`, `UserProcTable<N>` PCB lifecycle, `Elf64SegPlan` W^X loader planner, `UserAddrSpace` layout/checked `grow_heap`, plus `tsos-core` (2) and `tsos-vm` (6) native host unit tests.
+- Merged `lane-b/drivers-ui` (`5d9ad08`): PS/2 aux mouse init (`0xA8`/`0xD4`/`0xF4`) & `Ps2ByteRing`, `e1000` RX/TX ring + guarded RX bridge.
+- Fixed Rust 2024 `static_mut_refs` warning at `ps2.rs:90` (`&mut *(&raw mut AUX_RING)`) and added targeted `#[allow(dead_code)]` to 27 pending boot-wiring helpers.
+- Registered 6 new selftests in `shell.rs` (`118/118 PASS`): `sched_preempt_timer`, `user_proc_table`, `user_elf_plan_lifecycle`, `mem_user_addr_space`, `ps2_aux_live`, `e1000_hw_ring`.
+- Verified: `14/14` host unit tests PASS (`tsos-identity` 6 + `tsos-core` 2 + `tsos-vm` 6), `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`), `STORAGE_READ_ONLY_ENFORCED = true`.
+
 # Traksha OS (TSOS) v12.2.0 — Hardened Multi-Arch Milestone
 
 **Traksha OS (TSOS) — Developed by Tattvashila Labs**
