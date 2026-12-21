@@ -373,3 +373,15 @@ pub fn ipc_reply_tag_self_test() -> bool {
         && !ipc_is_reply_msg_type(0x0001)
         && !ipc_is_reply_msg_type(0x0000)
 }
+
+
+/// Returns `true` when `port` is a valid non-zero IPC endpoint port ID.
+pub fn ipc_is_valid_port_id(port: u16) -> bool {
+    port != 0
+}
+
+pub fn ipc_port_id_self_test() -> bool {
+    ipc_is_valid_port_id(1)
+        && ipc_is_valid_port_id(65535)
+        && !ipc_is_valid_port_id(0)
+}

@@ -387,3 +387,12 @@ pub fn heap_util_pct_self_test() -> bool {
         && heap_utilization_pct_floor(2048, 1024) == 100
         && heap_utilization_pct_floor(100, 0) == 0
 }
+
+
+pub fn heap_align_up_self_test() -> bool {
+    heap_align_up_checked(0, 16) == Some(0)
+        && heap_align_up_checked(1, 16) == Some(16)
+        && heap_align_up_checked(16, 16) == Some(16)
+        && heap_align_up_checked(5, 3).is_none()
+        && heap_align_up_checked(usize::MAX, 16).is_none()
+}

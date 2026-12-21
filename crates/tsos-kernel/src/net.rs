@@ -1237,3 +1237,19 @@ pub fn net_loopback_ipv4_self_test() -> bool {
         && !net_is_loopback_ipv4([128, 0, 0, 1])
         && !net_is_loopback_ipv4([10, 0, 0, 1])
 }
+
+
+/// Returns `true` for RFC 1918 private IPv4 addresses (`10/8`, `172.16/12`, `192.168/16`).
+pub fn net_is_private_rfc1918_ipv4(ip: [u8; 4]) -> bool {
+    ip[0] == 10
+        || (ip[0] == 172 && (16..=31).contains(&ip[1]))
+        || (ip[0] == 192 && ip[1] == 168)
+}
+
+pub fn net_rfc1918_self_test() -> bool {
+    net_is_private_rfc1918_ipv4([10, 0, 0, 1])
+        && net_is_private_rfc1918_ipv4([172, 16, 0, 1])
+        && net_is_private_rfc1918_ipv4([192, 168, 1, 1])
+        && !net_is_private_rfc1918_ipv4([172, 32, 0, 1])
+        && !net_is_private_rfc1918_ipv4([8, 8, 8, 8])
+}
