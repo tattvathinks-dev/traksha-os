@@ -507,3 +507,43 @@ pub fn ro_queue_abi_self_test() -> bool {
 
     ok_sizes && ok_read && ok_guard && ok_cq
 }
+
+
+/// Constructs a validated, strictly read-only NVMe NVM READ (`0x02`) Submission Queue
+/// command, enforcing `STORAGE_READ_ONLY_ENFORCED`, non-zero `nsid`, 4 KiB-aligned
+/// non-zero `prp1`, and bounded transfer count (`blocks_minus_1 < 64`).
+pub fn nvme_build_ro_read(
+    cid: u16,
+    nsid: u32,
+    lba: u64,
+    blocks_minus_1: u16,
+    prp1: u64,
+) -> Option<NvmeSqEntry> {
+    if !crate::hal::STORAGE_READ_ONLY_ENFORCED {
+        return None;
+    }
+    if nsid == 0 || prp1 == 0 || (prp1 & 0xFFF) != 0 || blocks_minus_1 >= 64 {
+        return None;
+    }
+    let cmd = NvmeSqEntry::new_read_cmd(cid, nsid, lba, blocks_minus_1, prp1);
+    if cmd.opcode() != NVME_NVM_OP_READ || !cmd.is_read_only_safe() {
+        return None;
+    }
+    Some(cmd)
+}
+
+pub fn nvme_ro_gate_self_test() -> bool {
+    let Some(cmd) = nvme_build_ro_read(7, 1, 2048, 7, 0x0020_0000) else {
+        return false;
+    };
+    let bad_nsid = nvme_build_ro_read(7, 0, 2048, 0, 0x0020_0000).is_none();
+    let bad_prp_zero = nvme_build_ro_read(7, 1, 2048, 0, 0).is_none();
+    let bad_prp_align = nvme_build_ro_read(7, 1, 2048, 0, 0x0020_0100).is_none();
+    let bad_blocks = nvme_build_ro_read(7, 1, 2048, 64, 0x0020_0000).is_none();
+    cmd.opcode() == NVME_NVM_OP_READ
+        && cmd.is_read_only_safe()
+        && bad_nsid
+        && bad_prp_zero
+        && bad_prp_align
+        && bad_blocks
+}

@@ -145,3 +145,51 @@ pub fn mmio_span_wired_self_test() -> bool {
         && MmioWindow::new(u64::MAX - 4, 16).is_none()
         && tsos_identity::page_count_u64(0x1001) == Some(2)
 }
+
+
+/// Checked MMIO window that tracks `(base, len)` and detects overlapping BAR mappings
+/// so two drivers cannot silently collide on the same physical register range.
+#[derive(Clone, Copy)]
+pub struct MmioGuardWindow {
+    inner: MmioWindow,
+    base: u64,
+    len: u64,
+}
+
+impl MmioGuardWindow {
+    pub const fn new(base: u64, len: u64) -> Option<Self> {
+        let inner = match MmioWindow::new(base, len) {
+            Some(w) => w,
+            None => return None,
+        };
+        Some(Self { inner, base, len })
+    }
+
+    pub fn overlaps(&self, other: &Self) -> bool {
+        let end_a = self.base.saturating_add(self.len);
+        let end_b = other.base.saturating_add(other.len);
+        self.base < end_b && other.base < end_a
+    }
+
+    pub fn reg32(&self, offset: u64) -> Option<u32> {
+        let _addr = self.inner.checked_reg32_addr(offset)?;
+        Some((offset & 0xFFFF_FFFF) as u32)
+    }
+
+    pub fn reg64(&self, offset: u64) -> Option<u64> {
+        self.inner.checked_reg64_addr(offset)
+    }
+}
+
+pub fn mmio_overlap_guard_self_test() -> bool {
+    let Some(a) = MmioGuardWindow::new(0xFED0_0000, 0x1000) else { return false; };
+    let Some(b) = MmioGuardWindow::new(0xFED0_0800, 0x1000) else { return false; };
+    let Some(c) = MmioGuardWindow::new(0xFED0_1000, 0x1000) else { return false; };
+    a.overlaps(&b)
+        && b.overlaps(&a)
+        && !a.overlaps(&c)
+        && !c.overlaps(&a)
+        && a.reg32(0x10).is_some()
+        && a.reg64(0x10).is_some()
+        && a.reg64(0x0FFC).is_none()
+}
