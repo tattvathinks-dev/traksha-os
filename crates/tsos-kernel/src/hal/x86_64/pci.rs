@@ -76,6 +76,14 @@ impl PciDevice {
         }
     }
 
+    /// Returns `true` when this device is an Intel LPSS or generic class `0x0C/0x80` I2C-HID bus controller.
+    pub fn is_i2c_hid_controller(&self) -> bool {
+        matches!(
+            (self.vendor_id, self.device_id),
+            (0x8086, 0xA0E8) | (0x8086, 0xA0E9) | (0x8086, 0x51E8) | (0x8086, 0x51E9)
+        ) || (self.class_id == 0x0C && self.subclass_id == 0x80)
+    }
+
     /// Returns PCI Programming Interface byte (offset 0x09) — e.g. 0x30 for xHCI, 0x40 for USB4 NHI.
     pub fn prog_if(&self) -> u8 {
         ((read_u32(self.bus, self.slot, self.func, 0x08) >> 8) & 0xFF) as u8
@@ -153,7 +161,7 @@ impl PciDevice {
             (0x8086, 0x9A49) => "Intel Iris Xe Graphics",
             (0x8086, 0xA0ED) => "Intel USB 3.1 xHCI",
             (0x8086, 0xA0F0) => "Intel Wi-Fi 6 AX201",
-            (0x8086, 0xA0E8) | (0x8086, 0xA0E9) => "Intel LPSS I2C (HID)",
+            (0x8086, 0xA0E8) | (0x8086, 0xA0E9) | (0x8086, 0x51E8) | (0x8086, 0x51E9) => "Intel LPSS I2C (HID)",
             _ => match (self.class_id, self.subclass_id) {
                 (0x01, 0x06) => "AHCI SATA Controller",
                 (0x01, 0x08) => "NVMe SSD Controller",
@@ -165,6 +173,7 @@ impl PciDevice {
                 (0x04, 0x03) => "HD Audio Controller",
                 (0x06, _) => "PCI Bridge",
                 (0x0C, 0x03) => "USB Controller (EHCI/xHCI)",
+                (0x0C, 0x80) => "Serial Bus (I2C-HID / LPSS)",
                 _ => "PCI Device",
             },
         }
