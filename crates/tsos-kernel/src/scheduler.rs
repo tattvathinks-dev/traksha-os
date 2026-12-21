@@ -286,6 +286,13 @@ impl PreemptTimer {
     pub fn reset_slice(&mut self) {
         self.ticks_left = self.quantum_ticks;
     }
+
+    /// Performs a voluntary yield: resets quantum slice, records switch, and picks next PID.
+    pub fn yield_to_next<const N: usize>(&mut self, sched: &mut ManagedScheduler<N>) -> Option<u32> {
+        self.reset_slice();
+        self.context_switches = self.context_switches.wrapping_add(1);
+        sched.next_pid()
+    }
 }
 
 /// Merge-ready self-test for preemptive quantum accounting & managed RR rotation.
@@ -303,5 +310,6 @@ pub fn sched_preempt_timer_self_test() -> bool {
             switched += 1;
         }
     }
-    switched == 2 && pt.context_switches == 2 && (current == Some(p1) || current == Some(p2))
+    let y = pt.yield_to_next(&mut ms);
+    switched == 2 && pt.context_switches == 3 && pt.ticks_left == 3 && y.is_some() && (current == Some(p1) || current == Some(p2))
 }

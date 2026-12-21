@@ -253,3 +253,25 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_boot_mode_thresholds() {
+        assert_eq!(select_boot_mode(256, 4), BootMode::Embedded);
+        assert_eq!(select_boot_mode(511, 4), BootMode::Embedded);
+        assert_eq!(select_boot_mode(512, 1), BootMode::Embedded);
+        assert_eq!(select_boot_mode(512, 2), BootMode::ComputeStandard);
+        assert_eq!(select_boot_mode(7679, 4), BootMode::ComputeStandard);
+        assert_eq!(select_boot_mode(7680, 4), BootMode::ComputeFullParallel);
+    }
+
+    #[test]
+    fn test_boot_mode_labels() {
+        assert!(BootMode::Embedded.as_str().contains("EMBEDDED"));
+        assert!(BootMode::ComputeStandard.as_str().contains("COMPUTE"));
+        assert!(BootMode::ComputeFullParallel.as_str().contains("Full Parallel"));
+    }
+}

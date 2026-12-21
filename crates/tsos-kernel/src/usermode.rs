@@ -503,6 +503,37 @@ impl<const N: usize> UserProcTable<N> {
         }
     }
 
+    pub fn mark_running(&mut self, pid: u32) -> bool {
+        if let Some(s) = self.slots.iter_mut().find(|s| s.pid == pid && s.state == UserProcState::Ready) {
+            s.state = UserProcState::Running;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn block_proc(&mut self, pid: u32) -> bool {
+        if let Some(s) = self.slots.iter_mut().find(|s| s.pid == pid && s.state == UserProcState::Running) {
+            s.state = UserProcState::Blocked;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn wake_proc(&mut self, pid: u32) -> bool {
+        if let Some(s) = self.slots.iter_mut().find(|s| s.pid == pid && s.state == UserProcState::Blocked) {
+            s.state = UserProcState::Ready;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn get_proc(&self, pid: u32) -> Option<UserProc> {
+        self.slots.iter().copied().find(|s| s.pid == pid && s.state != UserProcState::Empty)
+    }
+
     pub fn active_count(&self) -> usize {
         self.slots.iter().filter(|s| matches!(s.state, UserProcState::Ready | UserProcState::Running | UserProcState::Blocked)).count()
     }
@@ -520,4 +551,64 @@ pub fn user_proc_table_self_test() -> bool {
     let ok_active = tbl.active_count() == 2;
     let ok_exit = tbl.exit_proc(child, 0) && tbl.active_count() == 1;
     block_escalate && block_kern_va && ok_active && ok_exit
+}
+
+/// Planned ELF64 `PT_LOAD` mapping segment validated for Ring-3 address-space isolation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Elf64SegPlan {
+    pub vaddr: u64,
+    pub memsz: u64,
+    pub writable: bool,
+    pub executable: bool,
+}
+
+/// Validates a set of ELF64 load segments: strict W^X, user-VA bounds, and zero overlaps.
+pub fn validate_elf64_load_plan(segs: &[Elf64SegPlan]) -> bool {
+    if segs.is_empty() {
+        return false;
+    }
+    let mut i = 0;
+    while i < segs.len() {
+        let a = segs[i];
+        // Strict W^X: never map a page both writable and executable
+        if (a.writable && a.executable) || !is_user_buf_safe(a.vaddr, a.memsz) {
+            return false;
+        }
+        let Some(a_end) = a.vaddr.checked_add(a.memsz) else { return false; };
+        let mut j = i + 1;
+        while j < segs.len() {
+            let b = segs[j];
+            let Some(b_end) = b.vaddr.checked_add(b.memsz) else { return false; };
+            if a.vaddr < b_end && b.vaddr < a_end {
+                return false;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Merge-ready self-test exercising full PCB transitions & ELF64 W^X load plan checks.
+#[allow(dead_code)] // Registered in shell.rs during main merge
+pub fn user_elf_plan_and_lifecycle_self_test() -> bool {
+    let mut tbl: UserProcTable<4> = UserProcTable::new();
+    let caps = tsos_identity::TSOS_CAP_IPC_SEND;
+    let Some(root) = tbl.spawn_root(0x40_0000, 0x80_0000, 0x2000, caps) else { return false; };
+    let Some(child) = tbl.spawn_child(root, 0x40_2000, 0x80_2000, 0x3000, caps) else { return false; };
+    let ok_run = tbl.mark_running(child) && tbl.block_proc(child) && tbl.wake_proc(child);
+    let ok_meta = match tbl.get_proc(child) {
+        Some(p) => p.parent_pid == root && p.entry_rip == 0x40_2000 && p.user_rsp == 0x80_2000 && p.cr3_phys == 0x3000,
+        None => false,
+    };
+    let good_segs = [
+        Elf64SegPlan { vaddr: 0x40_0000, memsz: 0x1000, writable: false, executable: true },
+        Elf64SegPlan { vaddr: 0x60_0000, memsz: 0x2000, writable: true, executable: false },
+    ];
+    let bad_wx = [Elf64SegPlan { vaddr: 0x40_0000, memsz: 0x1000, writable: true, executable: true }];
+    let bad_overlap = [
+        Elf64SegPlan { vaddr: 0x40_0000, memsz: 0x2000, writable: false, executable: true },
+        Elf64SegPlan { vaddr: 0x40_1000, memsz: 0x1000, writable: true, executable: false },
+    ];
+    ok_run && ok_meta && validate_elf64_load_plan(&good_segs) && !validate_elf64_load_plan(&bad_wx) && !validate_elf64_load_plan(&bad_overlap)
 }
