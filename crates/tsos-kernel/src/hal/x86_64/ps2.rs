@@ -457,3 +457,16 @@ pub fn ps2_mouse_sync_self_test() -> bool {
         && !ps2_is_valid_mouse_sync(0x00)
         && !ps2_is_valid_mouse_sync(0xF7)
 }
+
+
+/// Returns `true` when a Set-1 PS/2 scancode represents a key release (bit 7 set).
+pub fn ps2_is_break_scancode(scancode: u8) -> bool {
+    (scancode & 0x80) != 0
+}
+
+pub fn ps2_break_code_self_test() -> bool {
+    ps2_is_break_scancode(0x81)
+        && ps2_is_break_scancode(0x9C)
+        && !ps2_is_break_scancode(0x01)
+        && !ps2_is_break_scancode(0x1C)
+}

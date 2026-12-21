@@ -391,3 +391,17 @@ pub fn timer_ms_to_ticks_self_test() -> bool {
         && timer_ms_to_ticks_ceil(250, 1000) == Some(250)
         && timer_ms_to_ticks_ceil(10, 0).is_none()
 }
+
+
+/// Validates kernel timer tick frequency within `10..=10_000` Hz.
+pub fn timer_ticks_per_second_valid(hz: u64) -> bool {
+    (10..=10_000).contains(&hz)
+}
+
+pub fn timer_hz_bounds_self_test() -> bool {
+    timer_ticks_per_second_valid(100)
+        && timer_ticks_per_second_valid(1000)
+        && timer_ticks_per_second_valid(10)
+        && !timer_ticks_per_second_valid(0)
+        && !timer_ticks_per_second_valid(100_000)
+}

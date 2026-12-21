@@ -1449,3 +1449,16 @@ pub fn e1000_bcast_mac_self_test() -> bool {
         && !e1000_is_broadcast_mac(&[0x00; 6])
         && !e1000_is_broadcast_mac(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE])
 }
+
+
+/// Returns `true` for IPv4 (`0x0800`) and ARP (`0x0806`) IEEE 802.3 EtherTypes.
+pub fn e1000_is_ethertype_ipv4_or_arp(ethertype: u16) -> bool {
+    matches!(ethertype, 0x0800 | 0x0806)
+}
+
+pub fn e1000_ethertype_self_test() -> bool {
+    e1000_is_ethertype_ipv4_or_arp(0x0800)
+        && e1000_is_ethertype_ipv4_or_arp(0x0806)
+        && !e1000_is_ethertype_ipv4_or_arp(0x86DD)
+        && !e1000_is_ethertype_ipv4_or_arp(0x0000)
+}

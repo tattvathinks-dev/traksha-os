@@ -360,3 +360,16 @@ pub fn ipc_payload_len_self_test() -> bool {
         && !ipc_is_payload_len_valid(65, 64)
         && !ipc_is_payload_len_valid(usize::MAX, 64)
 }
+
+
+/// Returns `true` when an IPC message tag denotes a reply (`0x8000` flag set).
+pub fn ipc_is_reply_msg_type(tag: u16) -> bool {
+    (tag & 0x8000) != 0
+}
+
+pub fn ipc_reply_tag_self_test() -> bool {
+    ipc_is_reply_msg_type(0x8001)
+        && ipc_is_reply_msg_type(0x8000)
+        && !ipc_is_reply_msg_type(0x0001)
+        && !ipc_is_reply_msg_type(0x0000)
+}
