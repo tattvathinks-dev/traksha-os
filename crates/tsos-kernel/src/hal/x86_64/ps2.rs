@@ -87,7 +87,7 @@ fn with_aux_ring<R>(f: impl FnOnce(&mut Ps2ByteRing<64>) -> R) -> R {
     {
         core::hint::spin_loop();
     }
-    let res = unsafe { f(&mut AUX_RING) };
+    let res = unsafe { f(&mut *(&raw mut AUX_RING)) };
     AUX_LOCK.store(false, Ordering::Release);
     res
 }
