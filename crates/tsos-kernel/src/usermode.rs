@@ -612,3 +612,122 @@ pub fn user_elf_plan_and_lifecycle_self_test() -> bool {
     ];
     ok_run && ok_meta && validate_elf64_load_plan(&good_segs) && !validate_elf64_load_plan(&bad_wx) && !validate_elf64_load_plan(&bad_overlap)
 }
+
+
+/// Syscall number for page-aligned user heap expansion (`UserAddrSpace::grow_heap`).
+pub const SYS_BRK: u64 = 6;
+
+/// Structured error codes returned by the capability-gated Ring-3 syscall router.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SyscallErr {
+    BadNumber,
+    BadPointer,
+    PermissionDenied,
+    NoProcess,
+    OutOfMemory,
+}
+
+/// Unified capability-gated Ring-3 syscall router connecting `UserProcTable`,
+/// `UserAddrSpace`, `PreemptTimer`, and `ManagedScheduler`.
+pub fn dispatch_syscall_checked<const N: usize>(
+    num: u64,
+    arg0: u64,
+    arg1: u64,
+    caller_pid: u32,
+    procs: &mut UserProcTable<N>,
+    aspace: &mut crate::memory::UserAddrSpace,
+    timer: &mut crate::scheduler::PreemptTimer,
+    sched: &mut crate::scheduler::ManagedScheduler<N>,
+) -> Result<u64, SyscallErr> {
+    let proc = procs.get_proc(caller_pid).ok_or(SyscallErr::NoProcess)?;
+    if proc.state == UserProcState::Exited {
+        return Err(SyscallErr::NoProcess);
+    }
+    let caps = proc.caps;
+
+    if num == SYS_BRK {
+        return aspace.grow_heap(arg0).ok_or(SyscallErr::OutOfMemory);
+    }
+
+    let id = decode_syscall_id(num).ok_or(SyscallErr::BadNumber)?;
+    match id {
+        SyscallId::Exit => {
+            if procs.exit_proc(caller_pid, arg0 as i32) {
+                Ok(arg0)
+            } else {
+                Err(SyscallErr::NoProcess)
+            }
+        }
+        SyscallId::Read => {
+            if !is_user_buf_safe(arg0, arg1) {
+                return Err(SyscallErr::BadPointer);
+            }
+            if !check_syscall_cap(caps, tsos_identity::TSOS_CAP_READ_STORAGE) {
+                return Err(SyscallErr::PermissionDenied);
+            }
+            Ok(arg1)
+        }
+        SyscallId::Write => {
+            if !is_user_buf_safe(arg0, arg1) {
+                return Err(SyscallErr::BadPointer);
+            }
+            if !check_syscall_cap(caps, tsos_identity::TSOS_CAP_UI_DRAW) {
+                return Err(SyscallErr::PermissionDenied);
+            }
+            Ok(arg1)
+        }
+        SyscallId::Yield => {
+            let next = timer.yield_to_next(sched).unwrap_or(0);
+            Ok(next as u64)
+        }
+        SyscallId::IpcSend => {
+            if !is_user_buf_safe(arg0, arg1) {
+                return Err(SyscallErr::BadPointer);
+            }
+            if !check_syscall_cap(caps, tsos_identity::TSOS_CAP_IPC_SEND) {
+                return Err(SyscallErr::PermissionDenied);
+            }
+            Ok(0)
+        }
+        SyscallId::SysInfo => {
+            if !is_user_buf_safe(arg0, arg1) {
+                return Err(SyscallErr::BadPointer);
+            }
+            Ok(1)
+        }
+    }
+}
+
+/// Live end-to-end self-test for the capability-gated Ring-3 syscall router.
+pub fn syscall_router_live_self_test() -> bool {
+    let mut procs: UserProcTable<4> = UserProcTable::new();
+    let mut sched: crate::scheduler::ManagedScheduler<4> = crate::scheduler::ManagedScheduler::new();
+    let mut timer = crate::scheduler::PreemptTimer::new(4);
+    let mut aspace = crate::memory::UserAddrSpace::new(
+        0x0020_0000,
+        0x0040_0000,
+        0x2000,
+        0x0060_0000,
+        0x0060_4000,
+        0x0080_0000,
+    );
+
+    let root_caps = tsos_identity::TSOS_CAP_UI_DRAW | tsos_identity::TSOS_CAP_IPC_SEND;
+    let Some(pid1) = procs.spawn_root(0x0040_0000, 0x0080_0000, 0x0020_0000, root_caps) else { return false; };
+    let Some(pid2) = procs.spawn_child(pid1, 0x0040_0000, 0x0080_0000, 0x0020_0000, tsos_identity::TSOS_CAP_UI_DRAW) else { return false; };
+    let Some(_) = sched.spawn_managed(1) else { return false; };
+    let Some(_) = sched.spawn_managed(1) else { return false; };
+
+    let ok_write = dispatch_syscall_checked(2, 0x0040_0000, 64, pid1, &mut procs, &mut aspace, &mut timer, &mut sched) == Ok(64);
+    let ok_deny_read = dispatch_syscall_checked(1, 0x0040_0000, 64, pid1, &mut procs, &mut aspace, &mut timer, &mut sched) == Err(SyscallErr::PermissionDenied);
+    let ok_deny_child_ipc = dispatch_syscall_checked(4, 0x0040_0000, 16, pid2, &mut procs, &mut aspace, &mut timer, &mut sched) == Err(SyscallErr::PermissionDenied);
+    let ok_bad_ptr = dispatch_syscall_checked(2, 0xFFFF_8000_0000_0000, 16, pid1, &mut procs, &mut aspace, &mut timer, &mut sched) == Err(SyscallErr::BadPointer);
+    let ok_bad_num = dispatch_syscall_checked(99, 0, 0, pid1, &mut procs, &mut aspace, &mut timer, &mut sched) == Err(SyscallErr::BadNumber);
+    let ok_brk = dispatch_syscall_checked(SYS_BRK, 0x2000, 0, pid1, &mut procs, &mut aspace, &mut timer, &mut sched) == Ok(0x0060_0000);
+    let ok_brk_bad = dispatch_syscall_checked(SYS_BRK, 0x123, 0, pid1, &mut procs, &mut aspace, &mut timer, &mut sched) == Err(SyscallErr::OutOfMemory);
+    let ok_yield = matches!(dispatch_syscall_checked(3, 0, 0, pid1, &mut procs, &mut aspace, &mut timer, &mut sched), Ok(p) if p > 0) && timer.context_switches == 1;
+    let ok_exit = dispatch_syscall_checked(0, 0, 0, pid2, &mut procs, &mut aspace, &mut timer, &mut sched) == Ok(0)
+        && dispatch_syscall_checked(2, 0x0040_0000, 8, pid2, &mut procs, &mut aspace, &mut timer, &mut sched) == Err(SyscallErr::NoProcess);
+
+    ok_write && ok_deny_read && ok_deny_child_ipc && ok_bad_ptr && ok_bad_num && ok_brk && ok_brk_bad && ok_yield && ok_exit
+}

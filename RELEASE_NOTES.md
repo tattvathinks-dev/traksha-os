@@ -1,3 +1,8 @@
+## v12.4.0 (Unified Capability-Gated Ring-3 Syscall Router, 119/119 PASS)
+- Added `SyscallErr`, `SYS_BRK` (`6`), and `dispatch_syscall_checked` in `crates/tsos-kernel/src/usermode.rs` connecting `UserProcTable`, `UserAddrSpace::grow_heap`, `PreemptTimer::yield_to_next`, `is_user_buf_safe`, and `check_syscall_cap`.
+- Registered live end-to-end `syscall_router_live` selftest in `shell.rs` (`119/119 PASS`).
+- Verified: `0` warnings, `0` errors, `14/14` host unit tests PASS, `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`).
+
 ## v12.3.1 (Merged Lane A + Lane B, 0 Warnings, 118/118 Selftest, 14/14 Host Tests)
 - Merged `lane-a/kernel` (`8f0c97e`): `PreemptTimer` + `yield_to_next`, `UserProcTable<N>` PCB lifecycle, `Elf64SegPlan` W^X loader planner, `UserAddrSpace` layout/checked `grow_heap`, plus `tsos-core` (2) and `tsos-vm` (6) native host unit tests.
 - Merged `lane-b/drivers-ui` (`5d9ad08`): PS/2 aux mouse init (`0xA8`/`0xD4`/`0xF4`) & `Ps2ByteRing`, `e1000` RX/TX ring + guarded RX bridge.
