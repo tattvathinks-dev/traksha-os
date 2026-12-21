@@ -1068,3 +1068,80 @@ pub fn net_rx_guarded_self_test() -> bool {
 
     ok_first && ok_second && ok_flood_drop && ok_replay_drop && ok_refill_pass
 }
+
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ArpEntry {
+    valid: bool,
+    ip: [u8; 4],
+    mac: [u8; 6],
+    expires_tick: u64,
+}
+
+impl ArpEntry {
+    const fn empty() -> Self {
+        Self { valid: false, ip: [0; 4], mac: [0; 6], expires_tick: 0 }
+    }
+}
+
+/// Fixed-capacity IPv4-to-MAC ARP cache enforcing host/MAC sanity guards and TTL expiry.
+pub struct ArpCache<const N: usize> {
+    entries: [ArpEntry; N],
+    ttl_ticks: u64,
+}
+
+impl<const N: usize> ArpCache<N> {
+    pub const fn new(ttl_ticks: u64) -> Self {
+        Self {
+            entries: [ArpEntry::empty(); N],
+            ttl_ticks: if ttl_ticks == 0 { 1 } else { ttl_ticks },
+        }
+    }
+
+    pub fn insert(&mut self, ip: [u8; 4], mac: [u8; 6], now_tick: u64) -> bool {
+        if !ipv4_is_usable_host(ip) || !mac_is_valid_src(mac) {
+            return false;
+        }
+        let exp = now_tick.saturating_add(self.ttl_ticks);
+        for e in self.entries.iter_mut() {
+            if e.valid && e.ip == ip {
+                e.mac = mac;
+                e.expires_tick = exp;
+                return true;
+            }
+        }
+        for e in self.entries.iter_mut() {
+            if !e.valid || now_tick >= e.expires_tick {
+                *e = ArpEntry { valid: true, ip, mac, expires_tick: exp };
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn lookup(&self, ip: [u8; 4], now_tick: u64) -> Option<[u8; 6]> {
+        for e in self.entries.iter() {
+            if e.valid && e.ip == ip && now_tick < e.expires_tick {
+                return Some(e.mac);
+            }
+        }
+        None
+    }
+}
+
+/// Live self-test verifying anti-spoof validation, refresh, and TTL expiry in `ArpCache`.
+pub fn net_arp_cache_self_test() -> bool {
+    let mut cache: ArpCache<2> = ArpCache::new(50);
+    let mac1 = [0x52, 0x54, 0x00, 0x12, 0x34, 0x56];
+    let mac2 = [0x52, 0x54, 0x00, 0xAA, 0xBB, 0xCC];
+    let ip1 = [10, 0, 2, 2];
+
+    let deny_bcast_mac = !cache.insert(ip1, [0xFF; 6], 10);
+    let deny_zero_ip = !cache.insert([0, 0, 0, 0], mac1, 10);
+    let ok_ins = cache.insert(ip1, mac1, 10);
+    let ok_hit = cache.lookup(ip1, 30) == Some(mac1);
+    let ok_refresh = cache.insert(ip1, mac2, 40) && cache.lookup(ip1, 65) == Some(mac2);
+    let ok_expired = cache.lookup(ip1, 90).is_none();
+
+    deny_bcast_mac && deny_zero_ip && ok_ins && ok_hit && ok_refresh && ok_expired
+}

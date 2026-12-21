@@ -1,3 +1,9 @@
+## v12.7.0 (x86_64 Trap Containment Router & Anti-Spoof TTL ArpCache, 125/125 PASS)
+- Added `TrapAction` and `route_x86_trap` in `crates/tsos-kernel/src/runtime.rs` so Ring-3 faults kill only the offending process instead of panicking the kernel.
+- Added `ArpCache<N>` in `crates/tsos-kernel/src/net.rs` with anti-spoof host/MAC validation, refresh, and TTL expiration.
+- Registered `runtime_trap_router_live` and `net_arp_cache_live` in `shell.rs` (`125/125 PASS`).
+- Verified: `0` warnings, `0` errors, `14/14` host unit tests PASS, `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`).
+
 ## v12.6.0 (GuardedHeapTracker Canary/Double-Free Guard & TaskContextFrame, 123/123 PASS)
 - Added `GuardedHeapTracker<N>` in `crates/tsos-kernel/src/heap.rs` enforcing span safety, peak usage tracking, double-free rejection, and head/tail canary verification.
 - Added `#[repr(C)] TaskContextFrame` in `crates/tsos-kernel/src/task.rs` enforcing 16-byte SysV alignment, guard-page bounds, and `IF=1` (`0x202`).

@@ -140,3 +140,46 @@ pub fn runtime_diag_wired_self_test() -> bool {
     format_trap_hex(0x0E, 0xFFFF_8000_0010_2030, &mut buf)
         && buf.as_slice() == b"VEC=0e RIP=ffff800000102030"
 }
+
+
+/// Recovery/containment action selected for an x86_64 interrupt or CPU exception.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TrapAction {
+    DeliverIrq(u8),
+    Resume,
+    KillUserProc { vector: u8, error_code: u64, fault_va: u64 },
+    KernelPanic { vector: u8, error_code: u64, fault_va: u64 },
+}
+
+/// Classifies an x86_64 vector and privilege level (`cpl`) so Ring-3 faults terminate
+/// only the offending process instead of panicking the entire kernel.
+pub fn route_x86_trap(vector: u8, error_code: u64, fault_va: u64, cpl: u8) -> TrapAction {
+    if vector >= 32 {
+        return TrapAction::DeliverIrq(vector);
+    }
+    let class = classify_x86_vector(vector);
+    if is_fault_fatal(class) {
+        return TrapAction::KernelPanic { vector, error_code, fault_va };
+    }
+    if class == TrapClass::Breakpoint {
+        return TrapAction::Resume;
+    }
+    if cpl < 3 {
+        TrapAction::KernelPanic { vector, error_code, fault_va }
+    } else {
+        TrapAction::KillUserProc { vector, error_code, fault_va }
+    }
+}
+
+/// Live self-test verifying Ring-3 fault containment vs. Ring-0 panic & IRQ routing.
+pub fn runtime_trap_router_live_self_test() -> bool {
+    let ok_irq = route_x86_trap(32, 0, 0, 0) == TrapAction::DeliverIrq(32);
+    let ok_bp = route_x86_trap(3, 0, 0, 3) == TrapAction::Resume;
+    let ok_u_pf = route_x86_trap(14, 0x4, 0x0040_1234, 3)
+        == TrapAction::KillUserProc { vector: 14, error_code: 0x4, fault_va: 0x0040_1234 };
+    let ok_k_pf = route_x86_trap(14, 0x2, 0xFFFF_8000_0000_0010, 0)
+        == TrapAction::KernelPanic { vector: 14, error_code: 0x2, fault_va: 0xFFFF_8000_0000_0010 };
+    let ok_df = route_x86_trap(8, 0, 0, 3)
+        == TrapAction::KernelPanic { vector: 8, error_code: 0, fault_va: 0 };
+    ok_irq && ok_bp && ok_u_pf && ok_k_pf && ok_df
+}
