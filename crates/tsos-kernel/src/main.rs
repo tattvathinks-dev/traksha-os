@@ -73,13 +73,15 @@ pub extern "C" fn _start() -> ! {
             let bar0_phys = d.read_bar64(0) & !0xFu64;
             if let Some(mmio_ptr) = hal::x86_64::mmio::map_mmio(bar0_phys, 0x1000, &mut mem, profile.hhdm_offset) {
                 e1000_link_up = unsafe { hal::x86_64::e1000::is_link_up(mmio_ptr as usize) };
+                let mac = unsafe { hal::x86_64::e1000::read_mac(mmio_ptr as usize) };
                 let _ = writeln!(
                     serial,
-                    "[NET] Intel e1000 ({:04X}:{:04X}) BAR0={:#x} LINK={}",
+                    "[NET] Intel e1000 ({:04X}:{:04X}) BAR0={:#x} LINK={} MAC={:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
                     d.vendor_id,
                     d.device_id,
                     bar0_phys,
-                    if e1000_link_up { "UP" } else { "DOWN" }
+                    if e1000_link_up { "UP" } else { "DOWN" },
+                    mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
                 );
             } else {
                 let _ = writeln!(

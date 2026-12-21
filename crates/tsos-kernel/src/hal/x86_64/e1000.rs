@@ -1475,3 +1475,22 @@ pub fn e1000_unicast_mac_self_test() -> bool {
         && !e1000_is_unicast_mac(&[0x01, 0x00, 0x5E, 0x00, 0x00, 0x01])
         && !e1000_is_unicast_mac(&[0; 6])
 }
+
+pub const E1000_REG_RAL0: usize = 0x5400;
+pub const E1000_REG_RAH0: usize = 0x5404;
+
+/// Reads the 6-byte hardware MAC address from Intel e1000 `RAL0`/`RAH0` MMIO registers.
+/// # Safety
+/// `mmio_base` must be a valid mapped e1000 BAR0 virtual address.
+pub unsafe fn read_mac(mmio_base: usize) -> [u8; 6] {
+    let ral = core::ptr::read_volatile((mmio_base + E1000_REG_RAL0) as *const u32);
+    let rah = core::ptr::read_volatile((mmio_base + E1000_REG_RAH0) as *const u32);
+    [
+        (ral & 0xFF) as u8,
+        ((ral >> 8) & 0xFF) as u8,
+        ((ral >> 16) & 0xFF) as u8,
+        ((ral >> 24) & 0xFF) as u8,
+        (rah & 0xFF) as u8,
+        ((rah >> 8) & 0xFF) as u8,
+    ]
+}
