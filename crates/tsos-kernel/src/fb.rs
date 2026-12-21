@@ -175,6 +175,9 @@ impl FbConsole {
         }
     }
 
+    pub const fn width(&self) -> usize { self.width }
+    pub const fn height(&self) -> usize { self.height }
+
     pub fn clear(&mut self) {
         self.fill_rect(0, 0, self.width, self.height, self.bg);
         self.col = 2;
