@@ -530,3 +530,26 @@ pub fn vfs_split_path_self_test() -> bool {
         && vfs_split_parent_name("/etc/../secret").is_none()
         && vfs_split_parent_name("relative/file").is_none()
 }
+
+
+/// Returns the file extension after the last `.` in the basename, or `None`
+/// for dotfiles, trailing dots, or directory dots.
+pub fn vfs_file_extension(path: &str) -> Option<&str> {
+    let base = match path.rfind('/') {
+        Some(i) => &path[i + 1..],
+        None => path,
+    };
+    let dot = base.rfind('.')?;
+    if dot == 0 || dot + 1 >= base.len() {
+        return None;
+    }
+    Some(&base[dot + 1..])
+}
+
+pub fn vfs_extension_self_test() -> bool {
+    vfs_file_extension("/etc/config.toml") == Some("toml")
+        && vfs_file_extension("/dir/a.b.txt") == Some("txt")
+        && vfs_file_extension("/.hidden").is_none()
+        && vfs_file_extension("/dir.v1/file").is_none()
+        && vfs_file_extension("/dir/file.").is_none()
+}

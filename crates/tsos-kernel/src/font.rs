@@ -667,3 +667,19 @@ pub fn font_measure_px_self_test() -> bool {
     let w_ab = measure_text_px("AB");
     w_empty == 0 && w_a > 0 && w_ab > w_a
 }
+
+
+/// Returns how many fixed-width glyphs of width `char_w` fit inside `max_px`.
+pub fn font_fits_width_chars(max_px: u32, char_w: u32) -> u32 {
+    if char_w == 0 {
+        return 0;
+    }
+    max_px / char_w
+}
+
+pub fn font_char_fit_self_test() -> bool {
+    font_fits_width_chars(800, 8) == 100
+        && font_fits_width_chars(100, 9) == 11
+        && font_fits_width_chars(5, 8) == 0
+        && font_fits_width_chars(800, 0) == 0
+}

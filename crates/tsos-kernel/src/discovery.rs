@@ -304,3 +304,24 @@ pub fn discovery_ram_density_self_test() -> bool {
         && is_low_memory_device(256)
         && !is_low_memory_device(512)
 }
+
+
+/// Classifies installed system memory (MiB) into an adaptive runtime tier label.
+pub fn discovery_classify_ram_tier(ram_mib: u64) -> &'static str {
+    if ram_mib < 512 {
+        "Embedded"
+    } else if ram_mib < 2048 {
+        "Light"
+    } else if ram_mib < 8192 {
+        "Standard"
+    } else {
+        "Workstation"
+    }
+}
+
+pub fn discovery_ram_tier_self_test() -> bool {
+    discovery_classify_ram_tier(256) == "Embedded"
+        && discovery_classify_ram_tier(1024) == "Light"
+        && discovery_classify_ram_tier(4096) == "Standard"
+        && discovery_classify_ram_tier(16384) == "Workstation"
+}

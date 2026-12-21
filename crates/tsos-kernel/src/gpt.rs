@@ -396,3 +396,21 @@ pub fn gpt_partition_bounds_self_test() -> bool {
         && gpt_partition_sector_count(&hdr, 100, 2049).is_none()
         && gpt_partition_sector_count(&hdr, 200, 100).is_none()
 }
+
+
+/// Converts a logical block address to a byte offset for standard sector sizes
+/// (`512`, `1024`, `2048`, `4096`), rejecting invalid sizes or `u64` overflow.
+pub fn gpt_lba_byte_offset(lba: u64, sector_size: u64) -> Option<u64> {
+    if !matches!(sector_size, 512 | 1024 | 2048 | 4096) {
+        return None;
+    }
+    lba.checked_mul(sector_size)
+}
+
+pub fn gpt_lba_offset_self_test() -> bool {
+    gpt_lba_byte_offset(0, 512) == Some(0)
+        && gpt_lba_byte_offset(2, 512) == Some(1024)
+        && gpt_lba_byte_offset(1, 4096) == Some(4096)
+        && gpt_lba_byte_offset(1, 300).is_none()
+        && gpt_lba_byte_offset(u64::MAX, 512).is_none()
+}
