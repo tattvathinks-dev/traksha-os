@@ -381,3 +381,43 @@ pub fn audio_ring_wired_self_test() -> bool {
     let ok_pop = q.dequeue() == Some(0) && q.dequeue() == Some(1) && q.dequeue().is_none();
     ok_push && ok_pop
 }
+
+
+/// Bounded stereo `i16` PCM sample ring backed by `HdaPcmQueue` with saturating gain control.
+pub struct HdaPcmSampleRing<const N: usize> {
+    queue: HdaPcmQueue,
+    left: [i16; N],
+    right: [i16; N],
+}
+
+impl<const N: usize> HdaPcmSampleRing<N> {
+    pub fn new() -> Option<Self> {
+        let queue = HdaPcmQueue::new(N)?;
+        Some(Self { queue, left: [0i16; N], right: [0i16; N] })
+    }
+
+    pub fn push_stereo(&mut self, l: i16, r: i16, gain_pct: u8) -> bool {
+        let Some(idx) = self.queue.enqueue() else { return false; };
+        let g = (gain_pct as i32).min(100);
+        self.left[idx] = ((l as i32 * g) / 100) as i16;
+        self.right[idx] = ((r as i32 * g) / 100) as i16;
+        true
+    }
+
+    pub fn pop_stereo(&mut self) -> Option<(i16, i16)> {
+        let idx = self.queue.dequeue()?;
+        Some((self.left[idx], self.right[idx]))
+    }
+}
+
+/// Live self-test verifying stereo PCM enqueue/dequeue, gain scaling, and full-ring rejection.
+pub fn audio_pcm_ring_self_test() -> bool {
+    let Some(mut ring) = HdaPcmSampleRing::<2>::new() else { return false; };
+    let ok1 = ring.push_stereo(1000, -2000, 50);
+    let ok2 = ring.push_stereo(400, -800, 100);
+    let deny_full = !ring.push_stereo(1, 2, 100);
+    let p1 = ring.pop_stereo() == Some((500, -1000));
+    let p2 = ring.pop_stereo() == Some((400, -800));
+    let p_empty = ring.pop_stereo().is_none();
+    ok1 && ok2 && deny_full && p1 && p2 && p_empty
+}

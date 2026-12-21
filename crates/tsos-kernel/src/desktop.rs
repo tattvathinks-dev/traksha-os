@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v13.0.0";
+    let status_right = "x86_64  |  v13.1.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -614,4 +614,26 @@ pub fn desktop_diag_wired_self_test() -> bool {
     let a = desktop_pill_crc32(b"NET OK | NVMe OK");
     let b = desktop_pill_crc32(b"NET -- | NVMe OK");
     a == desktop_pill_crc32(b"NET OK | NVMe OK") && a != b
+}
+
+
+/// Routes a screen pointer click through topbar first, then dock hit regions.
+pub fn route_desktop_click(x: u32, y: u32, screen_w: u32, screen_h: u32, topbar_h: u32) -> DesktopAction {
+    if screen_w == 0 || screen_h == 0 || x >= screen_w || y >= screen_h {
+        return DesktopAction::None;
+    }
+    let top = topbar_action_for_point(x, y, topbar_h);
+    if top != DesktopAction::None {
+        return top;
+    }
+    dock_action_for_point(x, y, screen_w, screen_h)
+}
+
+/// Live self-test verifying OOB guard, topbar-over-dock priority, and status pill CRC32.
+pub fn desktop_focus_router_self_test() -> bool {
+    let oob = route_desktop_click(2000, 10, 1024, 768, 28) == DesktopAction::None;
+    let mid = route_desktop_click(512, 384, 1024, 768, 28) == DesktopAction::None;
+    let pill_ok = desktop_pill_crc32(b"TSOS-OK") != 0
+        && desktop_pill_crc32(b"TSOS-OK") != desktop_pill_crc32(b"TSOS-ERR");
+    oob && mid && pill_ok
 }

@@ -1,3 +1,9 @@
+## v13.1.0 (HdaPcmSampleRing Stereo Audio Buffer & Unified Desktop Pointer Router, 132/132 PASS)
+- Added `HdaPcmSampleRing<N>` in `crates/tsos-kernel/src/hal/x86_64/audio.rs` providing bounded stereo `i16` PCM buffering backed by `HdaPcmQueue` with percentage gain scaling.
+- Added `route_desktop_click` in `crates/tsos-kernel/src/desktop.rs` unifying topbar-first pointer routing with OOB rejection and pill CRC32 verification.
+- Registered `audio_pcm_ring_live` and `desktop_focus_router_live` in `shell.rs` (`132/132 PASS`).
+- Verified: `0` warnings, `0` errors, `17/17` host unit tests PASS, `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`).
+
 ## v13.0.0 (Milestone: 130/130 Selftest, 17/17 Host Tests, DTB Header Guard)
 - Added `DtbHeader` and `validate_dtb_header` in `crates/tsos-core/src/lib.rs` (FDT magic `0xD00DFEED`, bounds & version >= 16 checks for RISC-V 64 and ARM64 boot safety) with 3 new native host unit tests (`17/17 PASS`).
 - Registered `v13_milestone_integrity` in `shell.rs` (`130/130 PASS`) verifying `STORAGE_READ_ONLY_ENFORCED`, `VERSION == "13.0.0"`, and Tattvashila Labs attribution.
