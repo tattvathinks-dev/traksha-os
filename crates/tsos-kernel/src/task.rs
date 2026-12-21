@@ -390,3 +390,16 @@ pub fn task_tid_bounds_self_test() -> bool {
         && !task_is_valid_tid(64, 64)
         && !task_is_valid_tid(1, 0)
 }
+
+
+/// Returns `true` when `sp` is non-zero and 16-byte aligned per System V AMD64 ABI.
+pub fn task_is_aligned_stack_16(sp: u64) -> bool {
+    sp != 0 && (sp & 0x0F) == 0
+}
+
+pub fn v17_milestone_task_self_test() -> bool {
+    task_is_aligned_stack_16(0xFFFF_8000_0010_0000)
+        && !task_is_aligned_stack_16(0)
+        && !task_is_aligned_stack_16(0x1008)
+        && tsos_identity::identity_full_audit_self_test()
+}

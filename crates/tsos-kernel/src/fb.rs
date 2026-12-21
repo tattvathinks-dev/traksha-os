@@ -577,3 +577,17 @@ pub fn fb_stride_bytes_self_test() -> bool {
         && fb_stride_bytes_checked(1920, 8).is_none()
         && fb_stride_bytes_checked(0, 32) == Some(0)
 }
+
+
+/// Validates practical framebuffer dimensions (`320..=7680` x `200..=4320`).
+pub fn fb_is_valid_resolution(w: u32, h: u32) -> bool {
+    (320..=7680).contains(&w) && (200..=4320).contains(&h)
+}
+
+pub fn fb_res_bounds_self_test() -> bool {
+    fb_is_valid_resolution(800, 600)
+        && fb_is_valid_resolution(1920, 1080)
+        && !fb_is_valid_resolution(0, 600)
+        && !fb_is_valid_resolution(100, 100)
+        && !fb_is_valid_resolution(9000, 1080)
+}

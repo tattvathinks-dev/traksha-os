@@ -370,3 +370,16 @@ pub fn gfx_pack_argb_self_test() -> bool {
         && gfx_pack_argb(0x00, 0x00, 0x00, 0x00) == 0x0000_0000
         && gfx_pack_argb(0x80, 0xFF, 0x00, 0xAA) == 0x80FF_00AA
 }
+
+
+/// Clamps a signed color channel component into the valid 8-bit range (`0..=255`).
+pub fn gfx_clamp_channel_u8(val: i32) -> u8 {
+    val.clamp(0, 255) as u8
+}
+
+pub fn gfx_channel_clamp_self_test() -> bool {
+    gfx_clamp_channel_u8(-10) == 0
+        && gfx_clamp_channel_u8(0) == 0
+        && gfx_clamp_channel_u8(128) == 128
+        && gfx_clamp_channel_u8(300) == 255
+}

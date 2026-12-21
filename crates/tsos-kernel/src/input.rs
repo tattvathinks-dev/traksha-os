@@ -487,3 +487,16 @@ pub fn input_arrow_hid_self_test() -> bool {
         && !input_is_arrow_hid_usage(0x4E)
         && !input_is_arrow_hid_usage(0x53)
 }
+
+
+/// Returns `true` for USB HID top-row digit key usages (`0x1E..=0x27`, i.e. `1`..`9`, `0`).
+pub fn input_is_digit_hid_usage(usage: u8) -> bool {
+    matches!(usage, 0x1E..=0x27)
+}
+
+pub fn input_digit_hid_self_test() -> bool {
+    input_is_digit_hid_usage(0x1E)
+        && input_is_digit_hid_usage(0x27)
+        && !input_is_digit_hid_usage(0x1D)
+        && !input_is_digit_hid_usage(0x28)
+}
