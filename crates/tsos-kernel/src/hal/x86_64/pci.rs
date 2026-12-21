@@ -576,3 +576,16 @@ pub fn pci_vendor_guard_self_test() -> bool {
         && !pci_is_valid_vendor_id(0x0000)
         && !pci_is_valid_vendor_id(0xFFFF)
 }
+
+
+/// Returns `true` when `idx` addresses one of the 6 Type-0 PCI Base Address Registers (`0..6`).
+pub fn pci_is_valid_bar_index(idx: usize) -> bool {
+    idx < 6
+}
+
+pub fn pci_bar_idx_self_test() -> bool {
+    pci_is_valid_bar_index(0)
+        && pci_is_valid_bar_index(5)
+        && !pci_is_valid_bar_index(6)
+        && !pci_is_valid_bar_index(usize::MAX)
+}

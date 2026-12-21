@@ -1000,3 +1000,16 @@ pub fn xhci_ep_id_self_test() -> bool {
         && !xhci_is_valid_ep_id(0)
         && !xhci_is_valid_ep_id(32)
 }
+
+
+/// Returns `true` when the xHCI `PORTSC` register has Current Connect Status (bit 0) set.
+pub fn xhci_is_port_connected(portsc: u32) -> bool {
+    (portsc & 1) != 0
+}
+
+pub fn xhci_portsc_ccs_self_test() -> bool {
+    xhci_is_port_connected(0x0000_0001)
+        && xhci_is_port_connected(0x0000_0E03)
+        && !xhci_is_port_connected(0x0000_0000)
+        && !xhci_is_port_connected(0x0000_02A0)
+}

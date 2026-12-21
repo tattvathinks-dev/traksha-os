@@ -478,3 +478,15 @@ pub fn virtio_qsize_pow2_self_test() -> bool {
         && !virtio_is_power_of_two_qsize(0)
         && !virtio_is_power_of_two_qsize(100)
 }
+
+
+/// Returns `true` when `vendor` matches the Red Hat / VirtIO PCI vendor ID (`0x1AF4`).
+pub fn virtio_is_valid_pci_vendor(vendor: u16) -> bool {
+    vendor == 0x1AF4
+}
+
+pub fn virtio_vendor_id_self_test() -> bool {
+    virtio_is_valid_pci_vendor(0x1AF4)
+        && !virtio_is_valid_pci_vendor(0x8086)
+        && !virtio_is_valid_pci_vendor(0xFFFF)
+}

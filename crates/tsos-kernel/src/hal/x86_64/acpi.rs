@@ -562,3 +562,15 @@ pub fn acpi_cksum_zero_self_test() -> bool {
         && !acpi_is_checksum_zero(&[])
         && !acpi_is_checksum_zero(&[0x01, 0x02])
 }
+
+
+/// Returns `true` when `sig` matches the 8-byte ACPI RSDP signature (`"RSD PTR "`).
+pub fn acpi_is_rsdp_sig_valid(sig: &[u8; 8]) -> bool {
+    sig == b"RSD PTR "
+}
+
+pub fn acpi_rsdp_sig_self_test() -> bool {
+    acpi_is_rsdp_sig_valid(b"RSD PTR ")
+        && !acpi_is_rsdp_sig_valid(b"RSD PTRX")
+        && !acpi_is_rsdp_sig_valid(b"\0\0\0\0\0\0\0\0")
+}
