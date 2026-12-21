@@ -389,3 +389,43 @@ pub fn mem_user_addr_space_self_test() -> bool {
     let bad_overlap = !UserAddrSpace::new(0x0020_0000, 0x0040_0000, 0x2000, 0x0040_1000, 0x0060_0000, 0x0080_0000).validate_layout();
     ok_layout && ok_g1 && ok_unaligned && ok_overflow && ok_g2 && ok_full && bad_cr3 && bad_overlap
 }
+
+
+/// Validated 4-level x86_64 page-table walk plan for a user-space virtual address.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PageTableWalkPlan {
+    pub va: u64,
+    pub indices: PageIndices,
+    pub page_aligned: bool,
+    pub pte_flags: u64,
+}
+
+/// Validates a user-space canonical VA (`< 0x0000_8000_0000_0000`), enforces W^X safety
+/// on `pte_flags`, and decodes the 4-level page-table indices.
+pub fn plan_user_pt_walk(va: u64, pte_flags: u64) -> Option<PageTableWalkPlan> {
+    if !is_canonical_va(va) || va >= 0x0000_8000_0000_0000 || !pte_is_wx_safe(pte_flags) {
+        return None;
+    }
+    let indices = decode_va_indices(va)?;
+    Some(PageTableWalkPlan {
+        va,
+        indices,
+        page_aligned: (va & (PAGE_SIZE - 1)) == 0,
+        pte_flags,
+    })
+}
+
+pub fn mem_pt_walk_plan_self_test() -> bool {
+    // Valid user-space read+write+NX page (P=1, RW=1, U=1, NX=1<<63)
+    let rw_nx = (1u64 << 63) | 0x7;
+    // Valid user-space read+exec page (P=1, U=1, RW=0, NX=0)
+    let rx = 0x5;
+    // Forbidden W+X page (P=1, RW=1, U=1, NX=0)
+    let wx = 0x7;
+    let Some(p1) = plan_user_pt_walk(0x0000_0000_0040_1000, rw_nx) else { return false; };
+    let Some(p2) = plan_user_pt_walk(0x0000_0000_0040_1020, rx) else { return false; };
+    let bad_wx = plan_user_pt_walk(0x0000_0000_0040_1000, wx).is_none();
+    let bad_kern = plan_user_pt_walk(0xFFFF_8000_0000_1000, rw_nx).is_none();
+    let bad_noncanon = plan_user_pt_walk(0x0001_0000_0000_0000, rw_nx).is_none();
+    p1.page_aligned && !p2.page_aligned && bad_wx && bad_kern && bad_noncanon
+}

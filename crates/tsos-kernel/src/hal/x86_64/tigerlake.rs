@@ -104,3 +104,36 @@ pub fn tgl_span_wired_self_test() -> bool {
         && tgl_surface_span_safe(0, 1080, 1920 * 4).is_none()
         && tgl_surface_span_safe(u64::MAX - 8, 2, 16).is_none()
 }
+
+
+/// Validated Intel Tiger Lake / Xe display plane geometry with 64-byte-aligned stride.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TglPlaneConfig {
+    pub width_px: u32,
+    pub height_px: u32,
+    pub bpp: u8,
+    pub stride_bytes: u32,
+    pub span: tsos_identity::AddrSpan,
+}
+
+/// Computes a safe Tiger Lake display plane layout, enforcing supported `bpp`
+/// (`16`/`24`/`32`), non-zero resolution, 64-byte stride alignment, and VRAM span bounds.
+pub fn plan_tgl_plane(base: u64, width_px: u32, height_px: u32, bpp: u8) -> Option<TglPlaneConfig> {
+    if base == 0 || width_px == 0 || height_px == 0 || !matches!(bpp, 16 | 24 | 32) {
+        return None;
+    }
+    let stride_bytes = tgl_plane_stride_64(width_px, bpp)?;
+    let span = tgl_surface_span_safe(base, height_px, stride_bytes)?;
+    Some(TglPlaneConfig { width_px, height_px, bpp, stride_bytes, span })
+}
+
+pub fn tgl_plane_plan_self_test() -> bool {
+    let Some(fhd) = plan_tgl_plane(0xE000_0000, 1920, 1080, 32) else {
+        return false;
+    };
+    let ok_stride = (fhd.stride_bytes & 63) == 0 && fhd.stride_bytes >= 1920 * 4;
+    let bad_bpp = plan_tgl_plane(0xE000_0000, 1920, 1080, 12).is_none();
+    let bad_zero_h = plan_tgl_plane(0xE000_0000, 1920, 0, 32).is_none();
+    let bad_null = plan_tgl_plane(0, 1920, 1080, 32).is_none();
+    ok_stride && bad_bpp && bad_zero_h && bad_null
+}
