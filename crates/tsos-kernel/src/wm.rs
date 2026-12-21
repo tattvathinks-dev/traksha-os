@@ -726,3 +726,16 @@ pub fn wm_rect_overlap_self_test() -> bool {
         && !wm_rects_intersect(0, 0, 10, 10, 10, 0, 10, 10)
         && !wm_rects_intersect(0, 0, 0, 10, 0, 0, 10, 10)
 }
+
+
+/// Clamps an opacity value into the valid 8-bit alpha range (`0..=255`).
+pub fn wm_clamp_opacity_u8(val: u16) -> u8 {
+    val.min(255) as u8
+}
+
+pub fn wm_opacity_clamp_self_test() -> bool {
+    wm_clamp_opacity_u8(0) == 0
+        && wm_clamp_opacity_u8(128) == 128
+        && wm_clamp_opacity_u8(255) == 255
+        && wm_clamp_opacity_u8(300) == 255
+}

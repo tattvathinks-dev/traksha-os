@@ -1,7 +1,7 @@
-## v16.8.0 (HdaPcmSampleRing Stereo Audio Buffer & Unified Desktop Pointer Router, 260/260 PASS)
+## v16.9.0 (HdaPcmSampleRing Stereo Audio Buffer & Unified Desktop Pointer Router, 264/264 PASS)
 - Added `HdaPcmSampleRing<N>` in `crates/tsos-kernel/src/hal/x86_64/audio.rs` providing bounded stereo `i16` PCM buffering backed by `HdaPcmQueue` with percentage gain scaling.
 - Added `route_desktop_click` in `crates/tsos-kernel/src/desktop.rs` unifying topbar-first pointer routing with OOB rejection and pill CRC32 verification.
-- Registered `audio_pcm_ring_live` and `desktop_focus_router_live` in `shell.rs` (`260/260 PASS`).
+- Registered `audio_pcm_ring_live` and `desktop_focus_router_live` in `shell.rs` (`264/264 PASS`).
 - Verified: `0` warnings, `0` errors, `17/17` host unit tests PASS, `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`).
 
 ## v13.0.0 (Milestone: 130/130 Selftest, 17/17 Host Tests, DTB Header Guard)

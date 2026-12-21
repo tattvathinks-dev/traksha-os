@@ -370,3 +370,20 @@ pub fn v16_milestone_heap_self_test() -> bool {
         && !heap_is_power_of_two_align(12)
         && tsos_identity::identity_full_audit_self_test()
 }
+
+
+/// Computes integer heap utilization percentage (`0..=100`) using `u128` intermediate math.
+pub fn heap_utilization_pct_floor(used: usize, total: usize) -> u8 {
+    if total == 0 {
+        return 0;
+    }
+    let pct = ((used as u128) * 100) / (total as u128);
+    pct.min(100) as u8
+}
+
+pub fn heap_util_pct_self_test() -> bool {
+    heap_utilization_pct_floor(0, 1024) == 0
+        && heap_utilization_pct_floor(512, 1024) == 50
+        && heap_utilization_pct_floor(2048, 1024) == 100
+        && heap_utilization_pct_floor(100, 0) == 0
+}

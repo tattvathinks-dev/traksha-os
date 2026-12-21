@@ -416,3 +416,13 @@ pub fn sched_prio_bounds_self_test() -> bool {
         && !sched_is_valid_priority(4)
         && !sched_is_valid_priority(u8::MAX)
 }
+
+
+/// Returns `true` when `tid` identifies the kernel idle task (`0`).
+pub fn sched_is_idle_tid(tid: u32) -> bool {
+    tid == 0
+}
+
+pub fn sched_idle_tid_self_test() -> bool {
+    sched_is_idle_tid(0) && !sched_is_idle_tid(1) && !sched_is_idle_tid(u32::MAX)
+}

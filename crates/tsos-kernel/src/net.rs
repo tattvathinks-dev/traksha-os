@@ -1224,3 +1224,16 @@ pub fn net_mcast_ipv4_self_test() -> bool {
         && !net_is_multicast_ipv4([223, 255, 255, 255])
         && !net_is_multicast_ipv4([240, 0, 0, 1])
 }
+
+
+/// Returns `true` when `ip` lies in the RFC 1122 IPv4 loopback block (`127.0.0.0/8`).
+pub fn net_is_loopback_ipv4(ip: [u8; 4]) -> bool {
+    ip[0] == 127
+}
+
+pub fn net_loopback_ipv4_self_test() -> bool {
+    net_is_loopback_ipv4([127, 0, 0, 1])
+        && net_is_loopback_ipv4([127, 255, 255, 254])
+        && !net_is_loopback_ipv4([128, 0, 0, 1])
+        && !net_is_loopback_ipv4([10, 0, 0, 1])
+}
