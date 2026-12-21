@@ -138,3 +138,66 @@ pub fn serial_cobs_wired_self_test() -> bool {
     let Some(dn) = decode_uart_cobs_frame(&enc[..en], &mut dec) else { return false; };
     &dec[..dn] == msg && decode_uart_cobs_frame(&enc[..en - 1], &mut dec).is_none()
 }
+
+
+/// Bounded COM1 serial TX byte ring backed by `tsos_identity::RingCursor`
+/// with strict overflow rejection and FIFO ordering.
+pub struct SerialTxRing<const N: usize> {
+    cursor: tsos_identity::RingCursor,
+    bytes: [u8; N],
+}
+
+impl<const N: usize> SerialTxRing<N> {
+    pub const fn new() -> Option<Self> {
+        let cursor = match tsos_identity::RingCursor::new(N) {
+            Some(c) => c,
+            None => return None,
+        };
+        Some(Self { cursor, bytes: [0u8; N] })
+    }
+
+    pub fn push_byte(&mut self, b: u8) -> bool {
+        let Some(idx) = self.cursor.push_slot() else {
+            return false;
+        };
+        self.bytes[idx] = b;
+        true
+    }
+
+    pub fn pop_byte(&mut self) -> Option<u8> {
+        let idx = self.cursor.pop_slot()?;
+        Some(self.bytes[idx])
+    }
+
+    pub fn len(&self) -> usize {
+        self.cursor.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.cursor.is_empty()
+    }
+}
+
+pub fn serial_tx_ring_self_test() -> bool {
+    if SerialTxRing::<3>::new().is_some() {
+        return false;
+    }
+    let Some(mut ring) = SerialTxRing::<4>::new() else {
+        return false;
+    };
+    if !ring.is_empty() || ring.len() != 0 {
+        return false;
+    }
+    if !ring.push_byte(b'T') || !ring.push_byte(b'S') || !ring.push_byte(b'O') || !ring.push_byte(b'S') {
+        return false;
+    }
+    if ring.push_byte(b'!') || ring.len() != 4 || ring.is_empty() {
+        return false;
+    }
+    ring.pop_byte() == Some(b'T')
+        && ring.pop_byte() == Some(b'S')
+        && ring.pop_byte() == Some(b'O')
+        && ring.pop_byte() == Some(b'S')
+        && ring.pop_byte().is_none()
+        && ring.is_empty()
+}

@@ -163,3 +163,58 @@ pub fn gdt_tss_span_wired_self_test() -> bool {
         && tss_span_safe(0, 103).is_none()
         && tss_span_safe(u64::MAX - 4, 16).is_none()
 }
+
+
+/// Encodes a standard 8-byte x86 GDT code/data segment descriptor with strict
+/// `dpl <= 3` and 20-bit `limit <= 0xFFFFF` validation.
+pub fn encode_ring_segment_desc(base: u32, limit: u32, dpl: u8, executable: bool) -> Option<u64> {
+    if dpl > 3 || limit > 0x000F_FFFF {
+        return None;
+    }
+    let lim_lo = (limit & 0xFFFF) as u64;
+    let lim_hi = ((limit >> 16) & 0xF) as u64;
+    let base_lo = (base & 0x00FF_FFFF) as u64;
+    let base_hi = ((base >> 24) & 0xFF) as u64;
+    // Present(1) | S=1 (code/data) | RW(1) | Exec(executable)
+    let access: u64 = 0x92 | ((dpl as u64) << 5) | if executable { 0x08 } else { 0x00 };
+    // Granularity 4KiB(1) | L=1 for 64-bit code, D=1 for data
+    let flags: u64 = if executable { 0xA } else { 0xC };
+    Some(lim_lo | (base_lo << 16) | (access << 40) | (lim_hi << 48) | (flags << 52) | (base_hi << 56))
+}
+
+/// Validates a segment selector's RPL, null-index rejection, and LDT/GDT table policy.
+pub fn validate_segment_selector(selector: u16, expected_dpl: u8, ldt_allowed: bool) -> bool {
+    if expected_dpl > 3 || (selector >> 3) == 0 {
+        return false;
+    }
+    let ti_is_ldt = (selector & 0x0004) != 0;
+    if ti_is_ldt && !ldt_allowed {
+        return false;
+    }
+    if selector_rpl(selector) != expected_dpl {
+        return false;
+    }
+    if expected_dpl == 3 {
+        return is_ring3_selector_safe(selector);
+    }
+    true
+}
+
+pub fn gdt_seg_validator_self_test() -> bool {
+    let Some(kcode) = encode_ring_segment_desc(0, 0x000F_FFFF, 0, true) else {
+        return false;
+    };
+    let Some(udata) = encode_ring_segment_desc(0, 0x000F_FFFF, 3, false) else {
+        return false;
+    };
+    let bad_dpl = encode_ring_segment_desc(0, 0x100, 4, true).is_none();
+    let bad_lim = encode_ring_segment_desc(0, 0x0010_0000, 0, true).is_none();
+    let ok_kcode = (kcode & (1u64 << 47)) != 0 && ((kcode >> 45) & 0x3) == 0;
+    let ok_udata = (udata & (1u64 << 47)) != 0 && ((udata >> 45) & 0x3) == 3;
+    let ok_sel = validate_segment_selector(0x0008, 0, false)
+        && validate_segment_selector(0x001B, 3, false)
+        && !validate_segment_selector(0x0000, 0, false)
+        && !validate_segment_selector(0x000F, 3, false)
+        && !validate_segment_selector(0x0018, 3, false);
+    bad_dpl && bad_lim && ok_kcode && ok_udata && ok_sel
+}
