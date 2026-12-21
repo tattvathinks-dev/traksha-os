@@ -339,3 +339,12 @@ pub fn input_bitmap_wired_self_test() -> bool {
     let mut b = HidKeyBitmap::new();
     b.press(4) && b.is_down(4) && !b.is_down(5) && b.release(4) && !b.is_down(4) && !b.press(64)
 }
+
+/// Packs PS/2 button flags and enqueues a live mouse delta into the central input ring.
+pub fn record_ps2_mouse_packet(dx: i16, dy: i16, left: bool, right: bool, middle: bool) -> bool {
+    let mut buttons: u8 = 0;
+    if left { buttons |= 0x01; }
+    if right { buttons |= 0x02; }
+    if middle { buttons |= 0x04; }
+    push_mouse(dx, dy, buttons, InputSource::Ps2)
+}
