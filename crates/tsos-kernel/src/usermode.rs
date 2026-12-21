@@ -418,3 +418,106 @@ pub fn syscall_cap_wired_self_test() -> bool {
         && attenuate_user_caps(parent, tsos_identity::TSOS_CAP_UI_DRAW) == Some(tsos_identity::TSOS_CAP_UI_DRAW)
         && attenuate_user_caps(parent, tsos_identity::TSOS_CAP_READ_STORAGE).is_none()
 }
+
+/// Lifecycle state of a Ring-3 user-space process.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum UserProcState {
+    Empty,
+    Ready,
+    Running,
+    Blocked,
+    Exited,
+}
+
+/// Fixed-size Process Control Block (PCB) for isolated Ring-3 tasks.
+#[derive(Clone, Copy)]
+pub struct UserProc {
+    pub pid: u32,
+    pub parent_pid: u32,
+    pub state: UserProcState,
+    pub entry_rip: u64,
+    pub user_rsp: u64,
+    pub cr3_phys: u64,
+    pub caps: u64,
+    pub exit_code: i32,
+}
+
+impl UserProc {
+    pub const fn empty() -> Self {
+        Self {
+            pid: 0,
+            parent_pid: 0,
+            state: UserProcState::Empty,
+            entry_rip: 0,
+            user_rsp: 0,
+            cr3_phys: 0,
+            caps: 0,
+            exit_code: 0,
+        }
+    }
+}
+
+/// Allocation-free Ring-3 PCB table enforcing capability attenuation & user VA bounds.
+pub struct UserProcTable<const N: usize> {
+    slots: [UserProc; N],
+    next_pid: u32,
+}
+
+impl<const N: usize> UserProcTable<N> {
+    pub const fn new() -> Self {
+        Self { slots: [UserProc::empty(); N], next_pid: 1 }
+    }
+
+    pub fn spawn_root(&mut self, entry_rip: u64, user_rsp: u64, cr3_phys: u64, caps: u64) -> Option<u32> {
+        if !is_user_buf_safe(entry_rip, 1) || !is_user_buf_safe(user_rsp.saturating_sub(16), 16) || cr3_phys == 0 {
+            return None;
+        }
+        let slot = self.slots.iter_mut().find(|s| s.state == UserProcState::Empty)?;
+        let pid = self.next_pid;
+        self.next_pid = self.next_pid.wrapping_add(1);
+        *slot = UserProc { pid, parent_pid: 0, state: UserProcState::Ready, entry_rip, user_rsp, cr3_phys, caps, exit_code: 0 };
+        Some(pid)
+    }
+
+    /// Spawns a child process strictly attenuating capabilities against its parent.
+    pub fn spawn_child(&mut self, parent_pid: u32, entry_rip: u64, user_rsp: u64, cr3_phys: u64, req_caps: u64) -> Option<u32> {
+        let parent_caps = self.slots.iter().find(|s| s.pid == parent_pid && s.state != UserProcState::Empty && s.state != UserProcState::Exited)?.caps;
+        let child_caps = attenuate_user_caps(parent_caps, req_caps)?;
+        if !is_user_buf_safe(entry_rip, 1) || !is_user_buf_safe(user_rsp.saturating_sub(16), 16) || cr3_phys == 0 {
+            return None;
+        }
+        let slot = self.slots.iter_mut().find(|s| s.state == UserProcState::Empty)?;
+        let pid = self.next_pid;
+        self.next_pid = self.next_pid.wrapping_add(1);
+        *slot = UserProc { pid, parent_pid, state: UserProcState::Ready, entry_rip, user_rsp, cr3_phys, caps: child_caps, exit_code: 0 };
+        Some(pid)
+    }
+
+    pub fn exit_proc(&mut self, pid: u32, code: i32) -> bool {
+        if let Some(s) = self.slots.iter_mut().find(|s| s.pid == pid && s.state != UserProcState::Empty) {
+            s.state = UserProcState::Exited;
+            s.exit_code = code;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.slots.iter().filter(|s| matches!(s.state, UserProcState::Ready | UserProcState::Running | UserProcState::Blocked)).count()
+    }
+}
+
+/// Merge-ready self-test verifying Ring-3 PCB lifecycle, VA bounds, and cap attenuation.
+#[allow(dead_code)] // Registered in shell.rs during main merge
+pub fn user_proc_table_self_test() -> bool {
+    let mut tbl: UserProcTable<4> = UserProcTable::new();
+    let root_caps = tsos_identity::TSOS_CAP_IPC_SEND | tsos_identity::TSOS_CAP_UI_DRAW;
+    let Some(root) = tbl.spawn_root(0x40_0000, 0x80_0000, 0x2000, root_caps) else { return false; };
+    let block_escalate = tbl.spawn_child(root, 0x40_1000, 0x80_1000, 0x3000, tsos_identity::TSOS_CAP_NET_TX).is_none();
+    let block_kern_va = tbl.spawn_child(root, 0xFFFF_8000_0000_0000, 0x80_1000, 0x3000, tsos_identity::TSOS_CAP_IPC_SEND).is_none();
+    let Some(child) = tbl.spawn_child(root, 0x40_1000, 0x80_1000, 0x3000, tsos_identity::TSOS_CAP_IPC_SEND) else { return false; };
+    let ok_active = tbl.active_count() == 2;
+    let ok_exit = tbl.exit_proc(child, 0) && tbl.active_count() == 1;
+    block_escalate && block_kern_va && ok_active && ok_exit
+}
