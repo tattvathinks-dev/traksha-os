@@ -429,3 +429,22 @@ pub fn mem_pt_walk_plan_self_test() -> bool {
     let bad_noncanon = plan_user_pt_walk(0x0001_0000_0000_0000, rw_nx).is_none();
     p1.page_aligned && !p2.page_aligned && bad_wx && bad_kern && bad_noncanon
 }
+
+
+/// Computes the ceiling count of 4 KiB physical page frames needed for `len` bytes.
+/// Returns `Some(0)` for zero bytes and `None` on `u64` overflow.
+pub fn frame_count_for_bytes(len: u64) -> Option<u64> {
+    if len == 0 {
+        return Some(0);
+    }
+    let rounded = len.checked_add(PAGE_SIZE - 1)?;
+    Some(rounded / PAGE_SIZE)
+}
+
+pub fn mem_frame_count_self_test() -> bool {
+    frame_count_for_bytes(0) == Some(0)
+        && frame_count_for_bytes(1) == Some(1)
+        && frame_count_for_bytes(4096) == Some(1)
+        && frame_count_for_bytes(4097) == Some(2)
+        && frame_count_for_bytes(u64::MAX).is_none()
+}

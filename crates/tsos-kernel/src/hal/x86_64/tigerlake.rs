@@ -137,3 +137,23 @@ pub fn tgl_plane_plan_self_test() -> bool {
     let bad_null = plan_tgl_plane(0, 1920, 1080, 32).is_none();
     ok_stride && bad_bpp && bad_zero_h && bad_null
 }
+
+
+/// Clean-room classifier for Intel Tiger Lake-LP and Realtek SD peripheral PCI IDs.
+pub fn tgl_peripheral_kind(vendor_id: u16, device_id: u16) -> Option<&'static str> {
+    match (vendor_id, device_id) {
+        (0x8086, 0xA0E8) => Some("LPSS I2C #0 (HID)"),
+        (0x8086, 0xA0E9) => Some("LPSS I2C #1 (HID)"),
+        (0x8086, 0xA0F0) => Some("Wi-Fi 6 AX201"),
+        (0x8086, 0xA0C8) => Some("Smart Sound Audio"),
+        (0x10EC, 0x525A) => Some("Realtek RTS525A SD"),
+        _ => None,
+    }
+}
+
+pub fn tgl_pci_classify_self_test() -> bool {
+    tgl_peripheral_kind(0x8086, 0xA0E8) == Some("LPSS I2C #0 (HID)")
+        && tgl_peripheral_kind(0x8086, 0xA0F0) == Some("Wi-Fi 6 AX201")
+        && tgl_peripheral_kind(0x10EC, 0x525A) == Some("Realtek RTS525A SD")
+        && tgl_peripheral_kind(0x1234, 0x5678).is_none()
+}
