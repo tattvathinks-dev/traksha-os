@@ -204,3 +204,24 @@ pub fn ata_ro_packet_self_test() -> bool {
     let write_blocked = !is_allowed_ata_pio_ro(0x30) && !is_allowed_ata_pio_ro(0x34) && !is_allowed_ata_pio_ro(0xE7);
     ok_master && ok_slave && bad_zero && bad_lba && write_blocked
 }
+
+
+/// Returns `true` when ATA status indicates not busy (`BSY=0`), no error/fault
+/// (`DF=0`, `ERR=0`), and drive/data ready (`DRDY=1`, `DRQ=1`).
+pub fn ata_status_is_ready(status: u8) -> bool {
+    (status & 0x80) == 0 && (status & 0x21) == 0 && (status & 0x48) == 0x48
+}
+
+/// Returns `true` when ATA Device Fault (`DF`) or Error (`ERR`) bits are set.
+pub fn ata_status_has_fault(status: u8) -> bool {
+    (status & 0x21) != 0
+}
+
+pub fn ata_status_decode_self_test() -> bool {
+    ata_status_is_ready(0x58)
+        && !ata_status_is_ready(0xD8)
+        && !ata_status_is_ready(0x59)
+        && ata_status_has_fault(0x01)
+        && ata_status_has_fault(0x20)
+        && !ata_status_has_fault(0x58)
+}

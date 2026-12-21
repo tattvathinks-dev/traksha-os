@@ -547,3 +547,20 @@ pub fn nvme_ro_gate_self_test() -> bool {
         && bad_prp_align
         && bad_blocks
 }
+
+
+/// Decodes NVMe `CAP` register into `(max_queue_entries, min_page_size_bytes)`.
+/// Uses `u32` for `max_queue_entries` so zero-based `MQES = 0xFFFF` yields `65536`.
+pub fn decode_nvme_cap_mqes_mps(cap: u64) -> (u32, u64) {
+    let mqes = (cap & 0xFFFF) as u32 + 1;
+    let mpsmin = ((cap >> 48) & 0x0F) as u32;
+    let page_bytes = 4096u64 << mpsmin.min(16);
+    (mqes, page_bytes)
+}
+
+pub fn nvme_cap_decode_self_test() -> bool {
+    let cap_std = 0x00FFu64; // MQES=255 -> 256 entries, MPSMIN=0 -> 4096 B
+    let cap_max = 0x0001_0000_0000_FFFFu64; // MQES=0xFFFF -> 65536, MPSMIN=1 -> 8192 B
+    decode_nvme_cap_mqes_mps(cap_std) == (256, 4096)
+        && decode_nvme_cap_mqes_mps(cap_max) == (65536, 8192)
+}

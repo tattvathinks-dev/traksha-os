@@ -853,3 +853,20 @@ pub fn ahci_ro_packet_self_test() -> bool {
     let write_blocked = !is_allowed_readonly_ata_cmd(0x35) && !is_allowed_readonly_ata_cmd(0x30);
     ok_fis && ok_prdt && bad_zero && bad_big && bad_null && bad_align && write_blocked
 }
+
+
+/// Returns `true` when AHCI port `SSTS` reports device present + active PHY link
+/// (`DET == 0x3`, `IPM == 0x1`) and `sig` matches `SIG_ATA`.
+pub fn ahci_port_has_sata_device(ssts: u32, sig: u32) -> bool {
+    let det = ssts & 0x0F;
+    let ipm = (ssts >> 8) & 0x0F;
+    det == 0x03 && ipm == 0x01 && sig == SIG_ATA
+}
+
+pub fn ahci_sata_link_self_test() -> bool {
+    let active_sata = (0x01 << 8) | 0x03;
+    let no_dev = (0x01 << 8) | 0x00;
+    ahci_port_has_sata_device(active_sata, SIG_ATA)
+        && !ahci_port_has_sata_device(active_sata, SIG_ATAPI)
+        && !ahci_port_has_sata_device(no_dev, SIG_ATA)
+}

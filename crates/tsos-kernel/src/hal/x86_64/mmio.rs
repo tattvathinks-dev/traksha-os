@@ -193,3 +193,18 @@ pub fn mmio_overlap_guard_self_test() -> bool {
         && a.reg64(0x10).is_some()
         && a.reg64(0x0FFC).is_none()
 }
+
+
+/// Verifies that an x86_64 MMIO page-table entry is Present, uncacheable (`PWT|PCD`),
+/// and non-executable (`NX`).
+pub fn is_mmio_pte_safe(pte: u64) -> bool {
+    let required = PTE_PRESENT | PTE_PWT | PTE_PCD | PTE_NX;
+    (pte & required) == required
+}
+
+pub fn mmio_pte_safety_self_test() -> bool {
+    let safe_pte = 0xFE00_0000 | PTE_PRESENT | PTE_WRITABLE | PTE_PWT | PTE_PCD | PTE_NX;
+    let exec_pte = 0xFE00_0000 | PTE_PRESENT | PTE_PWT | PTE_PCD;
+    let cached_pte = 0xFE00_0000 | PTE_PRESENT | PTE_NX;
+    is_mmio_pte_safe(safe_pte) && !is_mmio_pte_safe(exec_pte) && !is_mmio_pte_safe(cached_pte)
+}
