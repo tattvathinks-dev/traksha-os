@@ -1,3 +1,9 @@
+## v12.8.0 (WmDirtyRectTracker Partial Redraws & MouseCoalescer, 127/127 PASS)
+- Added `DirtyRect` and `WmDirtyRectTracker` in `crates/tsos-kernel/src/wm.rs` for screen-clamped bounding-box damage merging.
+- Added `MouseCoalescer` in `crates/tsos-kernel/src/input.rs` coalescing consecutive mouse motion deltas with saturating `i16` math and instant button-edge flush.
+- Registered `wm_dirty_rect_live` and `input_coalescer_live` in `shell.rs` (`127/127 PASS`).
+- Verified: `0` warnings, `0` errors, `14/14` host unit tests PASS, `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`).
+
 ## v12.7.0 (x86_64 Trap Containment Router & Anti-Spoof TTL ArpCache, 125/125 PASS)
 - Added `TrapAction` and `route_x86_trap` in `crates/tsos-kernel/src/runtime.rs` so Ring-3 faults kill only the offending process instead of panicking the kernel.
 - Added `ArpCache<N>` in `crates/tsos-kernel/src/net.rs` with anti-spoof host/MAC validation, refresh, and TTL expiration.

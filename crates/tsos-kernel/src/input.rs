@@ -348,3 +348,75 @@ pub fn record_ps2_mouse_packet(dx: i16, dy: i16, left: bool, right: bool, middle
     if middle { buttons |= 0x04; }
     push_mouse(dx, dy, buttons, InputSource::Ps2)
 }
+
+
+/// Coalesces consecutive relative mouse movement deltas with saturating `i16` math
+/// while flushing immediately whenever button state changes.
+pub struct MouseCoalescer {
+    dx: i16,
+    dy: i16,
+    buttons: u8,
+    has_motion: bool,
+    coalesced: u32,
+}
+
+impl MouseCoalescer {
+    pub const fn new() -> Self {
+        Self { dx: 0, dy: 0, buttons: 0, has_motion: false, coalesced: 0 }
+    }
+
+    /// Feeds a mouse sample; returns a flushed `MouseEvent` immediately if buttons changed.
+    pub fn push_sample(&mut self, dx: i16, dy: i16, buttons: u8, source: InputSource) -> Option<MouseEvent> {
+        if buttons != self.buttons {
+            let prev_dx = self.dx;
+            let prev_dy = self.dy;
+            self.dx = 0;
+            self.dy = 0;
+            self.has_motion = false;
+            self.buttons = buttons;
+            return Some(MouseEvent {
+                dx: prev_dx.saturating_add(dx),
+                dy: prev_dy.saturating_add(dy),
+                buttons,
+                source,
+            });
+        }
+        if self.has_motion {
+            self.coalesced = self.coalesced.saturating_add(1);
+        }
+        self.dx = self.dx.saturating_add(dx);
+        self.dy = self.dy.saturating_add(dy);
+        self.has_motion = true;
+        None
+    }
+
+    pub fn flush(&mut self, source: InputSource) -> Option<MouseEvent> {
+        if !self.has_motion {
+            return None;
+        }
+        let ev = MouseEvent { dx: self.dx, dy: self.dy, buttons: self.buttons, source };
+        self.dx = 0;
+        self.dy = 0;
+        self.has_motion = false;
+        Some(ev)
+    }
+
+    pub const fn coalesced_count(&self) -> u32 { self.coalesced }
+}
+
+/// Live self-test verifying delta merging, saturating math, and button-edge flush.
+pub fn input_coalescer_self_test() -> bool {
+    let mut mc = MouseCoalescer::new();
+    let src = InputSource::Ps2;
+    let none1 = mc.push_sample(5, -3, 0, src).is_none();
+    let none2 = mc.push_sample(10, 8, 0, src).is_none();
+    let ok_click = mc.push_sample(2, 1, 1, src)
+        == Some(MouseEvent { dx: 17, dy: 6, buttons: 1, source: src });
+    let none3 = mc.push_sample(i16::MAX, -10, 1, src).is_none();
+    let none4 = mc.push_sample(100, -5, 1, src).is_none();
+    let ok_flush = mc.flush(src)
+        == Some(MouseEvent { dx: i16::MAX, dy: -15, buttons: 1, source: src })
+        && mc.flush(src).is_none()
+        && mc.coalesced_count() == 2;
+    none1 && none2 && ok_click && none3 && none4 && ok_flush
+}

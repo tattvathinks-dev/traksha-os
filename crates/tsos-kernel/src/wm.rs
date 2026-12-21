@@ -529,3 +529,72 @@ pub fn wm_redraw_gate_self_test() -> bool {
     let ok3 = gate.try_acquire_frame(11);
     ok1 && ok2 && drop1 && ok3 && gate.drawn_frames == 3 && gate.dropped_frames == 1
 }
+
+
+/// Axis-aligned pixel damage rectangle tracked for partial framebuffer redraws.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DirtyRect {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
+/// Coalesces multiple UI damage notifications into a single screen-clamped bounding box.
+pub struct WmDirtyRectTracker {
+    screen_w: usize,
+    screen_h: usize,
+    pending: Option<DirtyRect>,
+    merges: u32,
+}
+
+impl WmDirtyRectTracker {
+    pub const fn new(screen_w: usize, screen_h: usize) -> Self {
+        Self { screen_w, screen_h, pending: None, merges: 0 }
+    }
+
+    pub fn mark(&mut self, x: usize, y: usize, w: usize, h: usize) {
+        if w == 0 || h == 0 || x >= self.screen_w || y >= self.screen_h {
+            return;
+        }
+        let x1 = x.saturating_add(w).min(self.screen_w);
+        let y1 = y.saturating_add(h).min(self.screen_h);
+        if x1 <= x || y1 <= y {
+            return;
+        }
+        let next = DirtyRect { x, y, w: x1 - x, h: y1 - y };
+        match self.pending {
+            None => self.pending = Some(next),
+            Some(cur) => {
+                let nx0 = cur.x.min(next.x);
+                let ny0 = cur.y.min(next.y);
+                let nx1 = cur.x.saturating_add(cur.w).max(x1);
+                let ny1 = cur.y.saturating_add(cur.h).max(y1);
+                self.pending = Some(DirtyRect { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 });
+                self.merges = self.merges.saturating_add(1);
+            }
+        }
+    }
+
+    pub fn take(&mut self) -> Option<DirtyRect> {
+        let out = self.pending;
+        self.pending = None;
+        out
+    }
+
+    pub const fn merges(&self) -> u32 { self.merges }
+}
+
+/// Live self-test verifying clamping, union merging, and consume-on-take semantics.
+pub fn wm_dirty_rect_self_test() -> bool {
+    let mut tr = WmDirtyRectTracker::new(800, 600);
+    tr.mark(900, 10, 20, 20); // out of bounds ignored
+    if tr.take().is_some() { return false; }
+
+    tr.mark(10, 20, 50, 30);
+    tr.mark(40, 10, 800, 60); // clamped to screen_w=800
+    let ok_merged = tr.merges() == 1
+        && tr.take() == Some(DirtyRect { x: 10, y: 10, w: 790, h: 60 })
+        && tr.take().is_none();
+    ok_merged
+}
