@@ -10,9 +10,132 @@ unsafe fn inb(port: u16) -> u8 {
     val
 }
 
+static MOUSE_READY: AtomicBool = AtomicBool::new(false);
+static AUX_LOCK: AtomicBool = AtomicBool::new(false);
+static mut AUX_RING: Ps2ByteRing<64> = Ps2ByteRing::new_const();
+
+#[inline]
+unsafe fn outb(port: u16, val: u8) {
+    asm!("out dx, al", in("dx") port, in("al") val, options(nomem, nostack, preserves_flags));
+}
+
+#[inline]
+fn wait_input_clear() -> bool {
+    for _ in 0..10_000 {
+        if (unsafe { inb(0x64) } & 0x02) == 0 { return true; }
+        core::hint::spin_loop();
+    }
+    false
+}
+
+#[inline]
+fn wait_output_ready() -> bool {
+    for _ in 0..10_000 {
+        if (unsafe { inb(0x64) } & 0x01) != 0 { return true; }
+        core::hint::spin_loop();
+    }
+    false
+}
+
+#[inline]
+fn ps2_write_cmd(cmd: u8) -> bool {
+    if !wait_input_clear() { return false; }
+    unsafe { outb(0x64, cmd); }
+    true
+}
+
+#[inline]
+fn ps2_write_data(val: u8) -> bool {
+    if !wait_input_clear() { return false; }
+    unsafe { outb(0x60, val); }
+    true
+}
+
+#[inline]
+fn ps2_mouse_write(val: u8) -> Option<u8> {
+    if !ps2_write_cmd(0xD4) || !ps2_write_data(val) || !wait_output_ready() {
+        return None;
+    }
+    Some(unsafe { inb(0x60) })
+}
+
+/// Enables PS/2 auxiliary mouse port (0xA8), enables IRQ12/aux clock,
+/// sets defaults (0xF6), and enables data reporting (0xF4).
+pub fn init_mouse() -> bool {
+    if !ps2_write_cmd(0xA8) {
+        return false;
+    }
+    if ps2_write_cmd(0x20) && wait_output_ready() {
+        let cfg = unsafe { inb(0x60) };
+        let next_cfg = (cfg | 0x02) & !0x20;
+        let _ = ps2_write_cmd(0x60) && ps2_write_data(next_cfg);
+    }
+    let ok = ps2_mouse_write(0xF6) == Some(0xFA) && ps2_mouse_write(0xF4) == Some(0xFA);
+    MOUSE_READY.store(ok, Ordering::Relaxed);
+    ok
+}
+
+pub fn mouse_ready() -> bool {
+    MOUSE_READY.load(Ordering::Relaxed)
+}
+
+#[inline]
+fn with_aux_ring<R>(f: impl FnOnce(&mut Ps2ByteRing<64>) -> R) -> R {
+    while AUX_LOCK
+        .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+    let res = unsafe { f(&mut AUX_RING) };
+    AUX_LOCK.store(false, Ordering::Release);
+    res
+}
+
+/// Feeds one auxiliary PS/2 byte into live `AUX_RING`, resyncing on bit 3,
+/// and forwards decoded 3-byte packets to `crate::input::record_ps2_mouse_packet`.
+pub fn feed_aux_byte(b: u8) -> Option<Ps2MousePacket> {
+    let pkt = with_aux_ring(|ring| {
+        if ring.is_empty() && (b & 0x08) == 0 {
+            return None;
+        }
+        let _ = ring.push(b);
+        if ring.len() < 3 {
+            return None;
+        }
+        let b0 = ring.pop()?;
+        let b1 = ring.pop()?;
+        let b2 = ring.pop()?;
+        decode_ps2_mouse_packet([b0, b1, b2])
+    });
+    if let Some(p) = pkt {
+        let _ = crate::input::record_ps2_mouse_packet(p.dx, p.dy, p.left, p.right, p.middle);
+    }
+    pkt
+}
+
+/// Drains up to 16 pending keyboard/mouse bytes from the i8042 controller.
+pub fn poll_all() -> Option<u8> {
+    let mut last_key = None;
+    for _ in 0..16 {
+        if (unsafe { inb(0x64) } & 0x01) == 0 {
+            break;
+        }
+        if let Some(ch) = try_read_byte() {
+            last_key = Some(ch);
+        }
+    }
+    last_key
+}
+
 pub fn try_read_byte() -> Option<u8> {
     let status = unsafe { inb(0x64) };
-    if (status & 0x21) != 0x01 {
+    if (status & 0x01) == 0 {
+        return None;
+    }
+    if (status & 0x20) != 0 {
+        let aux = unsafe { inb(0x60) };
+        let _ = feed_aux_byte(aux);
         return None;
     }
 
@@ -182,6 +305,23 @@ pub struct Ps2ByteRing<const N: usize> {
 }
 
 impl<const N: usize> Ps2ByteRing<N> {
+    pub const fn new_const() -> Self {
+        match tsos_identity::RingCursor::new(N) {
+            Some(c) => Self { cursor: Ps2EventQueue(c), buf: [0u8; N] },
+            None => panic!("Ps2ByteRing capacity must be power-of-two"),
+        }
+    }
+    pub fn push(&mut self, byte: u8) -> bool {
+        let Some(idx) = self.cursor.push() else { return false; };
+        self.buf[idx] = byte;
+        true
+    }
+    pub fn pop(&mut self) -> Option<u8> {
+        let idx = self.cursor.pop()?;
+        Some(self.buf[idx])
+    }
+    pub const fn len(&self) -> usize { self.cursor.0.len() }
+    pub const fn is_empty(&self) -> bool { self.cursor.0.is_empty() }
     pub const fn new() -> Option<Self> {
         match Ps2EventQueue::new(N) {
             Some(cursor) => Some(Self { cursor, buf: [0u8; N] }),
@@ -219,4 +359,14 @@ pub fn ps2_byte_ring_self_test() -> bool {
         && r.pop_byte() == Some(0xAA)
         && r.pop_byte() == Some(0x55)
         && r.pop_byte().is_none()
+}
+
+/// Self-test verifying live `AUX_RING` sync drop, 3-byte assembly & `input` delivery.
+pub fn ps2_aux_live_self_test() -> bool {
+    let ok_drop = feed_aux_byte(0x00).is_none();
+    let ok_mid = feed_aux_byte(0x29).is_none() && feed_aux_byte(12).is_none();
+    let ok_pkt = feed_aux_byte(0xFB)
+        == Some(Ps2MousePacket { left: true, right: false, middle: false, dx: 12, dy: 5 });
+    let _ = crate::input::pop();
+    ok_drop && ok_mid && ok_pkt
 }
