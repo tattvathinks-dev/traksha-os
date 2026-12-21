@@ -275,3 +275,67 @@ pub fn task_bitmap_wired_self_test() -> bool {
     let ok_reuse = pool.free_tid(0) && pool.alloc_tid() == Some(0) && !pool.free_tid(64);
     ok_a && ok_reuse
 }
+
+
+/// x86_64 SysV ABI callee-saved context frame for safe kernel/task switching.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TaskContextFrame {
+    pub rbx: u64,
+    pub rbp: u64,
+    pub r12: u64,
+    pub r13: u64,
+    pub r14: u64,
+    pub r15: u64,
+    pub rsp: u64,
+    pub rip: u64,
+    pub rflags: u64,
+}
+
+impl TaskContextFrame {
+    /// Initializes a clean task frame aligned to 16 bytes inside `guard` with `IF=1` (`0x202`).
+    pub fn init_for_entry(entry_rip: u64, guard: &StackGuardBounds) -> Option<Self> {
+        if entry_rip == 0 {
+            return None;
+        }
+        let sp = align_stack_down_16(guard.stack_top.saturating_sub(16));
+        if !guard.is_sp_safe(sp) {
+            return None;
+        }
+        Some(Self {
+            rbx: 0,
+            rbp: sp,
+            r12: 0,
+            r13: 0,
+            r14: 0,
+            r15: 0,
+            rsp: sp,
+            rip: entry_rip,
+            rflags: 0x202,
+        })
+    }
+
+    /// Validates non-null entry, 16-byte stack alignment, and guard-page bounds.
+    pub fn is_valid(&self, guard: &StackGuardBounds) -> bool {
+        self.rip != 0
+            && (self.rsp & 0xF) == 0
+            && guard.is_sp_safe(self.rsp)
+            && (self.rflags & 0x2) != 0
+    }
+}
+
+/// Live self-test verifying `TaskContextFrame` ABI alignment, guard bounds & RFLAGS.
+pub fn task_ctx_frame_self_test() -> bool {
+    let Some(guard) = StackGuardBounds::new(0x0010_0000, 0x1000, 0x4000) else {
+        return false;
+    };
+    let deny_null = TaskContextFrame::init_for_entry(0, &guard).is_none();
+    let Some(frame) = TaskContextFrame::init_for_entry(0xFFFF_8000_0020_1000, &guard) else {
+        return false;
+    };
+    let ok_valid = frame.is_valid(&guard) && frame.rflags == 0x202 && (frame.rsp & 0xF) == 0;
+    let mut bad = frame;
+    bad.rsp = guard.guard_base + 0x10;
+    let deny_guard = !bad.is_valid(&guard);
+    deny_null && ok_valid && deny_guard
+}

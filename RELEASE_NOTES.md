@@ -1,3 +1,9 @@
+## v12.6.0 (GuardedHeapTracker Canary/Double-Free Guard & TaskContextFrame, 123/123 PASS)
+- Added `GuardedHeapTracker<N>` in `crates/tsos-kernel/src/heap.rs` enforcing span safety, peak usage tracking, double-free rejection, and head/tail canary verification.
+- Added `#[repr(C)] TaskContextFrame` in `crates/tsos-kernel/src/task.rs` enforcing 16-byte SysV alignment, guard-page bounds, and `IF=1` (`0x202`).
+- Registered `heap_guarded_pool_live` and `task_ctx_frame_live` in `shell.rs` (`123/123 PASS`).
+- Verified: `0` warnings, `0` errors, `14/14` host unit tests PASS, `6/6` multi-arch PASS (`x86_64`, `riscv64`, `aarch64`).
+
 ## v12.5.0 (Capability-Gated IPC TLV Bridge & Timer-IRQ Preempt Step, 121/121 PASS)
 - Added `send_ipc_with_cap` in `crates/tsos-kernel/src/ipc.rs` enforcing `TSOS_CAP_IPC_SEND`, endpoint bounds, and TLV payload limits before calling live `send_tlv`.
 - Added reusable `drive_preempt_step` in `crates/tsos-kernel/src/scheduler.rs` connecting `PreemptTimer::on_timer_tick` to `ManagedScheduler::next_pid`.

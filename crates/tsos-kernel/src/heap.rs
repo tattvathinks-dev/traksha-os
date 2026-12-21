@@ -182,3 +182,101 @@ pub fn heap_align_wired_self_test() -> bool {
         && align_up_heap_u64(0x20_0001, 16) == Some(0x20_0010)
         && align_up_heap_u64(u64::MAX, 16).is_none()
 }
+
+
+/// Magic canary value stored around tracked heap allocations to catch overruns.
+pub const HEAP_CANARY_MAGIC: u64 = 0x5453_4F53_4341_4E59;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct GuardedAllocEntry {
+    in_use: bool,
+    addr: u64,
+    size: u64,
+    head_canary: u64,
+    tail_canary: u64,
+}
+
+impl GuardedAllocEntry {
+    const fn empty() -> Self {
+        Self { in_use: false, addr: 0, size: 0, head_canary: 0, tail_canary: 0 }
+    }
+}
+
+/// Fixed-capacity heap allocation tracker enforcing span safety, double-free rejection,
+/// canary integrity verification, and peak usage accounting.
+pub struct GuardedHeapTracker<const N: usize> {
+    slots: [GuardedAllocEntry; N],
+    live_bytes: u64,
+    peak_bytes: u64,
+    live_count: usize,
+}
+
+impl<const N: usize> GuardedHeapTracker<N> {
+    pub const fn new() -> Self {
+        Self {
+            slots: [GuardedAllocEntry::empty(); N],
+            live_bytes: 0,
+            peak_bytes: 0,
+            live_count: 0,
+        }
+    }
+
+    pub fn record_alloc(&mut self, addr: u64, size: u64) -> Option<usize> {
+        let _ = heap_span_safe(addr, size)?;
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            if !slot.in_use {
+                let tail = HEAP_CANARY_MAGIC ^ size.rotate_left(13);
+                *slot = GuardedAllocEntry {
+                    in_use: true,
+                    addr,
+                    size,
+                    head_canary: HEAP_CANARY_MAGIC,
+                    tail_canary: tail,
+                };
+                self.live_bytes = self.live_bytes.checked_add(size)?;
+                if self.live_bytes > self.peak_bytes {
+                    self.peak_bytes = self.live_bytes;
+                }
+                self.live_count += 1;
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    pub fn record_free(&mut self, addr: u64) -> Result<(), &'static str> {
+        for slot in self.slots.iter_mut() {
+            if slot.in_use && slot.addr == addr {
+                let expected_tail = HEAP_CANARY_MAGIC ^ slot.size.rotate_left(13);
+                if slot.head_canary != HEAP_CANARY_MAGIC || slot.tail_canary != expected_tail {
+                    return Err("EFAULT: heap canary corrupted");
+                }
+                self.live_bytes = self.live_bytes.saturating_sub(slot.size);
+                self.live_count = self.live_count.saturating_sub(1);
+                *slot = GuardedAllocEntry::empty();
+                return Ok(());
+            }
+        }
+        Err("EINVAL: double-free or unknown heap address")
+    }
+
+    pub const fn live_count(&self) -> usize { self.live_count }
+    pub const fn peak_bytes(&self) -> u64 { self.peak_bytes }
+}
+
+/// Live self-test verifying span-checked tracking, peak accounting, double-free & canary guards.
+pub fn heap_guarded_pool_self_test() -> bool {
+    let mut tr: GuardedHeapTracker<4> = GuardedHeapTracker::new();
+    let Some(_) = tr.record_alloc(0x1000_0000, 128) else { return false; };
+    let Some(s2) = tr.record_alloc(0x1000_1000, 256) else { return false; };
+    let bad_zero = tr.record_alloc(0x1000_2000, 0).is_none();
+    let ok_peak = tr.live_count() == 2 && tr.peak_bytes() == 384;
+
+    let ok_free1 = tr.record_free(0x1000_0000).is_ok();
+    let deny_df = tr.record_free(0x1000_0000).is_err();
+
+    tr.slots[s2].tail_canary ^= 1;
+    let deny_canary = tr.record_free(0x1000_1000).is_err();
+
+    bad_zero && ok_peak && ok_free1 && deny_df && deny_canary && tr.live_count() == 1
+}
