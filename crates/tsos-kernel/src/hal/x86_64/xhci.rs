@@ -861,3 +861,82 @@ pub fn xhci_ring_wired_self_test() -> bool {
     let Some(mut r) = XhciTrbCursor::new(4) else { return false; };
     r.push() == Some(0) && r.push() == Some(1) && r.pop() == Some(0) && r.pop() == Some(1) && r.pop().is_none()
 }
+
+
+/// Bounded xHCI command TRB ring buffer backed by `XhciTrbCursor`, recording
+/// TRB command type and cycle bit per slot and rejecting overflow cleanly.
+pub struct XhciCmdRingBuf<const N: usize> {
+    cursor: XhciTrbCursor,
+    types: [u32; N],
+    cycles: [bool; N],
+    count: usize,
+}
+
+impl<const N: usize> XhciCmdRingBuf<N> {
+    pub fn new() -> Option<Self> {
+        let cursor = XhciTrbCursor::new(N)?;
+        Some(Self {
+            cursor,
+            types: [0u32; N],
+            cycles: [false; N],
+            count: 0,
+        })
+    }
+
+    pub fn push_cmd(&mut self, trb_type: u32, cycle: bool) -> bool {
+        if trb_type == 0 {
+            return false;
+        }
+        let Some(idx) = self.cursor.push() else { return false; };
+        self.types[idx] = trb_type;
+        self.cycles[idx] = cycle;
+        self.count = self.count.saturating_add(1);
+        true
+    }
+
+    pub fn pop_cmd(&mut self) -> Option<XhciTrb> {
+        let idx = self.cursor.pop()?;
+        self.count = self.count.saturating_sub(1);
+        Some(XhciTrb::new_cmd(self.types[idx], self.cycles[idx]))
+    }
+
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+}
+
+pub fn xhci_cmd_ring_self_test() -> bool {
+    let Some(mut ring) = XhciCmdRingBuf::<4>::new() else {
+        return false;
+    };
+    if !ring.is_empty() || ring.len() != 0 {
+        return false;
+    }
+    if ring.push_cmd(0, true) {
+        return false;
+    }
+    if !ring.push_cmd(XHCI_TRB_ENABLE_SLOT, true)
+        || !ring.push_cmd(XHCI_TRB_ADDRESS_DEVICE, true)
+        || !ring.push_cmd(XHCI_TRB_NOOP_CMD, false)
+        || !ring.push_cmd(XHCI_TRB_NOOP_CMD, true)
+    {
+        return false;
+    }
+    if ring.push_cmd(XHCI_TRB_NOOP_CMD, true) || ring.len() != 4 || ring.is_empty() {
+        return false;
+    }
+    let Some(t0) = ring.pop_cmd() else { return false; };
+    let Some(t1) = ring.pop_cmd() else { return false; };
+    let Some(t2) = ring.pop_cmd() else { return false; };
+    let Some(t3) = ring.pop_cmd() else { return false; };
+    t0.trb_type() == XHCI_TRB_ENABLE_SLOT && t0.cycle_bit()
+        && t1.trb_type() == XHCI_TRB_ADDRESS_DEVICE && t1.cycle_bit()
+        && t2.trb_type() == XHCI_TRB_NOOP_CMD && !t2.cycle_bit()
+        && t3.trb_type() == XHCI_TRB_NOOP_CMD && t3.cycle_bit()
+        && ring.pop_cmd().is_none()
+        && ring.is_empty()
+}

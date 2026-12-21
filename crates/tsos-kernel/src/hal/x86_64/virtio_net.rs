@@ -336,3 +336,92 @@ pub fn virtio_ring_wired_self_test() -> bool {
     let Some(mut q) = VirtqCursor::new(8) else { return false; };
     q.push() == Some(0) && q.pop() == Some(0) && q.pop().is_none()
 }
+
+
+/// Bounded VirtIO TX/RX descriptor-frame queue backed by `VirtqCursor` with
+/// power-of-two queue-size validation, Ethernet MTU bounds (`14..=1514`),
+/// and live `encode_virtq_desc` serialization checks.
+pub struct VirtqFrameRing<const N: usize> {
+    cursor: VirtqCursor,
+    addrs: [u64; N],
+    lens: [u32; N],
+    flags: [u16; N],
+    nexts: [u16; N],
+    count: usize,
+}
+
+impl<const N: usize> VirtqFrameRing<N> {
+    pub fn new() -> Option<Self> {
+        if N > u16::MAX as usize || !is_virtq_size_valid(N as u16) {
+            return None;
+        }
+        let cursor = VirtqCursor::new(N)?;
+        Some(Self {
+            cursor,
+            addrs: [0u64; N],
+            lens: [0u32; N],
+            flags: [0u16; N],
+            nexts: [0u16; N],
+            count: 0,
+        })
+    }
+
+    pub fn push_frame(&mut self, addr: u64, len: u32, flags: u16, next: u16) -> bool {
+        if addr == 0 || !(14..=1514).contains(&len) {
+            return false;
+        }
+        if encode_virtq_desc(addr, len, flags, next).is_none() {
+            return false;
+        }
+        let Some(idx) = self.cursor.push() else { return false; };
+        self.addrs[idx] = addr;
+        self.lens[idx] = len;
+        self.flags[idx] = flags;
+        self.nexts[idx] = next;
+        self.count = self.count.saturating_add(1);
+        true
+    }
+
+    pub fn pop_frame(&mut self) -> Option<[u8; 16]> {
+        let idx = self.cursor.pop()?;
+        self.count = self.count.saturating_sub(1);
+        encode_virtq_desc(self.addrs[idx], self.lens[idx], self.flags[idx], self.nexts[idx])
+    }
+
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+}
+
+pub fn virtio_frame_ring_self_test() -> bool {
+    if VirtqFrameRing::<3>::new().is_some() {
+        return false;
+    }
+    let Some(mut ring) = VirtqFrameRing::<4>::new() else {
+        return false;
+    };
+    if !ring.is_empty() || ring.len() != 0 {
+        return false;
+    }
+    if ring.push_frame(0, 64, 0, 0) || ring.push_frame(0x1000, 10, 0, 0) || ring.push_frame(0x1000, 2000, 0, 0) {
+        return false;
+    }
+    if !ring.push_frame(0x2000, 64, VIRTQ_DESC_F_NEXT, 1) {
+        return false;
+    }
+    if !ring.push_frame(0x3000, 1514, 0, 0) {
+        return false;
+    }
+    if ring.len() != 2 || ring.is_empty() {
+        return false;
+    }
+    let Some(d0) = ring.pop_frame() else { return false; };
+    let Some(d1) = ring.pop_frame() else { return false; };
+    let exp0 = match encode_virtq_desc(0x2000, 64, VIRTQ_DESC_F_NEXT, 1) { Some(b) => b, None => return false };
+    let exp1 = match encode_virtq_desc(0x3000, 1514, 0, 0) { Some(b) => b, None => return false };
+    d0 == exp0 && d1 == exp1 && ring.pop_frame().is_none() && ring.is_empty()
+}
