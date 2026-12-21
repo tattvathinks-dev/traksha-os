@@ -334,3 +334,16 @@ pub fn ipc_tlv_roundtrip_self_test() -> bool {
     let denied = rpc_ping_pong_tlv(EP_KERNEL, EP_SHELL, 0, 0x42, b"NO").is_err();
     ok && denied
 }
+
+
+/// Returns `true` when `ep` addresses a valid built-in IPC endpoint (`0..=EP_SHELL`).
+pub fn ipc_is_valid_endpoint(ep: usize) -> bool {
+    ep <= EP_SHELL
+}
+
+pub fn ipc_ep_bounds_self_test() -> bool {
+    ipc_is_valid_endpoint(EP_KERNEL)
+        && ipc_is_valid_endpoint(EP_SHELL)
+        && !ipc_is_valid_endpoint(EP_SHELL + 1)
+        && !ipc_is_valid_endpoint(usize::MAX)
+}

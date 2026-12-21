@@ -336,3 +336,22 @@ pub fn heap_quota_pool_self_test() -> bool {
     let over = pool.alloc_with_quota(0x10, 16);
     a1.is_some() && a2.is_some() && over.is_none() && pool.used() == 0x200 && pool.remaining_quota() == 0
 }
+
+
+/// Aligns `addr` upward to power-of-two `align`, rejecting `align == 0`, non-PoT, or overflow.
+pub fn heap_align_up_checked(addr: usize, align: usize) -> Option<usize> {
+    if align == 0 || !align.is_power_of_two() {
+        return None;
+    }
+    let mask = align - 1;
+    let bumped = addr.checked_add(mask)?;
+    Some(bumped & !mask)
+}
+
+pub fn heap_align_checked_self_test() -> bool {
+    heap_align_up_checked(0x1001, 16) == Some(0x1010)
+        && heap_align_up_checked(0x1000, 4096) == Some(0x1000)
+        && heap_align_up_checked(0x1000, 0).is_none()
+        && heap_align_up_checked(0x1000, 3).is_none()
+        && heap_align_up_checked(usize::MAX, 16).is_none()
+}

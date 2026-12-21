@@ -388,3 +388,18 @@ pub fn sched_aging_queue_self_test() -> bool {
     let p2 = q.tick_and_pick();
     p1.is_some() && p2.is_some() && p1 != p2 && q.total_ticks() == 2 && q.total_dispatches() == 2
 }
+
+
+/// Computes a bounded scheduler time slice (`2..=16` ticks) scaled by `priority`.
+/// Guarantees a minimum floor of `2` ticks so low-priority tasks never starve.
+pub fn sched_time_slice_ticks(priority: u8) -> u64 {
+    let base = 2u64.saturating_add(priority as u64);
+    if base > 16 { 16 } else { base }
+}
+
+pub fn sched_quantum_self_test() -> bool {
+    sched_time_slice_ticks(0) == 2
+        && sched_time_slice_ticks(4) == 6
+        && sched_time_slice_ticks(20) == 16
+        && sched_time_slice_ticks(255) == 16
+}

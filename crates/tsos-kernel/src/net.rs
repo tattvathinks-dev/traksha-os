@@ -1192,3 +1192,22 @@ pub fn net_ipv4_route_check_self_test() -> bool {
         && !same_ipv4_subnet([10, 0, 2, 15], [10, 0, 3, 2], [255, 255, 255, 0]);
     ok_valid && ok_short && ok_corrupt && ok_sub
 }
+
+
+/// Returns `true` for RFC 1918 private subnets (`10/8`, `172.16/12`, `192.168/16`)
+/// and loopback (`127/8`).
+pub fn net_is_private_or_loopback_ipv4(ip: [u8; 4]) -> bool {
+    ip[0] == 10
+        || ip[0] == 127
+        || (ip[0] == 172 && (16..=31).contains(&ip[1]))
+        || (ip[0] == 192 && ip[1] == 168)
+}
+
+pub fn net_ipv4_class_self_test() -> bool {
+    net_is_private_or_loopback_ipv4([10, 0, 2, 15])
+        && net_is_private_or_loopback_ipv4([127, 0, 0, 1])
+        && net_is_private_or_loopback_ipv4([172, 16, 5, 1])
+        && net_is_private_or_loopback_ipv4([192, 168, 1, 10])
+        && !net_is_private_or_loopback_ipv4([172, 32, 0, 1])
+        && !net_is_private_or_loopback_ipv4([93, 184, 216, 34])
+}
