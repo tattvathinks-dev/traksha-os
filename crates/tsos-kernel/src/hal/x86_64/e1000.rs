@@ -1656,3 +1656,139 @@ pub unsafe fn dhcp_probe_live(
     }
     None
 }
+
+/// Sends a raw Ethernet frame using the next available slot in the 8-entry TX DMA ring.
+unsafe fn tx_submit(mmio_base: usize, tx_ring_phys: u64, hhdm: u64, buf_phys: u64, len: usize) {
+    let tdt = core::ptr::read_volatile((mmio_base + E1000_REG_TDT) as *const u32) as usize % 8;
+    let tx_descs = (tx_ring_phys + hhdm) as *mut E1000TxDesc;
+    let d = tx_descs.add(tdt);
+    (*d).buffer_addr = buf_phys;
+    (*d).length = len as u16;
+    (*d).cso = 0;
+    (*d).cmd = 0x0B; // EOP | IFCS | RS
+    (*d).status = 0;
+    (*d).css = 0;
+    (*d).special = 0;
+    core::ptr::write_volatile((mmio_base + E1000_REG_TDT) as *mut u32, ((tdt + 1) % 8) as u32);
+}
+
+/// Resolves `dst_ip` via live ARP Request/Reply and sends a live ICMP Echo Request,
+/// returning `(gw_mac, reply_ttl)` on a matching Echo Reply from the gateway.
+/// # Safety
+/// `enable_rx_tx_dma()` must have succeeded and `mmio_base` must be mapped BAR0.
+pub unsafe fn arp_and_ping_live(
+    mmio_base: usize,
+    src_mac: [u8; 6],
+    src_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    seq: u16,
+    mem: &mut crate::memory::AdaptiveMemoryManager,
+    hhdm: u64,
+) -> Option<([u8; 6], u8)> {
+    let rx_ring_phys = E1000_RX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    let tx_ring_phys = E1000_TX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    if rx_ring_phys == 0 || tx_ring_phys == 0 {
+        return None;
+    }
+    let rx_descs = (rx_ring_phys + hhdm) as *mut E1000RxDesc;
+    let tx_phys = mem.alloc_frame()?;
+    let pkt = core::slice::from_raw_parts_mut((tx_phys + hhdm) as *mut u8, 128);
+
+    // 1) Broadcast ARP Request (42 bytes)
+    pkt[..60].fill(0);
+    pkt[0..6].copy_from_slice(&[0xFF; 6]);
+    pkt[6..12].copy_from_slice(&src_mac);
+    pkt[12..14].copy_from_slice(&0x0806u16.to_be_bytes());
+    pkt[14..16].copy_from_slice(&1u16.to_be_bytes());      // HTYPE = Ethernet
+    pkt[16..18].copy_from_slice(&0x0800u16.to_be_bytes()); // PTYPE = IPv4
+    pkt[18] = 6;
+    pkt[19] = 4;
+    pkt[20..22].copy_from_slice(&1u16.to_be_bytes());      // OPER = request
+    pkt[22..28].copy_from_slice(&src_mac);
+    pkt[28..32].copy_from_slice(&src_ip);
+    pkt[32..38].copy_from_slice(&[0; 6]);
+    pkt[38..42].copy_from_slice(&dst_ip);
+    tx_submit(mmio_base, tx_ring_phys, hhdm, tx_phys, 42);
+
+    let mut gw_mac = None;
+    for _ in 0..4_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 { continue; }
+            let len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            if len >= 42 && len <= 2048 {
+                let rx = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, len);
+                if let Some((mac, ip)) = parse_arp_reply(rx) {
+                    if ip == dst_ip {
+                        gw_mac = Some(mac);
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+            if gw_mac.is_some() { break; }
+        }
+        if gw_mac.is_some() { break; }
+        core::hint::spin_loop();
+    }
+    let dst_mac = gw_mac?;
+
+    // 2) Send ICMP Echo Request (Ethernet 14 + IPv4 20 + ICMP 8 + 4 payload = 46 bytes)
+    let id: u16 = 0x5453; // "TS"
+    let icmp_buf = core::slice::from_raw_parts_mut((tx_phys + hhdm) as *mut u8, 128);
+    icmp_buf[..64].fill(0);
+    icmp_buf[0..6].copy_from_slice(&dst_mac);
+    icmp_buf[6..12].copy_from_slice(&src_mac);
+    icmp_buf[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+    icmp_buf[14] = 0x45;
+    icmp_buf[16..18].copy_from_slice(&32u16.to_be_bytes()); // IPv4(20) + ICMP(12)
+    icmp_buf[18..20].copy_from_slice(&seq.to_be_bytes());
+    icmp_buf[22] = 64;
+    icmp_buf[23] = 1; // ICMP
+    icmp_buf[26..30].copy_from_slice(&src_ip);
+    icmp_buf[30..34].copy_from_slice(&dst_ip);
+    let ip_ck = ipv4_hdr_checksum(&icmp_buf[14..34]);
+    icmp_buf[24..26].copy_from_slice(&ip_ck.to_be_bytes());
+
+    icmp_buf[34] = 8; // Echo Request
+    icmp_buf[35] = 0;
+    icmp_buf[38..40].copy_from_slice(&id.to_be_bytes());
+    icmp_buf[40..42].copy_from_slice(&seq.to_be_bytes());
+    icmp_buf[42..46].copy_from_slice(b"TSOS");
+    let icmp_ck = ipv4_hdr_checksum(&icmp_buf[34..46]);
+    icmp_buf[36..38].copy_from_slice(&icmp_ck.to_be_bytes());
+    tx_submit(mmio_base, tx_ring_phys, hhdm, tx_phys, 46);
+
+    for _ in 0..6_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 { continue; }
+            let len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            if len >= 42 && len <= 2048 {
+                let rx = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, len);
+                if u16::from_be_bytes([rx[12], rx[13]]) == 0x0800 && rx[23] == 1 {
+                    let ttl = rx[22];
+                    let ihl = ((rx[14] & 0x0F) as usize) * 4;
+                    let off = 14 + ihl;
+                    if len >= off + 8 {
+                        if let Some((rid, rseq)) = parse_icmp_echo_reply(&rx[off..len]) {
+                            if rid == id && rseq == seq {
+                                core::ptr::write_volatile(&mut (*d).status, 0);
+                                core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+                                return Some((dst_mac, ttl));
+                            }
+                        }
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+        }
+        core::hint::spin_loop();
+    }
+    None
+}
