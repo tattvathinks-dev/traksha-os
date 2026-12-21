@@ -173,7 +173,7 @@ impl PciDevice {
                 (0x04, 0x03) => "HD Audio Controller",
                 (0x06, _) => "PCI Bridge",
                 (0x0C, 0x03) => "USB Controller (EHCI/xHCI)",
-                (0x0C, 0x80) => "Serial Bus (I2C-HID / LPSS)",
+                (0x0C, 0x80) if self.is_i2c_hid_controller() => "Serial Bus (I2C-HID / LPSS)",
                 _ => "PCI Device",
             },
         }
