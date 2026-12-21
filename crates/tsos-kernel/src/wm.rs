@@ -679,3 +679,21 @@ pub fn wm_focus_stack_self_test() -> bool {
         && s.pop_focus() == Some(AppId::Terminal)
         && s.pop_focus().is_none()
 }
+
+
+/// Returns `true` when `(px, py)` lies inside half-open rectangle `[rx, rx+rw) x [ry, ry+rh)`.
+pub fn wm_rect_contains_point(rx: u32, ry: u32, rw: u32, rh: u32, px: u32, py: u32) -> bool {
+    if rw == 0 || rh == 0 {
+        return false;
+    }
+    let x1 = rx.saturating_add(rw);
+    let y1 = ry.saturating_add(rh);
+    px >= rx && px < x1 && py >= ry && py < y1
+}
+
+pub fn wm_hit_point_self_test() -> bool {
+    wm_rect_contains_point(10, 20, 100, 50, 10, 20)
+        && wm_rect_contains_point(10, 20, 100, 50, 109, 69)
+        && !wm_rect_contains_point(10, 20, 100, 50, 110, 20)
+        && !wm_rect_contains_point(10, 20, 0, 50, 10, 20)
+}

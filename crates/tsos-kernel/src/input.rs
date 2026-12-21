@@ -457,3 +457,18 @@ pub fn mouse_button_edge_self_test() -> bool {
     let ok6 = e.update(0xFF) == (0x07, 0x00) && e.current() == 0x07;
     ok1 && ok2 && ok3 && ok4 && ok5 && ok6
 }
+
+
+/// Returns `true` only for printable 7-bit ASCII bytes (`0x20..=0x7E`).
+pub fn input_ascii_is_printable(b: u8) -> bool {
+    b >= 0x20 && b <= 0x7E
+}
+
+pub fn input_ascii_filter_self_test() -> bool {
+    input_ascii_is_printable(b' ')
+        && input_ascii_is_printable(b'~')
+        && !input_ascii_is_printable(0x00)
+        && !input_ascii_is_printable(b'\n')
+        && !input_ascii_is_printable(0x7F)
+        && !input_ascii_is_printable(0x80)
+}

@@ -343,3 +343,18 @@ pub fn gfx_gradient_row_self_test() -> bool {
         && row[2] > row[1]
         && row[3] > row[2]
 }
+
+
+/// Computes approximate ITU-R BT.601 luma (`0..=255`) for `0x00RRGGBB` using integer math.
+pub fn gfx_rgb_luma_u8(rgb: u32) -> u8 {
+    let r = (rgb >> 16) & 0xFF;
+    let g = (rgb >> 8) & 0xFF;
+    let b = rgb & 0xFF;
+    ((77 * r + 150 * g + 29 * b) >> 8) as u8
+}
+
+pub fn gfx_luma_self_test() -> bool {
+    gfx_rgb_luma_u8(0x0000_0000) == 0
+        && gfx_rgb_luma_u8(0x00FF_FFFF) == 255
+        && gfx_rgb_luma_u8(0x0000_FF00) > gfx_rgb_luma_u8(0x0000_00FF)
+}
