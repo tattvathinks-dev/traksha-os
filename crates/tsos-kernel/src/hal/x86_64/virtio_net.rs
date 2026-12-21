@@ -490,3 +490,16 @@ pub fn virtio_vendor_id_self_test() -> bool {
         && !virtio_is_valid_pci_vendor(0x8086)
         && !virtio_is_valid_pci_vendor(0xFFFF)
 }
+
+
+/// Returns `true` for VirtIO net PCI device IDs (legacy `0x1000`, modern `0x1041`).
+pub fn virtio_is_legacy_or_modern_dev(dev_id: u16) -> bool {
+    matches!(dev_id, 0x1000 | 0x1041)
+}
+
+pub fn virtio_dev_id_self_test() -> bool {
+    virtio_is_legacy_or_modern_dev(0x1000)
+        && virtio_is_legacy_or_modern_dev(0x1041)
+        && !virtio_is_legacy_or_modern_dev(0x1001)
+        && !virtio_is_legacy_or_modern_dev(0xFFFF)
+}

@@ -1013,3 +1013,16 @@ pub fn xhci_portsc_ccs_self_test() -> bool {
         && !xhci_is_port_connected(0x0000_0000)
         && !xhci_is_port_connected(0x0000_02A0)
 }
+
+
+/// Returns `true` when `PORTSC.PED` (bit 1) indicates the USB port is enabled.
+pub fn xhci_is_port_enabled(portsc: u32) -> bool {
+    (portsc & (1 << 1)) != 0
+}
+
+pub fn xhci_portsc_ped_self_test() -> bool {
+    xhci_is_port_enabled(0x0000_0002)
+        && xhci_is_port_enabled(0x0000_0203)
+        && !xhci_is_port_enabled(0x0000_0001)
+        && !xhci_is_port_enabled(0)
+}

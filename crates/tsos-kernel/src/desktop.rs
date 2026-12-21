@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v17.9.0";
+    let status_right = "x86_64  |  v18.0.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -772,4 +772,16 @@ pub fn desktop_topbar_hit_self_test() -> bool {
         && desktop_is_point_in_topbar(27, 28)
         && !desktop_is_point_in_topbar(28, 28)
         && !desktop_is_point_in_topbar(0, 0)
+}
+
+
+/// Clamps a screen-space coordinate `val` to `0..=max_bound`.
+pub fn desktop_clamp_coord_u32(val: u32, max_bound: u32) -> u32 {
+    val.min(max_bound)
+}
+
+pub fn desktop_clamp_coord_self_test() -> bool {
+    desktop_clamp_coord_u32(100, 1920) == 100
+        && desktop_clamp_coord_u32(2500, 1920) == 1920
+        && desktop_clamp_coord_u32(0, 1080) == 0
 }

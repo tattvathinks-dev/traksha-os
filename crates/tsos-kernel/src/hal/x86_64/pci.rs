@@ -589,3 +589,19 @@ pub fn pci_bar_idx_self_test() -> bool {
         && !pci_is_valid_bar_index(6)
         && !pci_is_valid_bar_index(usize::MAX)
 }
+
+
+/// Returns `true` when `func` is a valid PCI function number (`0..8`).
+pub fn pci_is_valid_fn_num(func: u8) -> bool {
+    func < 8
+}
+
+pub fn v18_milestone_pci_self_test() -> bool {
+    pci_is_valid_fn_num(0)
+        && pci_is_valid_fn_num(7)
+        && !pci_is_valid_fn_num(8)
+        && !pci_is_valid_fn_num(255)
+        && crate::hal::STORAGE_READ_ONLY_ENFORCED
+        && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs")
+        && tsos_identity::identity_full_audit_self_test()
+}
