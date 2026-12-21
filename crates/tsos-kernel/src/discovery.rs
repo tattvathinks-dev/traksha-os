@@ -283,3 +283,24 @@ pub fn discovery_budget_self_test() -> bool {
         && comp.tier == BootTier::Compute && comp.gui_enabled && comp.max_procs == 128 && comp.cache_mib == 64 && comp.worker_slots == 4
         && hi.tier == BootTier::Compute && hi.cache_mib == 256 && hi.worker_slots == 16
 }
+
+
+/// Returns usable RAM per CPU core in MiB, or `None` when `cpu_count == 0`.
+pub fn ram_per_cpu_mib(usable_ram_mib: u64, cpu_count: u32) -> Option<u64> {
+    if cpu_count == 0 {
+        return None;
+    }
+    Some(usable_ram_mib / (cpu_count as u64))
+}
+
+/// Returns `true` when usable RAM is below the 512 MiB `Compute` threshold.
+pub fn is_low_memory_device(usable_ram_mib: u64) -> bool {
+    usable_ram_mib < 512
+}
+
+pub fn discovery_ram_density_self_test() -> bool {
+    ram_per_cpu_mib(2048, 4) == Some(512)
+        && ram_per_cpu_mib(512, 0).is_none()
+        && is_low_memory_device(256)
+        && !is_low_memory_device(512)
+}

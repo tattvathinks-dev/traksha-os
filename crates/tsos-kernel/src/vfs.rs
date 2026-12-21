@@ -505,3 +505,28 @@ pub fn vfs_path_normalize_self_test() -> bool {
     let bad_nul = normalize_vfs_path("/etc/a\0b", &mut buf).is_none();
     ok1 && ok2 && bad_rel && bad_dotdot && bad_dot && bad_nul
 }
+
+
+/// Splits a validated absolute VFS path into `(parent_dir, basename)`.
+/// Rejects traversal, relative paths, empty names, and trailing slashes.
+pub fn vfs_split_parent_name(path: &str) -> Option<(&str, &str)> {
+    if !tsos_identity::is_safe_vfs_path(path) || path == "/" {
+        return None;
+    }
+    let slash = path.rfind('/')?;
+    let name = &path[slash + 1..];
+    if name.is_empty() {
+        return None;
+    }
+    let parent = if slash == 0 { "/" } else { &path[..slash] };
+    Some((parent, name))
+}
+
+pub fn vfs_split_path_self_test() -> bool {
+    vfs_split_parent_name("/etc/config.txt") == Some(("/etc", "config.txt"))
+        && vfs_split_parent_name("/readme") == Some(("/", "readme"))
+        && vfs_split_parent_name("/").is_none()
+        && vfs_split_parent_name("/etc/").is_none()
+        && vfs_split_parent_name("/etc/../secret").is_none()
+        && vfs_split_parent_name("relative/file").is_none()
+}

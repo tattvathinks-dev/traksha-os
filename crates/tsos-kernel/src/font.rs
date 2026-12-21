@@ -644,3 +644,26 @@ pub fn font_word_wrap_self_test() -> bool {
     let multi = wrap_text_lines(sample, narrow_w, &mut ranges);
     multi >= 2 && wrap_text_lines("", narrow_w, &mut ranges) == 0 && wrap_text_lines(sample, 0, &mut ranges) == 0
 }
+
+
+/// Measures the proportional rendered pixel width of `text` using the baked `GLYPHS`
+/// advance table (`FIRST_CHAR..=LAST_CHAR`), falling back to space width for other bytes.
+pub fn measure_text_px(text: &str) -> usize {
+    let mut width = 0usize;
+    for b in text.bytes() {
+        let idx = if b >= FIRST_CHAR && b <= LAST_CHAR {
+            (b - FIRST_CHAR) as usize
+        } else {
+            0
+        };
+        width = width.saturating_add(GLYPHS[idx].advance as usize);
+    }
+    width
+}
+
+pub fn font_measure_px_self_test() -> bool {
+    let w_empty = measure_text_px("");
+    let w_a = measure_text_px("A");
+    let w_ab = measure_text_px("AB");
+    w_empty == 0 && w_a > 0 && w_ab > w_a
+}

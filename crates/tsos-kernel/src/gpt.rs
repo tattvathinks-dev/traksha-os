@@ -370,3 +370,29 @@ pub fn gpt_esp_locator_self_test() -> bool {
     let ok_oob = find_esp_partition(&arr, 3).is_none();
     ok_crc && ok_esp && ok_oob
 }
+
+
+/// Validates a partition's `(first_lba, last_lba)` range against `hdr`'s usable LBA bounds
+/// and returns the exact sector count (`last_lba - first_lba + 1`).
+pub fn gpt_partition_sector_count(hdr: &GptHeader, first_lba: u64, last_lba: u64) -> Option<u64> {
+    if first_lba < hdr.first_usable_lba || last_lba > hdr.last_usable_lba || last_lba < first_lba {
+        return None;
+    }
+    (last_lba - first_lba).checked_add(1)
+}
+
+pub fn gpt_partition_bounds_self_test() -> bool {
+    let hdr = GptHeader {
+        revision: 0x0001_0000,
+        my_lba: 1,
+        first_usable_lba: 34,
+        last_usable_lba: 2048,
+        entries_lba: 2,
+        num_entries: 128,
+        entry_size: 128,
+    };
+    gpt_partition_sector_count(&hdr, 34, 133) == Some(100)
+        && gpt_partition_sector_count(&hdr, 33, 100).is_none()
+        && gpt_partition_sector_count(&hdr, 100, 2049).is_none()
+        && gpt_partition_sector_count(&hdr, 200, 100).is_none()
+}
