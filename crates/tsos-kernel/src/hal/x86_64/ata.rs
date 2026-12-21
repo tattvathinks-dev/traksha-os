@@ -238,3 +238,18 @@ pub fn ata_lba28_bounds_self_test() -> bool {
         && !ata_lba28_in_bounds(0x1000_0000)
         && !ata_lba28_in_bounds(u32::MAX)
 }
+
+
+/// Strict read-only ATA PIO command allowlist (`0x20`, `0x24`, `0xEC`).
+pub fn ata_is_allowed_pio_ro_cmd(cmd: u8) -> bool {
+    matches!(cmd, 0x20 | 0x24 | 0xEC)
+}
+
+pub fn ata_pio_ro_cmd_self_test() -> bool {
+    ata_is_allowed_pio_ro_cmd(0x20)
+        && ata_is_allowed_pio_ro_cmd(0x24)
+        && ata_is_allowed_pio_ro_cmd(0xEC)
+        && !ata_is_allowed_pio_ro_cmd(0x30)
+        && !ata_is_allowed_pio_ro_cmd(0x34)
+        && !ata_is_allowed_pio_ro_cmd(0xE7)
+}

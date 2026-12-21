@@ -171,3 +171,16 @@ pub fn tgl_bpp_guard_self_test() -> bool {
         && !tgl_is_supported_bpp(8)
         && !tgl_is_supported_bpp(0)
 }
+
+
+/// Returns `true` when `vendor` matches Intel's PCI vendor ID (`0x8086`).
+pub fn tgl_is_intel_vendor(vendor: u16) -> bool {
+    vendor == 0x8086
+}
+
+pub fn tgl_intel_vendor_self_test() -> bool {
+    tgl_is_intel_vendor(0x8086)
+        && !tgl_is_intel_vendor(0x10DE)
+        && !tgl_is_intel_vendor(0x1002)
+        && !tgl_is_intel_vendor(0xFFFF)
+}

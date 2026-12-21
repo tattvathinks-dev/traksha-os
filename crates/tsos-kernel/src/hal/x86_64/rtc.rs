@@ -305,3 +305,28 @@ pub fn rtc_hms_bounds_self_test() -> bool {
         && !rtc_is_valid_hms(12, 60, 0)
         && !rtc_is_valid_hms(12, 30, 60)
 }
+
+
+/// Validates a Gregorian calendar date (`year >= 1970`, valid month and day including leap years).
+pub fn rtc_is_valid_ymd(year: u16, month: u8, day: u8) -> bool {
+    if year < 1970 || day == 0 {
+        return false;
+    }
+    let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => if leap { 29 } else { 28 },
+        _ => return false,
+    };
+    day <= max_day
+}
+
+pub fn rtc_ymd_bounds_self_test() -> bool {
+    rtc_is_valid_ymd(2024, 2, 29)
+        && !rtc_is_valid_ymd(2023, 2, 29)
+        && !rtc_is_valid_ymd(1900, 2, 29)
+        && rtc_is_valid_ymd(2000, 2, 29)
+        && !rtc_is_valid_ymd(2026, 13, 1)
+        && !rtc_is_valid_ymd(1969, 12, 31)
+}

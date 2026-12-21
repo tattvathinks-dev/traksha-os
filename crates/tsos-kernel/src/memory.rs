@@ -462,3 +462,16 @@ pub fn mem_page_align_self_test() -> bool {
         && !mem_is_page_aligned_addr(0x1001)
         && !mem_is_page_aligned_addr(0xFFF)
 }
+
+
+/// Converts a byte count to whole mebibytes (MiB) rounding down.
+pub fn mem_bytes_to_mib_floor(bytes: u64) -> u64 {
+    bytes / (1024 * 1024)
+}
+
+pub fn mem_bytes_mib_self_test() -> bool {
+    mem_bytes_to_mib_floor(0) == 0
+        && mem_bytes_to_mib_floor(1024 * 1024 - 1) == 0
+        && mem_bytes_to_mib_floor(1024 * 1024) == 1
+        && mem_bytes_to_mib_floor(512 * 1024 * 1024) == 512
+}
