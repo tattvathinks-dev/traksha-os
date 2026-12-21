@@ -1211,3 +1211,16 @@ pub fn net_ipv4_class_self_test() -> bool {
         && !net_is_private_or_loopback_ipv4([172, 32, 0, 1])
         && !net_is_private_or_loopback_ipv4([93, 184, 216, 34])
 }
+
+
+/// Returns `true` when `ip` lies in the RFC 5771 IPv4 multicast block (`224.0.0.0/4`).
+pub fn net_is_multicast_ipv4(ip: [u8; 4]) -> bool {
+    (ip[0] & 0xF0) == 0xE0
+}
+
+pub fn net_mcast_ipv4_self_test() -> bool {
+    net_is_multicast_ipv4([224, 0, 0, 1])
+        && net_is_multicast_ipv4([239, 255, 255, 250])
+        && !net_is_multicast_ipv4([223, 255, 255, 255])
+        && !net_is_multicast_ipv4([240, 0, 0, 1])
+}

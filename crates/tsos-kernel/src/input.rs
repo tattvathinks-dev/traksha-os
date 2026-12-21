@@ -472,3 +472,18 @@ pub fn input_ascii_filter_self_test() -> bool {
         && !input_ascii_is_printable(0x7F)
         && !input_ascii_is_printable(0x80)
 }
+
+
+/// Returns `true` for USB HID keyboard arrow key usages (`Right=0x4F..Up=0x52`).
+pub fn input_is_arrow_hid_usage(usage: u8) -> bool {
+    matches!(usage, 0x4F..=0x52)
+}
+
+pub fn input_arrow_hid_self_test() -> bool {
+    input_is_arrow_hid_usage(0x4F)
+        && input_is_arrow_hid_usage(0x50)
+        && input_is_arrow_hid_usage(0x51)
+        && input_is_arrow_hid_usage(0x52)
+        && !input_is_arrow_hid_usage(0x4E)
+        && !input_is_arrow_hid_usage(0x53)
+}

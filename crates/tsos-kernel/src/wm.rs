@@ -697,3 +697,32 @@ pub fn wm_hit_point_self_test() -> bool {
         && !wm_rect_contains_point(10, 20, 100, 50, 110, 20)
         && !wm_rect_contains_point(10, 20, 0, 50, 10, 20)
 }
+
+
+/// Returns `true` when half-open rectangles `[ax, ax+aw) x [ay, ay+ah)` and
+/// `[bx, bx+bw) x [by, by+bh)` have a non-empty intersection.
+pub fn wm_rects_intersect(
+    ax: u32,
+    ay: u32,
+    aw: u32,
+    ah: u32,
+    bx: u32,
+    by: u32,
+    bw: u32,
+    bh: u32,
+) -> bool {
+    if aw == 0 || ah == 0 || bw == 0 || bh == 0 {
+        return false;
+    }
+    let ax1 = ax.saturating_add(aw);
+    let ay1 = ay.saturating_add(ah);
+    let bx1 = bx.saturating_add(bw);
+    let by1 = by.saturating_add(bh);
+    ax < bx1 && bx < ax1 && ay < by1 && by < ay1
+}
+
+pub fn wm_rect_overlap_self_test() -> bool {
+    wm_rects_intersect(0, 0, 10, 10, 5, 5, 10, 10)
+        && !wm_rects_intersect(0, 0, 10, 10, 10, 0, 10, 10)
+        && !wm_rects_intersect(0, 0, 0, 10, 0, 0, 10, 10)
+}

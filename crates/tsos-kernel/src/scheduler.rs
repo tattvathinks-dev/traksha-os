@@ -403,3 +403,16 @@ pub fn sched_quantum_self_test() -> bool {
         && sched_time_slice_ticks(20) == 16
         && sched_time_slice_ticks(255) == 16
 }
+
+
+/// Validates a 4-level scheduler priority index (`0..=3`).
+pub fn sched_is_valid_priority(prio: u8) -> bool {
+    prio <= 3
+}
+
+pub fn sched_prio_bounds_self_test() -> bool {
+    sched_is_valid_priority(0)
+        && sched_is_valid_priority(3)
+        && !sched_is_valid_priority(4)
+        && !sched_is_valid_priority(u8::MAX)
+}
