@@ -563,3 +563,16 @@ pub fn pci_storage_class_self_test() -> bool {
         && pci_storage_controller_label(0x01, 0x01) == Some("IDE")
         && pci_storage_controller_label(0x02, 0x00).is_none()
 }
+
+
+/// Returns `true` when `vendor` indicates a populated PCI function (not `0x0000` or `0xFFFF`).
+pub fn pci_is_valid_vendor_id(vendor: u16) -> bool {
+    vendor != 0x0000 && vendor != 0xFFFF
+}
+
+pub fn pci_vendor_guard_self_test() -> bool {
+    pci_is_valid_vendor_id(0x8086)
+        && pci_is_valid_vendor_id(0x1AF4)
+        && !pci_is_valid_vendor_id(0x0000)
+        && !pci_is_valid_vendor_id(0xFFFF)
+}

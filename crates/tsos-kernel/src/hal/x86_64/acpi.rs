@@ -542,3 +542,23 @@ pub fn acpi_sig_match_self_test() -> bool {
         && acpi_is_core_table_sig(b"FACP")
         && !acpi_is_core_table_sig(b"XXXX")
 }
+
+
+/// Returns `true` when `bytes` is non-empty and its wrapping 8-bit sum is `0`.
+pub fn acpi_is_checksum_zero(bytes: &[u8]) -> bool {
+    if bytes.is_empty() {
+        return false;
+    }
+    let mut sum: u8 = 0;
+    for &b in bytes {
+        sum = sum.wrapping_add(b);
+    }
+    sum == 0
+}
+
+pub fn acpi_cksum_zero_self_test() -> bool {
+    acpi_is_checksum_zero(&[0x01, 0xFF])
+        && acpi_is_checksum_zero(&[0x41, 0x50, 0x49, 0x43, 0xE3])
+        && !acpi_is_checksum_zero(&[])
+        && !acpi_is_checksum_zero(&[0x01, 0x02])
+}

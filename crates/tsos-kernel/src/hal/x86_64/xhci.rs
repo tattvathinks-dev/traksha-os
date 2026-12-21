@@ -987,3 +987,16 @@ pub fn xhci_slot_bounds_self_test() -> bool {
         && !xhci_slot_id_is_valid(33, 32)
         && !xhci_slot_id_is_valid(1, 0)
 }
+
+
+/// Returns `true` for valid xHCI Device Context Endpoint IDs (`DCI 1..=31`).
+pub fn xhci_is_valid_ep_id(ep_id: u8) -> bool {
+    (1..=31).contains(&ep_id)
+}
+
+pub fn xhci_ep_id_self_test() -> bool {
+    xhci_is_valid_ep_id(1)
+        && xhci_is_valid_ep_id(31)
+        && !xhci_is_valid_ep_id(0)
+        && !xhci_is_valid_ep_id(32)
+}

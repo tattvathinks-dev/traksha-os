@@ -259,3 +259,20 @@ pub fn gdt_ring3_check_self_test() -> bool {
         && !gdt_selector_is_ring3(0x03)
         && !gdt_selector_is_ring3(0x1F)
 }
+
+
+/// Returns `true` when `selector` is non-null, references the GDT (`TI=0`), and has `RPL=0`.
+pub fn gdt_selector_is_ring0(selector: u16) -> bool {
+    let idx = selector >> 3;
+    let ti = (selector >> 2) & 1;
+    let rpl = selector & 0x03;
+    idx != 0 && ti == 0 && rpl == 0
+}
+
+pub fn gdt_ring0_check_self_test() -> bool {
+    gdt_selector_is_ring0(0x08)
+        && gdt_selector_is_ring0(0x10)
+        && !gdt_selector_is_ring0(0x00)
+        && !gdt_selector_is_ring0(0x1B)
+        && !gdt_selector_is_ring0(0x0C)
+}
