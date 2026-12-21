@@ -1792,3 +1792,115 @@ pub unsafe fn arp_and_ping_live(
     }
     None
 }
+
+/// Encodes a minimal DNS A-record query (`RD=1`, `QTYPE=A`, `QCLASS=IN`) into `out`.
+fn encode_dns_query(txid: u16, host: &str, out: &mut [u8]) -> Option<usize> {
+    if out.len() < 32 {
+        return None;
+    }
+    out[..12].fill(0);
+    out[0..2].copy_from_slice(&txid.to_be_bytes());
+    out[2..4].copy_from_slice(&0x0100u16.to_be_bytes()); // RD=1
+    out[4..6].copy_from_slice(&1u16.to_be_bytes());      // QDCOUNT=1
+    let mut pos = 12usize;
+    for label in host.split('.') {
+        let lb = label.as_bytes();
+        if lb.is_empty() || lb.len() > 63 || pos + 1 + lb.len() + 5 > out.len() {
+            return None;
+        }
+        out[pos] = lb.len() as u8;
+        pos += 1;
+        out[pos..pos + lb.len()].copy_from_slice(lb);
+        pos += lb.len();
+    }
+    out[pos] = 0; // root terminator
+    pos += 1;
+    out[pos..pos + 2].copy_from_slice(&1u16.to_be_bytes()); // QTYPE = A
+    out[pos + 2..pos + 4].copy_from_slice(&1u16.to_be_bytes()); // QCLASS = IN
+    Some(pos + 4)
+}
+
+/// Sends a live UDP/53 DNS A-record query to `dns_ip` via `dst_mac` and returns the first IPv4 answer.
+/// # Safety
+/// `enable_rx_tx_dma()` must have succeeded and `mmio_base` must be mapped BAR0.
+pub unsafe fn dns_query_live(
+    mmio_base: usize,
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    src_ip: [u8; 4],
+    dns_ip: [u8; 4],
+    host: &str,
+    txid: u16,
+    mem: &mut crate::memory::AdaptiveMemoryManager,
+    hhdm: u64,
+) -> Option<[u8; 4]> {
+    let rx_ring_phys = E1000_RX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    let tx_ring_phys = E1000_TX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    if rx_ring_phys == 0 || tx_ring_phys == 0 {
+        return None;
+    }
+    let rx_descs = (rx_ring_phys + hhdm) as *mut E1000RxDesc;
+    let tx_phys = mem.alloc_frame()?;
+    let buf = core::slice::from_raw_parts_mut((tx_phys + hhdm) as *mut u8, 256);
+    buf.fill(0);
+
+    let dns_len = encode_dns_query(txid, host, &mut buf[42..])?;
+    let udp_len = 8 + dns_len;
+    let ip_len = 20 + udp_len;
+    let frame_len = 14 + ip_len;
+
+    // Ethernet
+    buf[0..6].copy_from_slice(&dst_mac);
+    buf[6..12].copy_from_slice(&src_mac);
+    buf[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+    // IPv4
+    buf[14] = 0x45;
+    buf[16..18].copy_from_slice(&(ip_len as u16).to_be_bytes());
+    buf[18..20].copy_from_slice(&txid.to_be_bytes());
+    buf[22] = 64;
+    buf[23] = 17; // UDP
+    buf[26..30].copy_from_slice(&src_ip);
+    buf[30..34].copy_from_slice(&dns_ip);
+    let ip_ck = ipv4_hdr_checksum(&buf[14..34]);
+    buf[24..26].copy_from_slice(&ip_ck.to_be_bytes());
+    // UDP (checksum 0 = optional in IPv4)
+    let src_port: u16 = 53000 + (txid & 0x03FF);
+    buf[34..36].copy_from_slice(&src_port.to_be_bytes());
+    buf[36..38].copy_from_slice(&53u16.to_be_bytes());
+    buf[38..40].copy_from_slice(&(udp_len as u16).to_be_bytes());
+    buf[40..42].copy_from_slice(&0u16.to_be_bytes());
+
+    tx_submit(mmio_base, tx_ring_phys, hhdm, tx_phys, frame_len);
+
+    for _ in 0..12_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 { continue; }
+            let len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            if len >= 54 && len <= 2048 {
+                let rx = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, len);
+                if u16::from_be_bytes([rx[12], rx[13]]) == 0x0800 && rx[23] == 17 {
+                    let ihl = ((rx[14] & 0x0F) as usize) * 4;
+                    let uoff = 14 + ihl;
+                    if len >= uoff + 8 + 12 {
+                        let r_sport = u16::from_be_bytes([rx[uoff], rx[uoff + 1]]);
+                        let r_dport = u16::from_be_bytes([rx[uoff + 2], rx[uoff + 3]]);
+                        if r_sport == 53 && r_dport == src_port {
+                            if let Some(ans_ip) = parse_dns_a_response(&rx[uoff + 8..len], txid) {
+                                core::ptr::write_volatile(&mut (*d).status, 0);
+                                core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+                                return Some(ans_ip);
+                            }
+                        }
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+        }
+        core::hint::spin_loop();
+    }
+    None
+}

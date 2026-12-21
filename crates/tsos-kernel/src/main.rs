@@ -103,6 +103,23 @@ pub extern "C" fn _start() -> ! {
                                 gw_mac[0], gw_mac[1], gw_mac[2], gw_mac[3], gw_mac[4], gw_mac[5],
                                 ttl
                             );
+                            match unsafe { hal::x86_64::e1000::dns_query_live(mmio_ptr as usize, mac, gw_mac, lease.yiaddr, lease.dns, "example.com", 0x5454, &mut mem, profile.hhdm_offset) } {
+                                Some(ip) => {
+                                    let _ = writeln!(
+                                        serial,
+                                        "[NET] DNS A example.com -> {}.{}.{}.{} (via {}.{}.{}.{})",
+                                        ip[0], ip[1], ip[2], ip[3],
+                                        lease.dns[0], lease.dns[1], lease.dns[2], lease.dns[3]
+                                    );
+                                }
+                                None => {
+                                    let _ = writeln!(
+                                        serial,
+                                        "[NET] DNS A example.com -> TIMEOUT (via {}.{}.{}.{})",
+                                        lease.dns[0], lease.dns[1], lease.dns[2], lease.dns[3]
+                                    );
+                                }
+                            }
                         }
                     }
                 }
