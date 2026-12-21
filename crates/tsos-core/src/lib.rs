@@ -291,6 +291,46 @@ pub fn validate_dtb_header(buf: &[u8]) -> Option<DtbHeader> {
     Some(DtbHeader { totalsize, off_dt_struct, off_dt_strings, version })
 }
 
+
+/// Cross-architecture boot policy snapshot shared by RISC-V 64 and ARM64 kernels.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct BootPolicySnapshot {
+    pub mode: BootMode,
+    pub gui_ready: bool,
+    pub smp_enabled: bool,
+    pub recommended_stack_kib: u32,
+    pub max_tasks: u32,
+}
+
+/// Computes deterministic scheduling, stack, and UI capabilities from detected RAM & CPUs.
+pub fn build_boot_policy(usable_ram_mib: u64, cpu_count: u64) -> BootPolicySnapshot {
+    let cpus = if cpu_count == 0 { 1 } else { cpu_count };
+    let mode = select_boot_mode(usable_ram_mib, cpus);
+    match mode {
+        BootMode::Embedded => BootPolicySnapshot {
+            mode,
+            gui_ready: false,
+            smp_enabled: false,
+            recommended_stack_kib: 64,
+            max_tasks: 16,
+        },
+        BootMode::ComputeStandard => BootPolicySnapshot {
+            mode,
+            gui_ready: true,
+            smp_enabled: cpus >= 2,
+            recommended_stack_kib: 128,
+            max_tasks: 64,
+        },
+        BootMode::ComputeFullParallel => BootPolicySnapshot {
+            mode,
+            gui_ready: true,
+            smp_enabled: cpus >= 2,
+            recommended_stack_kib: 256,
+            max_tasks: 256,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,6 +350,33 @@ mod tests {
         assert!(BootMode::Embedded.as_str().contains("EMBEDDED"));
         assert!(BootMode::ComputeStandard.as_str().contains("COMPUTE"));
         assert!(BootMode::ComputeFullParallel.as_str().contains("Full Parallel"));
+    }
+
+    #[test]
+    fn test_boot_policy_embedded() {
+        let p = build_boot_policy(256, 0);
+        assert_eq!(p.mode, BootMode::Embedded);
+        assert!(!p.gui_ready && !p.smp_enabled);
+        assert_eq!(p.recommended_stack_kib, 64);
+        assert_eq!(p.max_tasks, 16);
+    }
+
+    #[test]
+    fn test_boot_policy_standard() {
+        let p = build_boot_policy(1024, 4);
+        assert_eq!(p.mode, BootMode::ComputeStandard);
+        assert!(p.gui_ready && p.smp_enabled);
+        assert_eq!(p.recommended_stack_kib, 128);
+        assert_eq!(p.max_tasks, 64);
+    }
+
+    #[test]
+    fn test_boot_policy_full_parallel() {
+        let p = build_boot_policy(8192, 8);
+        assert_eq!(p.mode, BootMode::ComputeFullParallel);
+        assert!(p.gui_ready && p.smp_enabled);
+        assert_eq!(p.recommended_stack_kib, 256);
+        assert_eq!(p.max_tasks, 256);
     }
 
     #[test]
