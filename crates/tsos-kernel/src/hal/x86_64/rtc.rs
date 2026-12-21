@@ -330,3 +330,16 @@ pub fn rtc_ymd_bounds_self_test() -> bool {
         && !rtc_is_valid_ymd(2026, 13, 1)
         && !rtc_is_valid_ymd(1969, 12, 31)
 }
+
+
+/// Returns `true` when `year` is a Gregorian leap year.
+pub fn rtc_is_leap_year(year: u16) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
+pub fn rtc_leap_year_self_test() -> bool {
+    rtc_is_leap_year(2000)
+        && rtc_is_leap_year(2024)
+        && !rtc_is_leap_year(1900)
+        && !rtc_is_leap_year(2026)
+}

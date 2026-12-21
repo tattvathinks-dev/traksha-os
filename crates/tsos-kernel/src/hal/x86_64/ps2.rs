@@ -470,3 +470,17 @@ pub fn ps2_break_code_self_test() -> bool {
         && !ps2_is_break_scancode(0x01)
         && !ps2_is_break_scancode(0x1C)
 }
+
+
+/// Returns `true` when `sc` is a non-zero PS/2 Set-1 make (key-press) scancode.
+pub fn ps2_is_make_scancode(sc: u8) -> bool {
+    sc != 0 && (sc & 0x80) == 0
+}
+
+pub fn ps2_make_code_self_test() -> bool {
+    ps2_is_make_scancode(0x1E)
+        && ps2_is_make_scancode(0x01)
+        && !ps2_is_make_scancode(0x00)
+        && !ps2_is_make_scancode(0x9E)
+        && !ps2_is_make_scancode(0x81)
+}

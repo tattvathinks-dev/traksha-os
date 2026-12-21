@@ -1462,3 +1462,16 @@ pub fn e1000_ethertype_self_test() -> bool {
         && !e1000_is_ethertype_ipv4_or_arp(0x86DD)
         && !e1000_is_ethertype_ipv4_or_arp(0x0000)
 }
+
+
+/// Returns `true` for a non-zero IEEE 802.3 unicast MAC (I/G bit clear).
+pub fn e1000_is_unicast_mac(mac: &[u8; 6]) -> bool {
+    (mac[0] & 0x01) == 0 && *mac != [0; 6]
+}
+
+pub fn e1000_unicast_mac_self_test() -> bool {
+    e1000_is_unicast_mac(&[0x52, 0x54, 0x00, 0x12, 0x34, 0x56])
+        && !e1000_is_unicast_mac(&[0xFF; 6])
+        && !e1000_is_unicast_mac(&[0x01, 0x00, 0x5E, 0x00, 0x00, 0x01])
+        && !e1000_is_unicast_mac(&[0; 6])
+}
