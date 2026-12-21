@@ -184,3 +184,16 @@ pub fn tgl_intel_vendor_self_test() -> bool {
         && !tgl_is_intel_vendor(0x1002)
         && !tgl_is_intel_vendor(0xFFFF)
 }
+
+
+/// Returns `true` when `class_code` matches PCI Display Controller base class (`0x03`).
+pub fn tgl_is_pci_display_class(class_code: u8) -> bool {
+    class_code == 0x03
+}
+
+pub fn tgl_disp_class_self_test() -> bool {
+    tgl_is_pci_display_class(0x03)
+        && !tgl_is_pci_display_class(0x01)
+        && !tgl_is_pci_display_class(0x02)
+        && !tgl_is_pci_display_class(0xFF)
+}

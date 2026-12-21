@@ -896,3 +896,16 @@ pub fn ahci_sata_sig_self_test() -> bool {
         && !ahci_sata_sig_is_ata(0xC33C_0101)
         && !ahci_sata_sig_is_ata(0)
 }
+
+
+/// Returns `true` when `slot` is a valid AHCI command list slot index (`0..32`).
+pub fn ahci_is_port_slot_valid(slot: u8) -> bool {
+    slot < 32
+}
+
+pub fn ahci_cmd_slot_self_test() -> bool {
+    ahci_is_port_slot_valid(0)
+        && ahci_is_port_slot_valid(31)
+        && !ahci_is_port_slot_valid(32)
+        && !ahci_is_port_slot_valid(255)
+}

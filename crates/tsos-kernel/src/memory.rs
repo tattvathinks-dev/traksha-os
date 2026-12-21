@@ -475,3 +475,17 @@ pub fn mem_bytes_mib_self_test() -> bool {
         && mem_bytes_to_mib_floor(1024 * 1024) == 1
         && mem_bytes_to_mib_floor(512 * 1024 * 1024) == 512
 }
+
+
+/// Returns the number of 4 KiB pages required to cover `bytes` (ceiling, overflow-safe).
+pub fn mem_pages_for_bytes_ceil(bytes: usize) -> usize {
+    bytes.div_ceil(4096)
+}
+
+pub fn mem_pages_ceil_self_test() -> bool {
+    mem_pages_for_bytes_ceil(0) == 0
+        && mem_pages_for_bytes_ceil(1) == 1
+        && mem_pages_for_bytes_ceil(4096) == 1
+        && mem_pages_for_bytes_ceil(4097) == 2
+        && mem_pages_for_bytes_ceil(usize::MAX) == (usize::MAX / 4096) + 1
+}
