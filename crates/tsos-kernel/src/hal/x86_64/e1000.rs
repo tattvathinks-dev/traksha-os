@@ -1904,3 +1904,61 @@ pub unsafe fn dns_query_live(
     }
     None
 }
+
+static E1000_MMIO_BASE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static E1000_IP_U32: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static E1000_GW_U32: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static E1000_DNS_U32: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static E1000_MAC_LO: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static E1000_MAC_HI: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static E1000_GWMAC_LO: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static E1000_GWMAC_HI: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+#[derive(Clone, Copy, Debug)]
+pub struct LiveNetState {
+    pub mmio_base: usize,
+    pub mac: [u8; 6],
+    pub ip: [u8; 4],
+    pub gw: [u8; 4],
+    pub dns: [u8; 4],
+    pub gw_mac: [u8; 6],
+}
+
+pub fn cache_live_state(
+    mmio_base: usize,
+    mac: [u8; 6],
+    ip: [u8; 4],
+    gw: [u8; 4],
+    dns: [u8; 4],
+    gw_mac: [u8; 6],
+) {
+    use core::sync::atomic::Ordering;
+    E1000_IP_U32.store(u32::from_be_bytes(ip), Ordering::Relaxed);
+    E1000_GW_U32.store(u32::from_be_bytes(gw), Ordering::Relaxed);
+    E1000_DNS_U32.store(u32::from_be_bytes(dns), Ordering::Relaxed);
+    E1000_MAC_LO.store(u32::from_le_bytes([mac[0], mac[1], mac[2], mac[3]]), Ordering::Relaxed);
+    E1000_MAC_HI.store(u32::from_le_bytes([mac[4], mac[5], 0, 0]), Ordering::Relaxed);
+    E1000_GWMAC_LO.store(u32::from_le_bytes([gw_mac[0], gw_mac[1], gw_mac[2], gw_mac[3]]), Ordering::Relaxed);
+    E1000_GWMAC_HI.store(u32::from_le_bytes([gw_mac[4], gw_mac[5], 0, 0]), Ordering::Relaxed);
+    E1000_MMIO_BASE.store(mmio_base, Ordering::Release);
+}
+
+pub fn live_state() -> Option<LiveNetState> {
+    use core::sync::atomic::Ordering;
+    let mmio_base = E1000_MMIO_BASE.load(Ordering::Acquire);
+    if mmio_base == 0 {
+        return None;
+    }
+    let ml = E1000_MAC_LO.load(Ordering::Relaxed).to_le_bytes();
+    let mh = E1000_MAC_HI.load(Ordering::Relaxed).to_le_bytes();
+    let gl = E1000_GWMAC_LO.load(Ordering::Relaxed).to_le_bytes();
+    let gh = E1000_GWMAC_HI.load(Ordering::Relaxed).to_le_bytes();
+    Some(LiveNetState {
+        mmio_base,
+        mac: [ml[0], ml[1], ml[2], ml[3], mh[0], mh[1]],
+        ip: E1000_IP_U32.load(Ordering::Relaxed).to_be_bytes(),
+        gw: E1000_GW_U32.load(Ordering::Relaxed).to_be_bytes(),
+        dns: E1000_DNS_U32.load(Ordering::Relaxed).to_be_bytes(),
+        gw_mac: [gl[0], gl[1], gl[2], gl[3], gh[0], gh[1]],
+    })
+}

@@ -96,6 +96,7 @@ pub extern "C" fn _start() -> ! {
                             lease.dns[0], lease.dns[1], lease.dns[2], lease.dns[3]
                         );
                         if let Some((gw_mac, ttl)) = unsafe { hal::x86_64::e1000::arp_and_ping_live(mmio_ptr as usize, mac, lease.yiaddr, lease.router, 1, &mut mem, profile.hhdm_offset) } {
+                            hal::x86_64::e1000::cache_live_state(mmio_ptr as usize, mac, lease.yiaddr, lease.router, lease.dns, gw_mac);
                             let _ = writeln!(
                                 serial,
                                 "[NET] ICMP ECHO REPLY FROM {}.{}.{}.{} MAC={:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X} SEQ=1 TTL={}",

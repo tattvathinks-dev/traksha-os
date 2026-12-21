@@ -56,7 +56,7 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v19.3.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v19.4.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
         let _ = writeln!(f, "\n[TSOS-SH] V13.1.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
@@ -330,7 +330,7 @@ pub fn run_shell(
                     ("desktop_diag_wired", crate::desktop::desktop_diag_wired_self_test()),
                     ("identity_full_audit", tsos_identity::identity_full_audit_self_test()),
                     ("storage_ro_attest", crate::hal::storage_ro_attest_self_test()),
-                    ("shell_version_sync", tsos_identity::VERSION == "19.3.0"),
+                    ("shell_version_sync", tsos_identity::VERSION == "19.4.0"),
                     ("core_selftest_parity", tsos_identity::identity_abi_self_test() && tsos_identity::crypto_util_self_test() && tsos_identity::identity_path_guard_self_test() && tsos_identity::identity_cap_guard_self_test() && tsos_identity::identity_ring_spsc_self_test() && tsos_identity::identity_crc32_ieee_self_test()),
                     ("core_tier_parity", tsos_identity::SharedBootMode::classify(512, 2) == tsos_identity::SharedBootMode::Compute && crate::discovery::classify_boot_tier(512, 2) == crate::discovery::BootTier::Compute && tsos_identity::SharedBootMode::classify(511, 4) == tsos_identity::SharedBootMode::Embedded),
                     ("storage_ro_live_block", crate::hal::storage_ro_runtime_block_self_test()),
@@ -354,7 +354,7 @@ pub fn run_shell(
                     ("input_coalescer_live", crate::input::input_coalescer_self_test()),
                     ("gfx_blit_clipped_live", crate::gfx::gfx_blit_clipped_self_test()),
                     ("fb_doublebuf_plan_live", crate::fb::fb_doublebuf_plan_self_test()),
-                    ("v13_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "19.3.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs")),
+                    ("v13_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "19.4.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs")),
                     ("audio_pcm_ring_live", crate::hal::x86_64::audio::audio_pcm_ring_self_test()),
                     ("desktop_focus_router_live", crate::desktop::desktop_focus_router_self_test()),
         ("virtio_frame_ring_live", crate::hal::x86_64::virtio_net::virtio_frame_ring_self_test()),
@@ -373,7 +373,7 @@ pub fn run_shell(
         ("nvme_ro_gate_live", crate::hal::x86_64::nvme::nvme_ro_gate_self_test()),
         ("ahci_ro_packet_live", crate::hal::x86_64::ahci::ahci_ro_packet_self_test()),
         ("ata_ro_packet_live", crate::hal::x86_64::ata::ata_ro_packet_self_test()),
-        ("v14_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "19.3.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
+        ("v14_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "19.4.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
         ("ro_storage_trifecta_live", crate::hal::x86_64::nvme::nvme_ro_gate_self_test() && crate::hal::x86_64::ahci::ahci_ro_packet_self_test() && crate::hal::x86_64::ata::ata_ro_packet_self_test()),
         ("mem_pt_walk_plan_live", crate::memory::mem_pt_walk_plan_self_test()),
         ("tgl_plane_plan_live", crate::hal::x86_64::tigerlake::tgl_plane_plan_self_test()),
@@ -411,7 +411,7 @@ pub fn run_shell(
         ("ata_status_decode_live", crate::hal::x86_64::ata::ata_status_decode_self_test()),
         ("mem_frame_count_live", crate::memory::mem_frame_count_self_test()),
         ("tgl_pci_classify_live", crate::hal::x86_64::tigerlake::tgl_pci_classify_self_test()),
-        ("v15_milestone_integrity", tsos_identity::VERSION == "19.3.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
+        ("v15_milestone_integrity", tsos_identity::VERSION == "19.4.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
         ("v15_security_gate_live", crate::hal::STORAGE_READ_ONLY_ENFORCED && crate::vfs::vfs_path_wired_self_test() && crate::hal::x86_64::mmio::mmio_pte_safety_self_test()),
         ("rtc_calendar_live", crate::hal::x86_64::rtc::rtc_calendar_self_test()),
         ("timer_ticks_ms_live", crate::hal::x86_64::timer::timer_ticks_ms_self_test()),
@@ -624,6 +624,39 @@ pub fn run_shell(
                         }
                         Err(e) => {
                             let _ = writeln!(serial, "DNS failed: {}", e);
+                        }
+                    }
+                } else if let Some(st) = crate::hal::x86_64::e1000::live_state() {
+                    let domain = if arg.is_empty() { "example.com" } else { arg };
+                    let _ = writeln!(serial, "DNS query '{}' via {}.{}.{}.{}:53 (e1000 UDP)...", domain, st.dns[0], st.dns[1], st.dns[2], st.dns[3]);
+                    match unsafe { crate::hal::x86_64::e1000::dns_query_live(st.mmio_base, st.mac, st.gw_mac, st.ip, st.dns, domain, 0x5455, mem, profile.hhdm_offset) } {
+                        Some(ip) => {
+                            let _ = writeln!(serial, "{} -> {}.{}.{}.{} (e1000)", domain, ip[0], ip[1], ip[2], ip[3]);
+                            if let Some(ref mut f) = fb { let _ = writeln!(f, "{} -> {}.{}.{}.{}", domain, ip[0], ip[1], ip[2], ip[3]); }
+                        }
+                        None => {
+                            let _ = writeln!(serial, "DNS timeout via e1000 ({}.{}.{}.{})", st.dns[0], st.dns[1], st.dns[2], st.dns[3]);
+                        }
+                    }
+                } else if let Some(st) = crate::hal::x86_64::e1000::live_state() {
+                    let target = if arg.is_empty() {
+                        st.gw
+                    } else {
+                        match net::parse_ipv4(arg) {
+                            Some(ip) => ip,
+                            None => {
+                                let _ = writeln!(serial, "Invalid IPv4 address: {}", arg);
+                                continue;
+                            }
+                        }
+                    };
+                    let _ = writeln!(serial, "PING {}.{}.{}.{} from {}.{}.{}.{} (e1000)...", target[0], target[1], target[2], target[3], st.ip[0], st.ip[1], st.ip[2], st.ip[3]);
+                    match unsafe { crate::hal::x86_64::e1000::arp_and_ping_live(st.mmio_base, st.mac, st.ip, target, 2, mem, profile.hhdm_offset) } {
+                        Some((gw_mac, ttl)) => {
+                            let _ = writeln!(serial, "Reply from {}.{}.{}.{} (MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}): TTL={} (e1000)", target[0], target[1], target[2], target[3], gw_mac[0], gw_mac[1], gw_mac[2], gw_mac[3], gw_mac[4], gw_mac[5], ttl);
+                        }
+                        None => {
+                            let _ = writeln!(serial, "PING timeout from {}.{}.{}.{} (e1000)", target[0], target[1], target[2], target[3]);
                         }
                     }
                 } else {
@@ -954,6 +987,11 @@ pub fn run_shell(
                     let m = dev.mac;
                     crate::wm::push_term_out("[NET] VirtIO-Net UP (10.0.2.15)");
                     let _ = writeln!(serial, "[TSOS-NET]  VirtIO-Net UP | IP 10.0.2.15 | GW 10.0.2.2 | MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | Redraw={}", m[0], m[1], m[2], m[3], m[4], m[5], redrawn);
+                } else if let Some(st) = crate::hal::x86_64::e1000::live_state() {
+                    crate::wm::sync_net_ui(true);
+                    let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                    crate::wm::push_term_out("[NET] Intel e1000 UP");
+                    let _ = writeln!(serial, "[TSOS-NET]  Intel e1000 UP | IP {}.{}.{}.{} | GW {}.{}.{}.{} | DNS {}.{}.{}.{} | MAC {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} | Redraw={}", st.ip[0], st.ip[1], st.ip[2], st.ip[3], st.gw[0], st.gw[1], st.gw[2], st.gw[3], st.dns[0], st.dns[1], st.dns[2], st.dns[3], st.mac[0], st.mac[1], st.mac[2], st.mac[3], st.mac[4], st.mac[5], redrawn);
                 } else {
                     let e1k = crate::hal::x86_64::e1000::probe(pci_devs, profile.hhdm_offset, &mut serial);
                     crate::wm::sync_net_ui(e1k > 0);
