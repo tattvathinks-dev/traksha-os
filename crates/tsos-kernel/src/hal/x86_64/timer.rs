@@ -219,3 +219,101 @@ pub fn timer_bucket_wired_self_test() -> bool {
     let mut g = TimerRateGate::new(2, 1, 100);
     g.allow(100) && g.allow(100) && !g.allow(100) && g.allow(101)
 }
+
+
+#[derive(Clone, Copy)]
+struct DeadlineSlot {
+    active: bool,
+    id: u32,
+    due_tick: u64,
+}
+
+impl DeadlineSlot {
+    const fn empty() -> Self {
+        Self { active: false, id: 0, due_tick: 0 }
+    }
+}
+
+/// Fixed-capacity, allocation-free kernel timer deadline queue.
+pub struct DeadlineQueue<const N: usize> {
+    slots: [DeadlineSlot; N],
+    count: usize,
+}
+
+impl<const N: usize> DeadlineQueue<N> {
+    pub const fn new() -> Self {
+        Self { slots: [DeadlineSlot::empty(); N], count: 0 }
+    }
+
+    pub fn schedule(&mut self, id: u32, due_tick: u64) -> bool {
+        if id == 0 {
+            return false;
+        }
+        let mut free_idx = None;
+        let mut i = 0;
+        while i < N {
+            if self.slots[i].active && self.slots[i].id == id {
+                return false;
+            }
+            if !self.slots[i].active && free_idx.is_none() {
+                free_idx = Some(i);
+            }
+            i += 1;
+        }
+        let Some(idx) = free_idx else { return false; };
+        self.slots[idx] = DeadlineSlot { active: true, id, due_tick };
+        self.count = self.count.saturating_add(1);
+        true
+    }
+
+    pub fn poll_due(&mut self, now_tick: u64) -> Option<u32> {
+        let mut best_idx: Option<usize> = None;
+        let mut best_due = u64::MAX;
+        let mut i = 0;
+        while i < N {
+            if self.slots[i].active && self.slots[i].due_tick <= now_tick && self.slots[i].due_tick <= best_due {
+                best_due = self.slots[i].due_tick;
+                best_idx = Some(i);
+            }
+            i += 1;
+        }
+        let idx = best_idx?;
+        let id = self.slots[idx].id;
+        self.slots[idx] = DeadlineSlot::empty();
+        self.count = self.count.saturating_sub(1);
+        Some(id)
+    }
+
+    pub fn pending(&self) -> usize {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+}
+
+pub fn timer_deadline_queue_self_test() -> bool {
+    let mut q = DeadlineQueue::<3>::new();
+    if !q.is_empty() || q.pending() != 0 || q.schedule(0, 10) {
+        return false;
+    }
+    if !q.schedule(10, 50) || !q.schedule(20, 20) || q.schedule(20, 30) || !q.schedule(30, 80) {
+        return false;
+    }
+    // Queue full
+    if q.schedule(40, 10) || q.pending() != 3 || q.is_empty() {
+        return false;
+    }
+    if q.poll_due(15).is_some() {
+        return false;
+    }
+    // Earliest due first
+    let ok = q.poll_due(60) == Some(20)
+        && q.poll_due(60) == Some(10)
+        && q.poll_due(60).is_none()
+        && q.pending() == 1
+        && q.poll_due(80) == Some(30)
+        && q.is_empty();
+    ok && ticks_to_ms(50, 100) == Some(500)
+}

@@ -461,3 +461,60 @@ pub fn pci_msix_span_self_test() -> bool {
         && pci_msix_table_span(u64::MAX - 8, 16, 2).is_none();
     ok_valid && ok_bad
 }
+
+
+/// Decoded and overflow-checked PCI Base Address Register (BAR) span.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PciBarSpan {
+    pub is_io: bool,
+    pub is_64bit: bool,
+    pub base: u64,
+    pub size: u64,
+}
+
+/// Safely decodes a PCI BAR (`raw_lo`, `raw_hi`) and validates its `(base, size)` span
+/// against alignment, zero-size, and `u64` overflow limits.
+pub fn decode_bar_span(raw_lo: u32, raw_hi: u32, size: u64) -> Option<PciBarSpan> {
+    if size == 0 || !size.is_power_of_two() {
+        return None;
+    }
+    let is_io = (raw_lo & 0x1) != 0;
+    let (is_64bit, base) = if is_io {
+        (false, (raw_lo & 0xFFFF_FFFC) as u64)
+    } else {
+        let mem_type = (raw_lo >> 1) & 0x3;
+        let is_64 = mem_type == 0x2;
+        let lo = (raw_lo & 0xFFFF_FFF0) as u64;
+        let addr = if is_64 {
+            ((raw_hi as u64) << 32) | lo
+        } else {
+            lo
+        };
+        (is_64, addr)
+    };
+    if base == 0 || (base & (size - 1)) != 0 {
+        return None;
+    }
+    base.checked_add(size)?;
+    Some(PciBarSpan { is_io, is_64bit, base, size })
+}
+
+pub fn pci_bar_span_self_test() -> bool {
+    // Valid 64-bit MMIO BAR (type 0b10 = 0x4)
+    let Some(mmio64) = decode_bar_span(0xFE00_0004, 0x0000_0010, 0x10_000) else {
+        return false;
+    };
+    // Valid I/O port BAR (bit 0 = 1)
+    let Some(io) = decode_bar_span(0x0000_C001, 0, 0x20) else {
+        return false;
+    };
+    // Reject zero size, non-power-of-two, zero base, misaligned base, overflow
+    let bad_zero = decode_bar_span(0xFE00_0000, 0, 0).is_none();
+    let bad_pow2 = decode_bar_span(0xFE00_0000, 0, 0x3000).is_none();
+    let bad_null = decode_bar_span(0x0000_0004, 0, 0x1000).is_none();
+    let bad_align = decode_bar_span(0xFE00_0100, 0, 0x1000).is_none();
+    let bad_ovf = decode_bar_span(0xFFFF_F004, 0xFFFF_FFFF, 0x2000).is_none();
+    !mmio64.is_io && mmio64.is_64bit && mmio64.base == 0x0000_0010_FE00_0000 && mmio64.size == 0x10_000
+        && io.is_io && !io.is_64bit && io.base == 0xC000 && io.size == 0x20
+        && bad_zero && bad_pow2 && bad_null && bad_align && bad_ovf
+}
