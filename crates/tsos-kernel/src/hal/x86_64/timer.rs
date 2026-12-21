@@ -371,3 +371,23 @@ pub fn timer_ticks_ms_self_test() -> bool {
         && ticks_to_ms_u128(10, 0).is_none()
         && ticks_to_ms_u128(u64::MAX, 1).is_none()
 }
+
+
+/// Converts `ms` milliseconds to timer ticks at `hz` using ceiling integer math via `u128`.
+/// Returns `None` if `hz == 0` or the result overflows `u64`.
+pub fn timer_ms_to_ticks_ceil(ms: u64, hz: u64) -> Option<u64> {
+    if hz == 0 {
+        return None;
+    }
+    let prod = (ms as u128).checked_mul(hz as u128)?;
+    let ticks = prod.checked_add(999)? / 1000;
+    u64::try_from(ticks).ok()
+}
+
+pub fn timer_ms_to_ticks_self_test() -> bool {
+    timer_ms_to_ticks_ceil(0, 1000) == Some(0)
+        && timer_ms_to_ticks_ceil(10, 100) == Some(1)
+        && timer_ms_to_ticks_ceil(1, 100) == Some(1)
+        && timer_ms_to_ticks_ceil(250, 1000) == Some(250)
+        && timer_ms_to_ticks_ceil(10, 0).is_none()
+}

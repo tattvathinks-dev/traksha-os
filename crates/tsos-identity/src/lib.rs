@@ -4,7 +4,7 @@ pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
 pub const ATTRIBUTION_BANNER: &str = "Traksha OS (TSOS) — Developed by Tattvashila Labs";
-pub const VERSION: &str = "15.8.0";
+pub const VERSION: &str = "15.9.0";
 
 #[repr(C)]
 pub struct SysInfo {
@@ -40,10 +40,10 @@ pub fn attribution_intact(banner: &str) -> bool {
 
 /// Self-test for shared multi-arch identity semver & permanent attribution invariants.
 pub fn identity_abi_self_test() -> bool {
-    is_valid_semver("15.8.0")
-        && is_valid_semver("15.8.0")
+    is_valid_semver("15.9.0")
+        && is_valid_semver("15.9.0")
         && !is_valid_semver("8.0")
-        && !is_valid_semver("v15.8.0")
+        && !is_valid_semver("v15.9.0")
         && !is_valid_semver("8.0.a")
         && attribution_intact(TSOS_CANONICAL_ATTRIBUTION)
         && !attribution_intact("Generic OS")
@@ -958,7 +958,7 @@ pub fn identity_seq_window_self_test() -> bool {
     ok_init && ok_ooo && ok_jump && ok_stale
 }
 
-/// Release-gate cross-check across core `tsos_identity` primitives for v15.8.0.
+/// Release-gate cross-check across core `tsos_identity` primitives for v15.9.0.
 pub fn identity_full_audit_self_test() -> bool {
     let tier_ok = matches!(SharedBootMode::classify(256, 2), SharedBootMode::Embedded)
         && matches!(SharedBootMode::classify(1024, 2), SharedBootMode::Compute);
@@ -970,7 +970,7 @@ pub fn identity_full_audit_self_test() -> bool {
     let bm_ok = bm.set(7) && bm.is_set(7) && bm.clear(7) && !bm.is_set(7);
     let mut tb = TokenBucket::new(1, 1, 0);
     let tb_ok = tb.try_take(1, 0) && !tb.try_take(1, 0) && tb.try_take(1, 1);
-    let ver_ok = VERSION.as_bytes() == b"15.8.0";
+    let ver_ok = VERSION.as_bytes() == b"15.9.0";
     tier_ok && span_ok && ring_ok && crc_ok && bm_ok && tb_ok && ver_ok
 }
 

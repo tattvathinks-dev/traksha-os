@@ -291,3 +291,17 @@ pub fn rtc_calendar_self_test() -> bool {
         && rtc_days_in_month(2025, 4) == 30
         && rtc_days_in_month(2025, 13) == 0
 }
+
+
+/// Validates 24-hour RTC wall-clock components (`hour < 24`, `min < 60`, `sec < 60`).
+pub fn rtc_is_valid_hms(hour: u8, min: u8, sec: u8) -> bool {
+    hour < 24 && min < 60 && sec < 60
+}
+
+pub fn rtc_hms_bounds_self_test() -> bool {
+    rtc_is_valid_hms(0, 0, 0)
+        && rtc_is_valid_hms(23, 59, 59)
+        && !rtc_is_valid_hms(24, 0, 0)
+        && !rtc_is_valid_hms(12, 60, 0)
+        && !rtc_is_valid_hms(12, 30, 60)
+}

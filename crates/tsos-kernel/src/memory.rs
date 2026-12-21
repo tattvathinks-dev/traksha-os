@@ -448,3 +448,17 @@ pub fn mem_frame_count_self_test() -> bool {
         && frame_count_for_bytes(4097) == Some(2)
         && frame_count_for_bytes(u64::MAX).is_none()
 }
+
+
+/// Returns `true` when physical or virtual address `addr` is 4 KiB page-aligned.
+pub fn mem_is_page_aligned_addr(addr: u64) -> bool {
+    (addr & 0xFFF) == 0
+}
+
+pub fn mem_page_align_self_test() -> bool {
+    mem_is_page_aligned_addr(0)
+        && mem_is_page_aligned_addr(0x1000)
+        && mem_is_page_aligned_addr(0xFFFF_8000_0000_0000)
+        && !mem_is_page_aligned_addr(0x1001)
+        && !mem_is_page_aligned_addr(0xFFF)
+}

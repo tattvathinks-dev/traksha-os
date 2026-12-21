@@ -157,3 +157,17 @@ pub fn tgl_pci_classify_self_test() -> bool {
         && tgl_peripheral_kind(0x10EC, 0x525A) == Some("Realtek RTS525A SD")
         && tgl_peripheral_kind(0x1234, 0x5678).is_none()
 }
+
+
+/// Returns `true` for supported linear display bits-per-pixel formats (`16`, `24`, `32`).
+pub fn tgl_is_supported_bpp(bpp: u8) -> bool {
+    matches!(bpp, 16 | 24 | 32)
+}
+
+pub fn tgl_bpp_guard_self_test() -> bool {
+    tgl_is_supported_bpp(32)
+        && tgl_is_supported_bpp(24)
+        && tgl_is_supported_bpp(16)
+        && !tgl_is_supported_bpp(8)
+        && !tgl_is_supported_bpp(0)
+}
