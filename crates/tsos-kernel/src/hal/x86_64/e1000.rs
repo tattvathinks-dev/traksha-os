@@ -1204,3 +1204,100 @@ pub fn e1000_ring_wired_self_test() -> bool {
     let Some(mut r) = E1000DescRing::new(16) else { return false; };
     r.push() == Some(0) && r.pop() == Some(0) && r.pop().is_none()
 }
+
+/// Standard Intel 8254x (e1000) register offsets for link status and descriptor rings.
+pub const E1000_REG_STATUS: usize = 0x0008;
+pub const E1000_STATUS_LU: u32 = 1 << 1;
+pub const E1000_REG_RCTRL: usize = 0x0100;
+pub const E1000_REG_TCTRL: usize = 0x0400;
+pub const E1000_REG_RDBAL: usize = 0x2800;
+pub const E1000_REG_RDBAH: usize = 0x2804;
+pub const E1000_REG_RDLEN: usize = 0x2808;
+pub const E1000_REG_RDH: usize = 0x2810;
+pub const E1000_REG_RDT: usize = 0x2818;
+pub const E1000_REG_TDBAL: usize = 0x3800;
+pub const E1000_REG_TDBAH: usize = 0x3804;
+pub const E1000_REG_TDLEN: usize = 0x3808;
+pub const E1000_REG_TDH: usize = 0x3810;
+pub const E1000_REG_TDT: usize = 0x3818;
+
+/// Hardware legacy 16-byte Intel e1000 RX descriptor.
+#[repr(C, align(16))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct E1000RxDesc {
+    pub buffer_addr: u64,
+    pub length: u16,
+    pub checksum: u16,
+    pub status: u8,
+    pub errors: u8,
+    pub special: u16,
+}
+
+/// Hardware legacy 16-byte Intel e1000 TX descriptor.
+#[repr(C, align(16))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct E1000TxDesc {
+    pub buffer_addr: u64,
+    pub length: u16,
+    pub cso: u8,
+    pub cmd: u8,
+    pub status: u8,
+    pub css: u8,
+    pub special: u16,
+}
+
+/// Reads the live e1000 `STATUS` MMIO register and returns true when Link Up (`LU`) is set.
+/// # Safety
+/// `mmio_base` must be a valid mapped e1000 BAR0 virtual address.
+pub unsafe fn is_link_up(mmio_base: usize) -> bool {
+    let val = core::ptr::read_volatile((mmio_base + E1000_REG_STATUS) as *const u32);
+    (val & E1000_STATUS_LU) != 0
+}
+
+/// Programs RX descriptor ring base/length/head/tail registers (128-byte aligned length).
+/// # Safety
+/// `mmio_base` must be mapped BAR0 and `ring_phys` must be DMA-safe 16-byte aligned memory.
+pub unsafe fn program_rx_ring(mmio_base: usize, ring_phys: u64, len_bytes: u32, desc_count: u32) -> bool {
+    if ring_phys == 0 || (ring_phys & 0x0F) != 0 || len_bytes == 0 || (len_bytes & 0x7F) != 0 || desc_count == 0 {
+        return false;
+    }
+    core::ptr::write_volatile((mmio_base + E1000_REG_RDBAL) as *mut u32, ring_phys as u32);
+    core::ptr::write_volatile((mmio_base + E1000_REG_RDBAH) as *mut u32, (ring_phys >> 32) as u32);
+    core::ptr::write_volatile((mmio_base + E1000_REG_RDLEN) as *mut u32, len_bytes);
+    core::ptr::write_volatile((mmio_base + E1000_REG_RDH) as *mut u32, 0);
+    core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, desc_count - 1);
+    true
+}
+
+/// Programs TX descriptor ring base/length/head/tail registers (128-byte aligned length).
+/// # Safety
+/// `mmio_base` must be mapped BAR0 and `ring_phys` must be DMA-safe 16-byte aligned memory.
+pub unsafe fn program_tx_ring(mmio_base: usize, ring_phys: u64, len_bytes: u32) -> bool {
+    if ring_phys == 0 || (ring_phys & 0x0F) != 0 || len_bytes == 0 || (len_bytes & 0x7F) != 0 {
+        return false;
+    }
+    core::ptr::write_volatile((mmio_base + E1000_REG_TDBAL) as *mut u32, ring_phys as u32);
+    core::ptr::write_volatile((mmio_base + E1000_REG_TDBAH) as *mut u32, (ring_phys >> 32) as u32);
+    core::ptr::write_volatile((mmio_base + E1000_REG_TDLEN) as *mut u32, len_bytes);
+    core::ptr::write_volatile((mmio_base + E1000_REG_TDH) as *mut u32, 0);
+    core::ptr::write_volatile((mmio_base + E1000_REG_TDT) as *mut u32, 0);
+    true
+}
+
+/// Live RX demux bridge forwarding raw Ethernet frames through `crate::net::demux_eth_rx_guarded`.
+pub fn poll_rx_frame_guarded(
+    frame: &[u8],
+    guard: &mut crate::net::RxNetGuard,
+    now_tick: u64,
+) -> crate::net::RxNetAction {
+    crate::net::demux_eth_rx_guarded(frame, guard, now_tick)
+}
+
+/// Self-test verifying 16-byte descriptor ABI and guarded RX demux bridge wiring.
+pub fn e1000_hw_ring_self_test() -> bool {
+    let ok_abi = core::mem::size_of::<E1000RxDesc>() == 16
+        && core::mem::size_of::<E1000TxDesc>() == 16;
+    let mut guard = crate::net::RxNetGuard::new(2, 1, 10);
+    let ok_drop = matches!(poll_rx_frame_guarded(&[0u8; 8], &mut guard, 10), crate::net::RxNetAction::Drop);
+    ok_abi && ok_drop
+}
