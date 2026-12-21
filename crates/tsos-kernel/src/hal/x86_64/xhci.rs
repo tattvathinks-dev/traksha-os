@@ -973,3 +973,17 @@ pub fn xhci_speed_trb_self_test() -> bool {
         && xhci_trb_is_command(TRB_TYPE_NOOP_CMD)
         && !xhci_trb_is_command(99)
 }
+
+
+/// Returns `true` when xHCI `slot_id` is non-zero (0 is reserved) and `<= max_slots`.
+pub fn xhci_slot_id_is_valid(slot_id: u8, max_slots: u8) -> bool {
+    slot_id >= 1 && slot_id <= max_slots
+}
+
+pub fn xhci_slot_bounds_self_test() -> bool {
+    xhci_slot_id_is_valid(1, 32)
+        && xhci_slot_id_is_valid(32, 32)
+        && !xhci_slot_id_is_valid(0, 32)
+        && !xhci_slot_id_is_valid(33, 32)
+        && !xhci_slot_id_is_valid(1, 0)
+}

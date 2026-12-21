@@ -462,3 +462,16 @@ pub fn audio_pcm_stats_self_test() -> bool {
         && st.clipped == 2
         && st.mean_abs > 10000
 }
+
+
+/// Scales a signed 16-bit PCM sample by linear gain `0..=255` with zero floats or overflow.
+pub fn audio_scale_sample_i16(sample: i16, gain_u8: u8) -> i16 {
+    ((sample as i32) * (gain_u8 as i32) / 255) as i16
+}
+
+pub fn audio_volume_scale_self_test() -> bool {
+    audio_scale_sample_i16(1000, 0) == 0
+        && audio_scale_sample_i16(1000, 255) == 1000
+        && audio_scale_sample_i16(i16::MIN, 255) == i16::MIN
+        && audio_scale_sample_i16(i16::MAX, 0) == 0
+}

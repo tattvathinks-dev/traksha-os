@@ -450,3 +450,17 @@ pub fn virtio_net_hdr_self_test() -> bool {
         && validate_virtio_net_hdr(&bad_gso).is_none()
         && validate_virtio_net_hdr(&short_buf).is_none()
 }
+
+
+/// Returns `true` when `len` is within standard untagged Ethernet II bounds (`14..=1514`).
+pub fn virtio_is_valid_eth_frame_len(len: usize) -> bool {
+    len >= 14 && len <= 1514
+}
+
+pub fn virtio_mtu_bounds_self_test() -> bool {
+    virtio_is_valid_eth_frame_len(14)
+        && virtio_is_valid_eth_frame_len(60)
+        && virtio_is_valid_eth_frame_len(1514)
+        && !virtio_is_valid_eth_frame_len(13)
+        && !virtio_is_valid_eth_frame_len(1515)
+}
