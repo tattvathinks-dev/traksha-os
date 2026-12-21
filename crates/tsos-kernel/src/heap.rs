@@ -306,13 +306,15 @@ impl HeapQuotaPool {
         if size == 0 {
             return None;
         }
-        let next_used = self.used_bytes.checked_add(size)?;
-        if next_used > self.quota_bytes {
+        let aligned = align_up_checked(self.bounds.cursor, align)?;
+        let next_cursor = aligned.checked_add(size)?;
+        let actual_used = next_cursor.checked_sub(self.bounds.start)?;
+        if actual_used > self.quota_bytes || next_cursor > self.bounds.end {
             return None;
         }
-        let addr = self.bounds.alloc_block(size, align)?;
-        self.used_bytes = next_used;
-        Some(addr)
+        self.bounds.cursor = next_cursor;
+        self.used_bytes = actual_used;
+        Some(aligned)
     }
 
     pub fn used(&self) -> usize {
@@ -334,7 +336,13 @@ pub fn heap_quota_pool_self_test() -> bool {
     let a1 = pool.alloc_with_quota(0x100, 16);
     let a2 = pool.alloc_with_quota(0x100, 16);
     let over = pool.alloc_with_quota(0x10, 16);
-    a1.is_some() && a2.is_some() && over.is_none() && pool.used() == 0x200 && pool.remaining_quota() == 0
+    let base_ok = a1.is_some() && a2.is_some() && over.is_none() && pool.used() == 0x200 && pool.remaining_quota() == 0;
+    let Some(mut pad_pool) = HeapQuotaPool::new(0x2000_0000, 0x1000, 0x1F) else {
+        return false;
+    };
+    let p1 = pad_pool.alloc_with_quota(1, 1);
+    let p2_reject = pad_pool.alloc_with_quota(0x10, 16);
+    base_ok && p1.is_some() && p2_reject.is_none() && pad_pool.used() == 1
 }
 
 
