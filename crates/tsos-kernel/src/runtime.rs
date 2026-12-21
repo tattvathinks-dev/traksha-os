@@ -183,3 +183,62 @@ pub fn runtime_trap_router_live_self_test() -> bool {
         == TrapAction::KernelPanic { vector: 8, error_code: 0, fault_va: 0 };
     ok_irq && ok_bp && ok_u_pf && ok_k_pf && ok_df
 }
+
+
+/// Pre-flight verifier for Layer-3 `UniversalApp` bytecode: ensures non-empty code,
+/// required capability bits for every opcode, and explicit `Op::Halt` termination.
+pub fn validate_sandbox_bytecode(app: &UniversalApp) -> Result<usize, &'static str> {
+    if app.bytecode.is_empty() {
+        return Err("EINVAL: empty bytecode");
+    }
+    let mut halted = false;
+    for &op in app.bytecode {
+        match op {
+            Op::QuerySysInfo => {
+                if (app.capabilities & CAP_SYSINFO) == 0 {
+                    return Err("EACCES: missing CAP_SYSINFO");
+                }
+            }
+            Op::PrintIdentity => {
+                if (app.capabilities & CAP_LOG) == 0 {
+                    return Err("EACCES: missing CAP_LOG");
+                }
+            }
+            Op::Halt => {
+                halted = true;
+                break;
+            }
+        }
+    }
+    if !halted {
+        return Err("EINVAL: missing Op::Halt terminator");
+    }
+    Ok(app.bytecode.len())
+}
+
+pub fn runtime_bytecode_verify_self_test() -> bool {
+    let ok_app = UniversalApp {
+        name: "sysinfo",
+        capabilities: CAP_SYSINFO | CAP_LOG,
+        bytecode: &[Op::QuerySysInfo, Op::PrintIdentity, Op::Halt],
+    };
+    let no_cap_app = UniversalApp {
+        name: "denied",
+        capabilities: CAP_SYSINFO,
+        bytecode: &[Op::QuerySysInfo, Op::PrintIdentity, Op::Halt],
+    };
+    let no_halt_app = UniversalApp {
+        name: "runaway",
+        capabilities: CAP_SYSINFO,
+        bytecode: &[Op::QuerySysInfo],
+    };
+    let empty_app = UniversalApp {
+        name: "empty",
+        capabilities: 0,
+        bytecode: &[],
+    };
+    validate_sandbox_bytecode(&ok_app) == Ok(3)
+        && validate_sandbox_bytecode(&no_cap_app).is_err()
+        && validate_sandbox_bytecode(&no_halt_app).is_err()
+        && validate_sandbox_bytecode(&empty_app).is_err()
+}

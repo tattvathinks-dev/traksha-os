@@ -339,3 +339,27 @@ pub fn task_ctx_frame_self_test() -> bool {
     let deny_guard = !bad.is_valid(&guard);
     deny_null && ok_valid && deny_guard
 }
+
+
+/// Validates legal cooperative task state transitions to prevent jumping directly
+/// from `Unused` or `Done` into `Running`.
+pub fn can_transition_task_state(from: TaskState, to: TaskState) -> bool {
+    matches!(
+        (from, to),
+        (TaskState::Unused, TaskState::Ready)
+            | (TaskState::Ready, TaskState::Running)
+            | (TaskState::Running, TaskState::Ready)
+            | (TaskState::Running, TaskState::Done)
+            | (TaskState::Done, TaskState::Unused)
+    )
+}
+
+pub fn task_state_fsm_self_test() -> bool {
+    can_transition_task_state(TaskState::Unused, TaskState::Ready)
+        && can_transition_task_state(TaskState::Ready, TaskState::Running)
+        && can_transition_task_state(TaskState::Running, TaskState::Ready)
+        && can_transition_task_state(TaskState::Running, TaskState::Done)
+        && can_transition_task_state(TaskState::Done, TaskState::Unused)
+        && !can_transition_task_state(TaskState::Unused, TaskState::Running)
+        && !can_transition_task_state(TaskState::Done, TaskState::Ready)
+}

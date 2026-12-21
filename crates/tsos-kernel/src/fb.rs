@@ -503,3 +503,36 @@ pub fn fb_doublebuf_plan_self_test() -> bool {
     let deny_oob = plan.row_span_bytes(10, 50, 5).is_none();
     deny_pitch && deny_bpp && ok_tot && ok_span && deny_oob
 }
+
+
+/// Computes a bounds- and pitch-checked byte offset for pixel `(x, y)` inside a
+/// linear framebuffer, rejecting invalid `bpp`, out-of-bounds coordinates, and overflow.
+pub fn fb_pixel_offset_checked(
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+    pitch: usize,
+    bpp: u16,
+) -> Option<usize> {
+    if x >= width || y >= height || bpp == 0 || bpp > 64 || (bpp % 8) != 0 {
+        return None;
+    }
+    let bytes_per_px = (bpp / 8) as usize;
+    let x_bytes = x.checked_mul(bytes_per_px)?;
+    let px_end = x_bytes.checked_add(bytes_per_px)?;
+    if px_end > pitch {
+        return None;
+    }
+    let row_off = y.checked_mul(pitch)?;
+    row_off.checked_add(x_bytes)
+}
+
+pub fn fb_pixel_offset_self_test() -> bool {
+    let ok = fb_pixel_offset_checked(10, 2, 1024, 768, 4096, 32) == Some(2 * 4096 + 40);
+    let oob_x = fb_pixel_offset_checked(1024, 0, 1024, 768, 4096, 32).is_none();
+    let oob_y = fb_pixel_offset_checked(0, 768, 1024, 768, 4096, 32).is_none();
+    let bad_bpp = fb_pixel_offset_checked(0, 0, 1024, 768, 4096, 20).is_none();
+    let bad_pitch = fb_pixel_offset_checked(10, 0, 1024, 768, 40, 32).is_none();
+    ok && oob_x && oob_y && bad_bpp && bad_pitch
+}

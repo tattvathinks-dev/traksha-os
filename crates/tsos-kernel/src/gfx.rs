@@ -308,3 +308,38 @@ pub fn gfx_blit_clipped_self_test() -> bool {
     let ok_oob = blit_alpha_clipped(&mut dst, 4, 4, &src, 2, 2, 10, 10, 255).is_none();
     ok_rect && ok_px && ok_oob
 }
+
+
+/// Renders a smooth integer-only horizontal RGB gradient (`0x00RRGGBB`) into `dst`
+/// using `alpha_blend`, with zero floating-point math.
+pub fn fill_gradient_row(dst: &mut [u32], c_start: u32, c_end: u32) {
+    let n = dst.len();
+    if n == 0 {
+        return;
+    }
+    if n == 1 {
+        dst[0] = c_start & 0x00FF_FFFF;
+        return;
+    }
+    let last = n - 1;
+    let mut i = 0;
+    while i < n {
+        let t = ((i * 255) / last) as u8;
+        dst[i] = alpha_blend(c_start, c_end, t);
+        i += 1;
+    }
+}
+
+pub fn gfx_gradient_row_self_test() -> bool {
+    let mut single = [0u32; 1];
+    fill_gradient_row(&mut single, 0x00112233, 0x00DDEEFF);
+    let mut row = [0u32; 5];
+    fill_gradient_row(&mut row, 0x0000_0000, 0x00FF_FFFF);
+    let mut empty: [u32; 0] = [];
+    fill_gradient_row(&mut empty, 0, 0x00FF_FFFF);
+    single[0] == 0x00112233
+        && row[0] == 0x0000_0000
+        && row[4] == 0x00FF_FFFF
+        && row[2] > row[1]
+        && row[3] > row[2]
+}
