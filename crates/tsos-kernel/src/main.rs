@@ -72,16 +72,19 @@ pub extern "C" fn _start() -> ! {
         if let Some(d) = pci_devs.iter().find(|d| hal::x86_64::e1000::is_intel_e1000_pci_id(d.vendor_id, d.device_id)) {
             let bar0_phys = d.read_bar64(0) & !0xFu64;
             if let Some(mmio_ptr) = hal::x86_64::mmio::map_mmio(bar0_phys, 0x1000, &mut mem, profile.hhdm_offset) {
+                pci::enable_bus_master(d);
                 e1000_link_up = unsafe { hal::x86_64::e1000::is_link_up(mmio_ptr as usize) };
                 let mac = unsafe { hal::x86_64::e1000::read_mac(mmio_ptr as usize) };
+                let dma_ok = unsafe { hal::x86_64::e1000::enable_rx_tx_dma(mmio_ptr as usize, &mut mem, profile.hhdm_offset) };
                 let _ = writeln!(
                     serial,
-                    "[NET] Intel e1000 ({:04X}:{:04X}) BAR0={:#x} LINK={} MAC={:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+                    "[NET] Intel e1000 ({:04X}:{:04X}) BAR0={:#x} LINK={} MAC={:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X} DMA={}",
                     d.vendor_id,
                     d.device_id,
                     bar0_phys,
                     if e1000_link_up { "UP" } else { "DOWN" },
-                    mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]
+                    mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
+                    if dma_ok { "RX8/TX8" } else { "FAIL" }
                 );
             } else {
                 let _ = writeln!(

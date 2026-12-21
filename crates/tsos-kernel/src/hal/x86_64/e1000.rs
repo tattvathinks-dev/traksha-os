@@ -1494,3 +1494,47 @@ pub unsafe fn read_mac(mmio_base: usize) -> [u8; 6] {
         ((rah >> 8) & 0xFF) as u8,
     ]
 }
+
+/// Allocates 8-entry legacy RX/TX descriptor rings + 2 KiB RX buffers, programs
+/// `RDBAL`/`TDBAL`, and enables e1000 RX/TX DMA engines (`RCTRL`/`TCTRL`).
+/// # Safety
+/// `mmio_base` must be a valid mapped e1000 BAR0 virtual address and PCI bus-mastering enabled.
+pub unsafe fn enable_rx_tx_dma(
+    mmio_base: usize,
+    mem: &mut crate::memory::AdaptiveMemoryManager,
+    hhdm: u64,
+) -> bool {
+    const DESC_COUNT: usize = 8;
+    const RING_BYTES: u32 = (DESC_COUNT * 16) as u32; // 128-byte aligned
+
+    let (Some(rx_ring_phys), Some(tx_ring_phys)) = (mem.alloc_frame(), mem.alloc_frame()) else {
+        return false;
+    };
+    core::ptr::write_bytes((rx_ring_phys + hhdm) as *mut u8, 0, 4096);
+    core::ptr::write_bytes((tx_ring_phys + hhdm) as *mut u8, 0, 4096);
+
+    let rx_descs = (rx_ring_phys + hhdm) as *mut E1000RxDesc;
+    // Allocate 4 × 4 KiB frames providing 8 × 2 KiB RX packet buffers
+    for pair in 0..4usize {
+        let Some(buf_page) = mem.alloc_frame() else { return false; };
+        core::ptr::write_bytes((buf_page + hhdm) as *mut u8, 0, 4096);
+        let d0 = rx_descs.add(pair * 2);
+        (*d0).buffer_addr = buf_page;
+        let d1 = rx_descs.add(pair * 2 + 1);
+        (*d1).buffer_addr = buf_page + 2048;
+    }
+
+    if !program_rx_ring(mmio_base, rx_ring_phys, RING_BYTES, DESC_COUNT as u32)
+        || !program_tx_ring(mmio_base, tx_ring_phys, RING_BYTES)
+    {
+        return false;
+    }
+
+    // RCTRL: EN (1<<1) | BAM (1<<15) | BSIZE=2048 (0) | SECRC (1<<26)
+    let rctrl: u32 = (1 << 1) | (1 << 15) | (1 << 26);
+    // TCTRL: EN (1<<1) | PSP (1<<3) | CT=0x10<<4 | COLD=0x40<<12
+    let tctrl: u32 = (1 << 1) | (1 << 3) | (0x10 << 4) | (0x40 << 12);
+    core::ptr::write_volatile((mmio_base + E1000_REG_RCTRL) as *mut u32, rctrl);
+    core::ptr::write_volatile((mmio_base + E1000_REG_TCTRL) as *mut u32, tctrl);
+    true
+}
