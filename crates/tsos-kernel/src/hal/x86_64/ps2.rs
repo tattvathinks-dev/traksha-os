@@ -139,13 +139,16 @@ pub fn poll_all() -> Option<u8> {
 }
 
 pub fn try_read_byte() -> Option<u8> {
-    let status = unsafe { inb(0x64) };
-    if (status & 0x01) == 0 {
-        return None;
-    }
-    if (status & 0x20) != 0 {
+    let mut status = unsafe { inb(0x64) };
+    for _ in 0..8 {
+        if (status & 0x21) != 0x21 {
+            break;
+        }
         let aux = unsafe { inb(0x60) };
         let _ = feed_aux_byte(aux);
+        status = unsafe { inb(0x64) };
+    }
+    if (status & 0x01) == 0 || (status & 0x20) != 0 {
         return None;
     }
 
