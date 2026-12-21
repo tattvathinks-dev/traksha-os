@@ -683,3 +683,15 @@ pub fn font_char_fit_self_test() -> bool {
         && font_fits_width_chars(5, 8) == 0
         && font_fits_width_chars(800, 0) == 0
 }
+
+
+/// Computes total pixel height for `lines` rows of height `line_h`, or `None` on overflow.
+pub fn font_text_height_px(lines: u32, line_h: u32) -> Option<u32> {
+    lines.checked_mul(line_h)
+}
+
+pub fn font_text_height_self_test() -> bool {
+    font_text_height_px(0, 16) == Some(0)
+        && font_text_height_px(25, 16) == Some(400)
+        && font_text_height_px(u32::MAX, 2).is_none()
+}

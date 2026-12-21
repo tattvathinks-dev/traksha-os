@@ -883,3 +883,16 @@ pub fn ahci_port_mask_self_test() -> bool {
         && !ahci_port_bit_is_implemented(0b0000_0101, 1)
         && !ahci_port_bit_is_implemented(0xFFFF_FFFF, 32)
 }
+
+
+/// Returns `true` for the standard AHCI SATA drive signature (`0x0000_0101`).
+pub fn ahci_sata_sig_is_ata(sig: u32) -> bool {
+    sig == 0x0000_0101
+}
+
+pub fn ahci_sata_sig_self_test() -> bool {
+    ahci_sata_sig_is_ata(0x0000_0101)
+        && !ahci_sata_sig_is_ata(0xEB14_0101)
+        && !ahci_sata_sig_is_ata(0xC33C_0101)
+        && !ahci_sata_sig_is_ata(0)
+}

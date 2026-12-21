@@ -223,3 +223,16 @@ pub fn mmio_range_align_self_test() -> bool {
         && !mmio_is_page_aligned_range(0xFE00_0000, 0x0500)
         && !mmio_is_page_aligned_range(u64::MAX - 0xFFF, 0x2000)
 }
+
+
+/// Returns `true` when bit 63 (Execute-Disable / NX) is set in an x86_64 page-table entry.
+pub fn mmio_is_nx_set(pte: u64) -> bool {
+    (pte & (1u64 << 63)) != 0
+}
+
+pub fn mmio_nx_bit_self_test() -> bool {
+    mmio_is_nx_set(1u64 << 63)
+        && mmio_is_nx_set(0x8000_0000_FE00_001B)
+        && !mmio_is_nx_set(0x0000_0000_FE00_001B)
+        && !mmio_is_nx_set(0)
+}

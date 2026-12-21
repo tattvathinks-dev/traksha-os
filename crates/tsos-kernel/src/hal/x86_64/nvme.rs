@@ -579,3 +579,16 @@ pub fn nvme_admin_ro_self_test() -> bool {
         && !nvme_is_allowed_admin_ro_opcode(0x84)
         && !nvme_is_allowed_admin_ro_opcode(0x10)
 }
+
+
+/// Strict read-only NVM I/O opcode allowlist — permits `0x02` (READ) only.
+pub fn nvme_is_allowed_io_ro_opcode(opcode: u8) -> bool {
+    opcode == 0x02
+}
+
+pub fn nvme_io_ro_self_test() -> bool {
+    nvme_is_allowed_io_ro_opcode(0x02)
+        && !nvme_is_allowed_io_ro_opcode(0x01)
+        && !nvme_is_allowed_io_ro_opcode(0x00)
+        && !nvme_is_allowed_io_ro_opcode(0x09)
+}
