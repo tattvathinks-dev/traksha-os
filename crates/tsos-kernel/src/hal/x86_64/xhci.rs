@@ -731,24 +731,22 @@ pub fn init_and_noop<W: Write>(
                                 } else {
                                     let _ = writeln!(out, "  [USB KBD] Interrupt IN armed (waiting for key)");
                                 }
-                                unsafe {
-                                    let next_evt_slot = if (ir_dw3 & 1) == 1 { 9usize } else { 8usize };
-                                    LIVE_HID = LiveHidState {
-                                        cap_base: cap_base as usize,
-                                        dboff,
-                                        slot_id: slot_id as u8,
-                                        dci: dci as u8,
-                                        intr_ring: intr_ring as usize,
-                                        intr_phys,
-                                        evt_trb: evt_trb as usize,
-                                        evt_phys,
-                                        ir0: ir0 as usize,
-                                        evt_slot: next_evt_slot,
-                                        trb_cycle: 1,
-                                        is_hid_mouse,
-                                    };
-                                    LIVE_HID_READY.store(true, core::sync::atomic::Ordering::Release);
-                                }
+                                let next_evt_slot = if (ir_dw3 & 1) == 1 { 9usize } else { 8usize };
+                                LIVE_HID = LiveHidState {
+                                    cap_base: cap_base as usize,
+                                    dboff,
+                                    slot_id: slot_id as u8,
+                                    dci: dci as u8,
+                                    intr_ring: intr_ring as usize,
+                                    intr_phys,
+                                    evt_trb: evt_trb as usize,
+                                    evt_phys,
+                                    ir0: ir0 as usize,
+                                    evt_slot: next_evt_slot,
+                                    trb_cycle: 1,
+                                    is_hid_mouse,
+                                };
+                                LIVE_HID_READY.store(true, core::sync::atomic::Ordering::Release);
                             }
                         }
                     }
@@ -1075,7 +1073,7 @@ pub fn poll_live_hid() {
         return;
     }
     unsafe {
-        let s = &mut LIVE_HID;
+        let s = &mut *(&raw mut LIVE_HID);
         let evt_ptr = s.evt_trb as *mut u32;
         let dw3 = evt_ptr.add(s.evt_slot * 4 + 3).read_volatile();
         if (dw3 & 1) == 0 {
