@@ -255,3 +255,18 @@ pub fn runtime_cap_subset_self_test() -> bool {
         && runtime_cap_subset_ok(0b111, 0)
         && !runtime_cap_subset_ok(0b011, 0b100)
 }
+
+
+/// Returns `true` when `vec` is an architectural x86_64 CPU exception vector (`0..=31`).
+pub fn runtime_is_user_exception_vector(vec: u8) -> bool {
+    vec < 32
+}
+
+pub fn runtime_exc_vec_self_test() -> bool {
+    runtime_is_user_exception_vector(0)
+        && runtime_is_user_exception_vector(13)
+        && runtime_is_user_exception_vector(14)
+        && runtime_is_user_exception_vector(31)
+        && !runtime_is_user_exception_vector(32)
+        && !runtime_is_user_exception_vector(255)
+}

@@ -358,3 +358,15 @@ pub fn gfx_luma_self_test() -> bool {
         && gfx_rgb_luma_u8(0x00FF_FFFF) == 255
         && gfx_rgb_luma_u8(0x0000_FF00) > gfx_rgb_luma_u8(0x0000_00FF)
 }
+
+
+/// Packs 8-bit channels into a `0xAARRGGBB` pixel value.
+pub fn gfx_pack_argb(a: u8, r: u8, g: u8, b: u8) -> u32 {
+    ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
+}
+
+pub fn gfx_pack_argb_self_test() -> bool {
+    gfx_pack_argb(0xFF, 0x11, 0x22, 0x33) == 0xFF11_2233
+        && gfx_pack_argb(0x00, 0x00, 0x00, 0x00) == 0x0000_0000
+        && gfx_pack_argb(0x80, 0xFF, 0x00, 0xAA) == 0x80FF_00AA
+}

@@ -559,3 +559,21 @@ pub fn fb_aspect_ratio_self_test() -> bool {
         && fb_aspect_ratio_simplified(1024, 768) == Some((4, 3))
         && fb_aspect_ratio_simplified(0, 720).is_none()
 }
+
+
+/// Computes the byte stride for a scanline of `width` pixels at `bpp` (`16`, `24`, or `32`).
+pub fn fb_stride_bytes_checked(width: u32, bpp: u32) -> Option<usize> {
+    if !matches!(bpp, 16 | 24 | 32) {
+        return None;
+    }
+    let bytes_per_px = (bpp / 8) as usize;
+    (width as usize).checked_mul(bytes_per_px)
+}
+
+pub fn fb_stride_bytes_self_test() -> bool {
+    fb_stride_bytes_checked(1920, 32) == Some(7680)
+        && fb_stride_bytes_checked(1280, 24) == Some(3840)
+        && fb_stride_bytes_checked(800, 16) == Some(1600)
+        && fb_stride_bytes_checked(1920, 8).is_none()
+        && fb_stride_bytes_checked(0, 32) == Some(0)
+}

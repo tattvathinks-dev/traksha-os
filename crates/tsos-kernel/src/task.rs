@@ -376,3 +376,17 @@ pub fn task_stack_align_self_test() -> bool {
         && !task_is_valid_stack_top(0x0000_0000_0040_0000)
         && !task_is_valid_stack_top(0)
 }
+
+
+/// Returns `true` when `tid` is a valid non-zero task ID strictly below `max_tids`.
+pub fn task_is_valid_tid(tid: u32, max_tids: u32) -> bool {
+    tid > 0 && tid < max_tids
+}
+
+pub fn task_tid_bounds_self_test() -> bool {
+    task_is_valid_tid(1, 64)
+        && task_is_valid_tid(63, 64)
+        && !task_is_valid_tid(0, 64)
+        && !task_is_valid_tid(64, 64)
+        && !task_is_valid_tid(1, 0)
+}
