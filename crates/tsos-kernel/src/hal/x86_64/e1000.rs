@@ -1962,3 +1962,231 @@ pub fn live_state() -> Option<LiveNetState> {
         gw_mac: [gl[0], gl[1], gl[2], gl[3], gh[0], gh[1]],
     })
 }
+
+/// Computes RFC 793 TCP checksum over IPv4 pseudo-header + TCP segment.
+fn tcp_checksum(src_ip: [u8; 4], dst_ip: [u8; 4], tcp: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    sum += u16::from_be_bytes([src_ip[0], src_ip[1]]) as u32;
+    sum += u16::from_be_bytes([src_ip[2], src_ip[3]]) as u32;
+    sum += u16::from_be_bytes([dst_ip[0], dst_ip[1]]) as u32;
+    sum += u16::from_be_bytes([dst_ip[2], dst_ip[3]]) as u32;
+    sum += 6u32; // IPPROTO_TCP
+    sum += tcp.len() as u32;
+    let mut i = 0usize;
+    while i < tcp.len() {
+        let w = if i + 1 < tcp.len() {
+            u16::from_be_bytes([tcp[i], tcp[i + 1]])
+        } else {
+            (tcp[i] as u16) << 8
+        };
+        sum += w as u32;
+        i += 2;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn send_tcp_seg(
+    mmio_base: usize,
+    tx_ring_phys: u64,
+    tx_phys: u64,
+    hhdm: u64,
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    src_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    src_port: u16,
+    dst_port: u16,
+    seq: u32,
+    ack: u32,
+    flags: u8,
+    payload: &[u8],
+) {
+    let tcp_len = 20 + payload.len();
+    let ip_len = 20 + tcp_len;
+    let frame_len = 14 + ip_len;
+    let buf = core::slice::from_raw_parts_mut((tx_phys + hhdm) as *mut u8, 1024);
+    buf[..frame_len].fill(0);
+
+    // Ethernet
+    buf[0..6].copy_from_slice(&dst_mac);
+    buf[6..12].copy_from_slice(&src_mac);
+    buf[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
+    // IPv4
+    buf[14] = 0x45;
+    buf[16..18].copy_from_slice(&(ip_len as u16).to_be_bytes());
+    buf[18..20].copy_from_slice(&(seq as u16).to_be_bytes());
+    buf[22] = 64;
+    buf[23] = 6; // TCP
+    buf[26..30].copy_from_slice(&src_ip);
+    buf[30..34].copy_from_slice(&dst_ip);
+    let ip_ck = ipv4_hdr_checksum(&buf[14..34]);
+    buf[24..26].copy_from_slice(&ip_ck.to_be_bytes());
+    // TCP
+    buf[34..36].copy_from_slice(&src_port.to_be_bytes());
+    buf[36..38].copy_from_slice(&dst_port.to_be_bytes());
+    buf[38..42].copy_from_slice(&seq.to_be_bytes());
+    buf[42..46].copy_from_slice(&ack.to_be_bytes());
+    buf[46] = 0x50; // data offset = 5 (20 bytes)
+    buf[47] = flags;
+    buf[48..50].copy_from_slice(&4096u16.to_be_bytes()); // window
+    if !payload.is_empty() {
+        buf[54..54 + payload.len()].copy_from_slice(payload);
+    }
+    let tck = tcp_checksum(src_ip, dst_ip, &buf[34..34 + tcp_len]);
+    buf[50..52].copy_from_slice(&tck.to_be_bytes());
+
+    tx_submit(mmio_base, tx_ring_phys, hhdm, tx_phys, frame_len);
+}
+
+/// Performs a live TCP/80 HTTP/1.0 GET request over the `e1000` DMA ring.
+/// Returns `Some(bytes_written)` into `out` when a response is received.
+/// # Safety
+/// `enable_rx_tx_dma()` must have succeeded and `mmio_base` must be mapped BAR0.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn http_get_live(
+    mmio_base: usize,
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    src_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    host: &str,
+    path: &str,
+    out: &mut [u8],
+    mem: &mut crate::memory::AdaptiveMemoryManager,
+    hhdm: u64,
+) -> Option<usize> {
+    let rx_ring_phys = E1000_RX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    let tx_ring_phys = E1000_TX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    if rx_ring_phys == 0 || tx_ring_phys == 0 || out.is_empty() {
+        return None;
+    }
+    let rx_descs = (rx_ring_phys + hhdm) as *mut E1000RxDesc;
+    let tx_phys = mem.alloc_frame()?;
+    let src_port: u16 = 49500;
+    let dst_port: u16 = 80;
+    let mut seq: u32 = 0x1000_0001;
+
+    // Use 4 non-overlapping 1 KiB slots inside the 4 KiB page so back-to-back DMA reads never collide.
+    let mut tx_slot = 0u64;
+    let mut next_tx = || -> u64 {
+        let addr = tx_phys + (tx_slot % 4) * 1024;
+        tx_slot = tx_slot.wrapping_add(1);
+        addr
+    };
+
+    // 1) SYN
+    let syn_buf = next_tx();
+    send_tcp_seg(mmio_base, tx_ring_phys, syn_buf, hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, 0, 0x02, &[]);
+
+    let mut srv_ack: Option<u32> = None;
+    for _ in 0..80_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 { continue; }
+            let len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            if len >= 54 && len <= 2048 {
+                let rx = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, len);
+                if u16::from_be_bytes([rx[12], rx[13]]) == 0x0800 && rx[23] == 6 {
+                    let ihl = ((rx[14] & 0x0F) as usize) * 4;
+                    let toff = 14 + ihl;
+                    if len >= toff + 20 {
+                        let r_sport = u16::from_be_bytes([rx[toff], rx[toff + 1]]);
+                        let r_dport = u16::from_be_bytes([rx[toff + 2], rx[toff + 3]]);
+                        let flags = rx[toff + 13];
+                        if r_sport == dst_port && r_dport == src_port && (flags & 0x12) == 0x12 {
+                            let sseq = u32::from_be_bytes([rx[toff + 4], rx[toff + 5], rx[toff + 6], rx[toff + 7]]);
+                            srv_ack = Some(sseq.wrapping_add(1));
+                        }
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+            if srv_ack.is_some() { break; }
+        }
+        if srv_ack.is_some() { break; }
+        core::hint::spin_loop();
+    }
+
+    let mut ack = srv_ack?;
+    seq = seq.wrapping_add(1);
+
+    // 2) ACK handshake
+    let ack_buf = next_tx();
+    send_tcp_seg(mmio_base, tx_ring_phys, ack_buf, hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+
+    // 3) Send HTTP/1.0 GET request (PSH | ACK)
+    let mut req = [0u8; 256];
+    let mut rpos = 0usize;
+    for part in ["GET ", path, " HTTP/1.0\r\nHost: ", host, "\r\nConnection: close\r\n\r\n"] {
+        let pb = part.as_bytes();
+        if rpos + pb.len() > req.len() { return None; }
+        req[rpos..rpos + pb.len()].copy_from_slice(pb);
+        rpos += pb.len();
+    }
+    let get_buf = next_tx();
+    send_tcp_seg(mmio_base, tx_ring_phys, get_buf, hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x18, &req[..rpos]);
+    seq = seq.wrapping_add(rpos as u32);
+
+    // 4) Collect response payload until FIN or buffer full
+    let mut total = 0usize;
+    let mut got_data = false;
+    for _ in 0..120_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 { continue; }
+            let len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            let mut done = false;
+            if len >= 54 && len <= 2048 {
+                let rx = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, len);
+                if u16::from_be_bytes([rx[12], rx[13]]) == 0x0800 && rx[23] == 6 {
+                    let ip_total = u16::from_be_bytes([rx[16], rx[17]]) as usize;
+                    let ihl = ((rx[14] & 0x0F) as usize) * 4;
+                    let toff = 14 + ihl;
+                    if len >= toff + 20 && 14 + ip_total <= len {
+                        let r_sport = u16::from_be_bytes([rx[toff], rx[toff + 1]]);
+                        let r_dport = u16::from_be_bytes([rx[toff + 2], rx[toff + 3]]);
+                        if r_sport == dst_port && r_dport == src_port {
+                            let sseq = u32::from_be_bytes([rx[toff + 4], rx[toff + 5], rx[toff + 6], rx[toff + 7]]);
+                            let doff = ((rx[toff + 12] >> 4) as usize) * 4;
+                            let flags = rx[toff + 13];
+                            let p_start = toff + doff;
+                            let p_end = 14 + ip_total;
+                            if p_end >= p_start && p_start <= len {
+                                let plen = p_end - p_start;
+                                if plen > 0 && sseq == ack {
+                                    let copy_n = core::cmp::min(plen, out.len() - total);
+                                    out[total..total + copy_n].copy_from_slice(&rx[p_start..p_start + copy_n]);
+                                    total += copy_n;
+                                    ack = ack.wrapping_add(plen as u32);
+                                    got_data = true;
+                                    let dack_buf = next_tx(); send_tcp_seg(mmio_base, tx_ring_phys, dack_buf, hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+                                }
+                                if (flags & 0x01) != 0 && sseq == ack {
+                                    ack = ack.wrapping_add(1);
+                                    let fin_buf = next_tx(); send_tcp_seg(mmio_base, tx_ring_phys, fin_buf, hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x11, &[]);
+                                    done = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+            if done || total >= out.len() {
+                return if got_data { Some(total) } else { None };
+            }
+        }
+        core::hint::spin_loop();
+    }
+    if got_data { Some(total) } else { None }
+}
