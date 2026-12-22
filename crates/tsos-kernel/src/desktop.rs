@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v20.0.1";
+    let status_right = "x86_64  |  v20.1.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -203,6 +203,13 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let net_x = nx_bar - net_w - 28;
     fill_round_rect_aa(&mut bar, net_x - 8, 6, net_w + 16, 22, 7, if net_up { 0x06_4E_3B } else { 0x33_41_55 }, 200);
     font::draw_text(&mut bar, net_x, 8, net_txt, if net_up { 0x34_D3_99 } else { 0x94_A3_B8 });
+
+    let v_locked = crate::vault::is_locked();
+    let v_txt = if v_locked { "VAULT LOCK" } else { "VAULT OPEN" };
+    let v_w = font::measure_text(v_txt) as isize;
+    let v_x = net_x - v_w - 28;
+    fill_round_rect_aa(&mut bar, v_x - 8, 6, v_w + 16, 22, 7, if v_locked { 0x78_35_0F } else { 0x33_41_55 }, 210);
+    font::draw_text(&mut bar, v_x, 8, v_txt, if v_locked { 0xFB_BF_24 } else { 0x94_A3_B8 });
     bar.dirty.include(0, 0, cw, BAR_H);
     bar.present_dirty(fb, w, h, stride);
 
