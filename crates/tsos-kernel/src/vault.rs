@@ -360,6 +360,7 @@ static CAND_ID_LOCKED: AtomicBool = AtomicBool::new(false);
 
 pub fn set_candidate_id(raw: &str) -> Option<usize> {
     if CAND_ID_LOCKED.load(Ordering::Acquire) {
+        DENY_COUNT.fetch_add(1, Ordering::Relaxed);
         return None;
     }
     let mut n = 0usize;
@@ -392,4 +393,12 @@ pub fn get_candidate_id(out: &mut [u8; CAND_ID_CAP]) -> usize {
         i += 1;
     }
     n
+}
+
+pub fn is_paper_loaded() -> bool {
+    LIVE_PAPER_READY.load(Ordering::Acquire)
+}
+
+pub fn is_candidate_id_locked() -> bool {
+    CAND_ID_LOCKED.load(Ordering::Acquire)
 }
