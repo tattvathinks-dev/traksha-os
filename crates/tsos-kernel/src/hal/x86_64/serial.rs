@@ -15,11 +15,26 @@ unsafe fn inb(port: u16) -> u8 {
     val
 }
 
+use core::sync::atomic::{AtomicBool, Ordering};
+
+static SERIAL_PRESENT: AtomicBool = AtomicBool::new(false);
+
 pub struct SerialPort;
 
 impl SerialPort {
     pub fn init() {
         unsafe {
+            // Probe for a real 16550A UART using scratchpad register (COM1 + 7)
+            // so laptops without COM1 never hang or flood 0xFF into the input loop.
+            outb(COM1 + 7, 0xA5);
+            let a = inb(COM1 + 7);
+            outb(COM1 + 7, 0x5A);
+            let b = inb(COM1 + 7);
+            let lsr = inb(COM1 + 5);
+            if a != 0xA5 || b != 0x5A || lsr == 0xFF {
+                SERIAL_PRESENT.store(false, Ordering::Release);
+                return;
+            }
             outb(COM1 + 1, 0x00);
             outb(COM1 + 3, 0x80);
             outb(COM1 + 0, 0x03);
@@ -27,19 +42,37 @@ impl SerialPort {
             outb(COM1 + 3, 0x03);
             outb(COM1 + 2, 0xC7);
             outb(COM1 + 4, 0x0B);
+            SERIAL_PRESENT.store(true, Ordering::Release);
         }
     }
 
     pub fn write_byte(byte: u8) {
+        if !SERIAL_PRESENT.load(Ordering::Acquire) {
+            return;
+        }
         unsafe {
-            while (inb(COM1 + 5) & 0x20) == 0 {}
+            let mut spins = 0u32;
+            while (inb(COM1 + 5) & 0x20) == 0 {
+                spins += 1;
+                if spins >= 4096 {
+                    return;
+                }
+                core::hint::spin_loop();
+            }
             outb(COM1, byte);
         }
     }
 
     pub fn try_read_byte() -> Option<u8> {
+        if !SERIAL_PRESENT.load(Ordering::Acquire) {
+            return None;
+        }
         unsafe {
-            if (inb(COM1 + 5) & 0x01) != 0 {
+            let lsr = inb(COM1 + 5);
+            if lsr == 0xFF {
+                return None;
+            }
+            if (lsr & 0x01) != 0 {
                 Some(inb(COM1))
             } else {
                 None

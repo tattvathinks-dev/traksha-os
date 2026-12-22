@@ -42,7 +42,9 @@ pub struct DateTime {
 
 pub fn now_utc() -> DateTime {
     // Wait until CMOS is not updating
-    while update_in_progress() {
+    let mut uip_spins = 0u32;
+    while update_in_progress() && uip_spins < 200_000 {
+        uip_spins += 1;
         core::hint::spin_loop();
     }
 
