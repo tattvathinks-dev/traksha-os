@@ -356,8 +356,12 @@ pub fn live_paper_hash_prefix(out: &mut [u8; 16]) -> bool {
 const CAND_ID_CAP: usize = 16;
 static CAND_ID_BUF: [core::sync::atomic::AtomicU8; CAND_ID_CAP] = [ZERO_BYTE; CAND_ID_CAP];
 static CAND_ID_LEN: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static CAND_ID_LOCKED: AtomicBool = AtomicBool::new(false);
 
-pub fn set_candidate_id(raw: &str) -> usize {
+pub fn set_candidate_id(raw: &str) -> Option<usize> {
+    if CAND_ID_LOCKED.load(Ordering::Acquire) {
+        return None;
+    }
     let mut n = 0usize;
     for b in raw.bytes() {
         if n >= CAND_ID_CAP {
@@ -374,7 +378,10 @@ pub fn set_candidate_id(raw: &str) -> usize {
         }
     }
     CAND_ID_LEN.store(n, Ordering::Release);
-    n
+    if n > 0 && is_locked() {
+        CAND_ID_LOCKED.store(true, Ordering::Release);
+    }
+    Some(n)
 }
 
 pub fn get_candidate_id(out: &mut [u8; CAND_ID_CAP]) -> usize {
