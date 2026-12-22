@@ -21,6 +21,7 @@ mod scheduler;
 mod shell;
 mod task;
 mod usermode;
+mod vault;
 mod vfs;
 
 use core::fmt::Write;
