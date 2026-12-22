@@ -230,7 +230,11 @@ pub fn exam_snapshot() -> ExamSnapshot {
 }
 
 pub fn select_answer(choice: u8) -> bool {
-    if EXAM_SUBMITTED.load(Ordering::Acquire) || !(1..=4).contains(&choice) {
+    if EXAM_SUBMITTED.load(Ordering::Acquire) {
+        DENY_COUNT.fetch_add(1, Ordering::Relaxed);
+        return false;
+    }
+    if !(1..=4).contains(&choice) {
         return false;
     }
     match (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % EXAM_QUESTIONS.len() {
