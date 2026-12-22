@@ -1123,7 +1123,8 @@ pub fn run_shell(
                         let mut resp = [0u8; 1024];
                         match unsafe { crate::hal::x86_64::e1000::http_get_live_port(st.mmio_base, st.mac, st.gw_mac, st.ip, target, 8080, "exam.local", "/exam.txt", &mut resp, mem, profile.hhdm_offset) } {
                             Some(n) => {
-                                let dig = crate::vault::sha256(&resp[..n]);
+                                let (dig, stored_n) = crate::vault::store_fetched_paper(&resp[..n]);
+                                let _ = writeln!(serial, "[EXAM-PAPER] STORED={} B", stored_n);
                                 let mut hex = [0u8; 64];
                                 crate::vault::format_hex(&dig, &mut hex);
                                 let hs = core::str::from_utf8(&hex).unwrap_or("");
@@ -1188,6 +1189,18 @@ pub fn run_shell(
                         }
                     } else {
                         let _ = writeln!(serial, "[EXAM-UPLOAD] No live e1000 interface");
+                    }
+                } else if arg == "paper" {
+                    let mut pbuf = [0u8; 256];
+                    if let Some((plen, phash)) = crate::vault::read_live_paper(&mut pbuf) {
+                        let mut hbuf = [0u8; 64];
+                        crate::vault::format_hex(&phash, &mut hbuf);
+                        let hstr = core::str::from_utf8(&hbuf).unwrap_or("err");
+                        let pstr = core::str::from_utf8(&pbuf[..plen]).unwrap_or("<bin>");
+                        let _ = writeln!(serial, "[EXAM-PAPER] {} B | SHA256={}", plen, hstr);
+                        let _ = writeln!(serial, "{}", pstr.trim());
+                    } else {
+                        let _ = writeln!(serial, "[EXAM-PAPER] NONE (run: exam fetch [ip])");
                     }
                 } else if arg == "usbcheck" {
                     let hid_ok = crate::vault::allow_usb_class(0x03);

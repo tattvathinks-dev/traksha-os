@@ -272,3 +272,63 @@ pub fn submit_exam(version: &str) -> [u8; 32] {
     }
     sha256(&payload[..pos])
 }
+
+const PAPER_CAP: usize = 256;
+#[allow(clippy::declare_interior_mutable_const)]
+const ZERO_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static LIVE_PAPER_BUF: [core::sync::atomic::AtomicU8; PAPER_CAP] = [ZERO_BYTE; PAPER_CAP];
+static LIVE_PAPER_LEN: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static LIVE_PAPER_HASH: [core::sync::atomic::AtomicU8; 32] = [ZERO_BYTE; 32];
+static LIVE_PAPER_READY: AtomicBool = AtomicBool::new(false);
+
+fn strip_http_headers(raw: &[u8]) -> &[u8] {
+    if raw.len() >= 4 {
+        let mut i = 0;
+        while i + 3 < raw.len() {
+            if raw[i] == b'\r' && raw[i + 1] == b'\n' && raw[i + 2] == b'\r' && raw[i + 3] == b'\n' {
+                return &raw[i + 4..];
+            }
+            i += 1;
+        }
+    }
+    raw
+}
+
+pub fn store_fetched_paper(raw: &[u8]) -> ([u8; 32], usize) {
+    let body = strip_http_headers(raw);
+    let n = if body.len() > PAPER_CAP { PAPER_CAP } else { body.len() };
+    let mut i = 0;
+    while i < n {
+        LIVE_PAPER_BUF[i].store(body[i], Ordering::Relaxed);
+        i += 1;
+    }
+    LIVE_PAPER_LEN.store(n, Ordering::Relaxed);
+    let digest = sha256(body);
+    let mut j = 0;
+    while j < 32 {
+        LIVE_PAPER_HASH[j].store(digest[j], Ordering::Relaxed);
+        j += 1;
+    }
+    LIVE_PAPER_READY.store(true, Ordering::Release);
+    (digest, n)
+}
+
+pub fn read_live_paper(out: &mut [u8]) -> Option<(usize, [u8; 32])> {
+    if !LIVE_PAPER_READY.load(Ordering::Acquire) {
+        return None;
+    }
+    let len = LIVE_PAPER_LEN.load(Ordering::Relaxed);
+    let n = if len > out.len() { out.len() } else { len };
+    let mut i = 0;
+    while i < n {
+        out[i] = LIVE_PAPER_BUF[i].load(Ordering::Relaxed);
+        i += 1;
+    }
+    let mut hash = [0u8; 32];
+    let mut j = 0;
+    while j < 32 {
+        hash[j] = LIVE_PAPER_HASH[j].load(Ordering::Relaxed);
+        j += 1;
+    }
+    Some((n, hash))
+}
