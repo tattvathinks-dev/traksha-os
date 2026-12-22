@@ -2086,7 +2086,8 @@ pub unsafe fn http_get_live_port(
     }
     let rx_descs = (rx_ring_phys + hhdm) as *mut E1000RxDesc;
     let tx_phys = mem.alloc_frame()?;
-    let src_port: u16 = 49500;
+    static E1000_TCP_PORT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(49500);
+    let src_port: u16 = E1000_TCP_PORT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     let mut seq: u32 = 0x1000_0001;
 
     // Use 4 non-overlapping 1 KiB slots inside the 4 KiB page so back-to-back DMA reads never collide.
