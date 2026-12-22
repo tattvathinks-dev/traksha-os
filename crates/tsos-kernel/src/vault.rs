@@ -352,3 +352,37 @@ pub fn live_paper_hash_prefix(out: &mut [u8; 16]) -> bool {
     }
     true
 }
+
+const CAND_ID_CAP: usize = 16;
+static CAND_ID_BUF: [core::sync::atomic::AtomicU8; CAND_ID_CAP] = [ZERO_BYTE; CAND_ID_CAP];
+static CAND_ID_LEN: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+pub fn set_candidate_id(raw: &str) -> usize {
+    let mut n = 0usize;
+    for b in raw.bytes() {
+        if n >= CAND_ID_CAP {
+            break;
+        }
+        let ok = (b >= b'A' && b <= b'Z')
+            || (b >= b'a' && b <= b'z')
+            || (b >= b'0' && b <= b'9')
+            || b == b'-'
+            || b == b'_';
+        if ok {
+            CAND_ID_BUF[n].store(b, Ordering::Relaxed);
+            n += 1;
+        }
+    }
+    CAND_ID_LEN.store(n, Ordering::Release);
+    n
+}
+
+pub fn get_candidate_id(out: &mut [u8; CAND_ID_CAP]) -> usize {
+    let n = CAND_ID_LEN.load(Ordering::Acquire);
+    let mut i = 0;
+    while i < n && i < CAND_ID_CAP {
+        out[i] = CAND_ID_BUF[i].load(Ordering::Relaxed);
+        i += 1;
+    }
+    n
+}
