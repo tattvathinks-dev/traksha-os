@@ -160,3 +160,115 @@ pub fn format_hex(digest: &[u8; 32], out: &mut [u8; 64]) {
         out[i * 2 + 1] = HEX[(b & 0x0F) as usize];
     }
 }
+
+static KIOSK_ACTIVE: AtomicBool = AtomicBool::new(false);
+static EXAM_SUBMITTED: AtomicBool = AtomicBool::new(false);
+static EXAM_Q_INDEX: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static EXAM_ANS_0: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static EXAM_ANS_1: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static EXAM_ANS_2: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+#[derive(Clone, Copy, Debug)]
+pub struct ExamSnapshot {
+    pub active: bool,
+    pub submitted: bool,
+    pub q_idx: usize,
+    pub answers: [u8; 3],
+}
+
+pub const EXAM_QUESTIONS: [(&str, [&str; 4]); 3] = [
+    (
+        "Q1. What is the time complexity of binary search?",
+        ["A) O(n)", "B) O(log n)", "C) O(n log n)", "D) O(1)"],
+    ),
+    (
+        "Q2. Which protocol resolves IPv4 to MAC address?",
+        ["A) DNS", "B) HTTP", "C) ARP", "D) ICMP"],
+    ),
+    (
+        "Q3. Which SHA-256 output size is standard?",
+        ["A) 128 bits", "B) 160 bits", "C) 256 bits", "D) 512 bits"],
+    ),
+];
+
+/// Returns `true` if a USB interface class is permitted under current Exam Vault policy.
+/// When locked, USB Mass Storage (class `0x08`) is blocked and counted as a tamper deny.
+pub fn allow_usb_class(usb_class: u8) -> bool {
+    if !EXAM_LOCKED.load(Ordering::Acquire) {
+        return true;
+    }
+    if usb_class == 0x08 {
+        DENY_COUNT.fetch_add(1, Ordering::Relaxed);
+        false
+    } else {
+        true
+    }
+}
+
+/// Locks Vault Mode and activates the distraction-free Exam Kiosk UI.
+pub fn start_kiosk(server_ip: [u8; 4], ts_sec: u64) -> bool {
+    let newly = lock_exam(server_ip, ts_sec);
+    KIOSK_ACTIVE.store(true, Ordering::Release);
+    newly
+}
+
+pub fn is_kiosk_active() -> bool {
+    KIOSK_ACTIVE.load(Ordering::Acquire)
+}
+
+pub fn exam_snapshot() -> ExamSnapshot {
+    ExamSnapshot {
+        active: KIOSK_ACTIVE.load(Ordering::Acquire),
+        submitted: EXAM_SUBMITTED.load(Ordering::Acquire),
+        q_idx: (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % EXAM_QUESTIONS.len(),
+        answers: [
+            EXAM_ANS_0.load(Ordering::Relaxed),
+            EXAM_ANS_1.load(Ordering::Relaxed),
+            EXAM_ANS_2.load(Ordering::Relaxed),
+        ],
+    }
+}
+
+pub fn select_answer(choice: u8) -> bool {
+    if EXAM_SUBMITTED.load(Ordering::Acquire) || !(1..=4).contains(&choice) {
+        return false;
+    }
+    match (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % EXAM_QUESTIONS.len() {
+        0 => EXAM_ANS_0.store(choice, Ordering::Release),
+        1 => EXAM_ANS_1.store(choice, Ordering::Release),
+        _ => EXAM_ANS_2.store(choice, Ordering::Release),
+    }
+    true
+}
+
+pub fn move_question(delta: isize) -> usize {
+    let cur = (EXAM_Q_INDEX.load(Ordering::Relaxed) as isize) % (EXAM_QUESTIONS.len() as isize);
+    let n = EXAM_QUESTIONS.len() as isize;
+    let next = (cur + delta).rem_euclid(n) as u8;
+    EXAM_Q_INDEX.store(next, Ordering::Release);
+    next as usize
+}
+
+/// Freezes candidate answers and returns a FIPS 180-4 SHA-256 receipt binding Vault state + answers.
+pub fn submit_exam(version: &str) -> [u8; 32] {
+    EXAM_SUBMITTED.store(true, Ordering::Release);
+    let st = status();
+    let ex = exam_snapshot();
+    let mut payload = [0u8; 128];
+    let mut pos = 0usize;
+    for chunk in [b"TSOS-EXAM-SUBMIT-V1|".as_slice(), version.as_bytes()] {
+        let n = core::cmp::min(chunk.len(), payload.len() - pos);
+        payload[pos..pos + n].copy_from_slice(&chunk[..n]);
+        pos += n;
+    }
+    if pos + 21 <= payload.len() {
+        payload[pos] = if st.locked { 1 } else { 0 };
+        payload[pos + 1] = if st.storage_ro { 1 } else { 0 };
+        payload[pos + 2..pos + 6].copy_from_slice(&st.allowed_ip);
+        payload[pos + 6..pos + 10].copy_from_slice(&st.denies.to_be_bytes());
+        payload[pos + 10..pos + 18].copy_from_slice(&st.lock_ts_sec.to_be_bytes());
+        payload[pos + 18..pos + 21].copy_from_slice(&ex.answers);
+        pos += 21;
+    }
+    sha256(&payload[..pos])
+}

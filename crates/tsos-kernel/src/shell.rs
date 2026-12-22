@@ -56,7 +56,7 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v20.1.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v20.2.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
         let _ = writeln!(f, "\n[TSOS-SH] V13.1.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
@@ -330,7 +330,7 @@ pub fn run_shell(
                     ("desktop_diag_wired", crate::desktop::desktop_diag_wired_self_test()),
                     ("identity_full_audit", tsos_identity::identity_full_audit_self_test()),
                     ("storage_ro_attest", crate::hal::storage_ro_attest_self_test()),
-                    ("shell_version_sync", tsos_identity::VERSION == "20.1.0"),
+                    ("shell_version_sync", tsos_identity::VERSION == "20.2.0"),
                     ("core_selftest_parity", tsos_identity::identity_abi_self_test() && tsos_identity::crypto_util_self_test() && tsos_identity::identity_path_guard_self_test() && tsos_identity::identity_cap_guard_self_test() && tsos_identity::identity_ring_spsc_self_test() && tsos_identity::identity_crc32_ieee_self_test()),
                     ("core_tier_parity", tsos_identity::SharedBootMode::classify(512, 2) == tsos_identity::SharedBootMode::Compute && crate::discovery::classify_boot_tier(512, 2) == crate::discovery::BootTier::Compute && tsos_identity::SharedBootMode::classify(511, 4) == tsos_identity::SharedBootMode::Embedded),
                     ("storage_ro_live_block", crate::hal::storage_ro_runtime_block_self_test()),
@@ -354,7 +354,7 @@ pub fn run_shell(
                     ("input_coalescer_live", crate::input::input_coalescer_self_test()),
                     ("gfx_blit_clipped_live", crate::gfx::gfx_blit_clipped_self_test()),
                     ("fb_doublebuf_plan_live", crate::fb::fb_doublebuf_plan_self_test()),
-                    ("v13_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "20.1.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs")),
+                    ("v13_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "20.2.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs")),
                     ("audio_pcm_ring_live", crate::hal::x86_64::audio::audio_pcm_ring_self_test()),
                     ("desktop_focus_router_live", crate::desktop::desktop_focus_router_self_test()),
         ("virtio_frame_ring_live", crate::hal::x86_64::virtio_net::virtio_frame_ring_self_test()),
@@ -373,7 +373,7 @@ pub fn run_shell(
         ("nvme_ro_gate_live", crate::hal::x86_64::nvme::nvme_ro_gate_self_test()),
         ("ahci_ro_packet_live", crate::hal::x86_64::ahci::ahci_ro_packet_self_test()),
         ("ata_ro_packet_live", crate::hal::x86_64::ata::ata_ro_packet_self_test()),
-        ("v14_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "20.1.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
+        ("v14_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "20.2.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
         ("ro_storage_trifecta_live", crate::hal::x86_64::nvme::nvme_ro_gate_self_test() && crate::hal::x86_64::ahci::ahci_ro_packet_self_test() && crate::hal::x86_64::ata::ata_ro_packet_self_test()),
         ("mem_pt_walk_plan_live", crate::memory::mem_pt_walk_plan_self_test()),
         ("tgl_plane_plan_live", crate::hal::x86_64::tigerlake::tgl_plane_plan_self_test()),
@@ -411,7 +411,7 @@ pub fn run_shell(
         ("ata_status_decode_live", crate::hal::x86_64::ata::ata_status_decode_self_test()),
         ("mem_frame_count_live", crate::memory::mem_frame_count_self_test()),
         ("tgl_pci_classify_live", crate::hal::x86_64::tigerlake::tgl_pci_classify_self_test()),
-        ("v15_milestone_integrity", tsos_identity::VERSION == "20.1.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
+        ("v15_milestone_integrity", tsos_identity::VERSION == "20.2.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
         ("v15_security_gate_live", crate::hal::STORAGE_READ_ONLY_ENFORCED && crate::vfs::vfs_path_wired_self_test() && crate::hal::x86_64::mmio::mmio_pte_safety_self_test()),
         ("rtc_calendar_live", crate::hal::x86_64::rtc::rtc_calendar_self_test()),
         ("timer_ticks_ms_live", crate::hal::x86_64::timer::timer_ticks_ms_self_test()),
@@ -1050,8 +1050,62 @@ pub fn run_shell(
                     } else {
                         let _ = writeln!(serial, "[VAULT] Already LOCKED (reboot required to unlock)");
                     }
+                } else if let Some(rest) = arg.strip_prefix("kiosk") {
+                    let ip_s = rest.trim();
+                    let target = if ip_s.is_empty() {
+                        [10, 0, 2, 2]
+                    } else {
+                        match net::parse_ipv4(ip_s) {
+                            Some(ip) => ip,
+                            None => {
+                                let _ = writeln!(serial, "[VAULT] Invalid IPv4: {}", ip_s);
+                                continue;
+                            }
+                        }
+                    };
+                    let dt = rtc::now_utc();
+                    let ts = (dt.hour as u64) * 3600 + (dt.minute as u64) * 60 + (dt.second as u64);
+                    let _ = crate::vault::start_kiosk(target, ts);
+                    let _ = writeln!(serial, "[VAULT] KIOSK=ACTIVE | ALLOWED_IP={}.{}.{}.{} | USB_MASS_STORAGE=BLOCKED", target[0], target[1], target[2], target[3]);
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                } else if let Some(rest) = arg.strip_prefix("ans") {
+                    let ch = rest.trim().bytes().next().unwrap_or(0).to_ascii_uppercase();
+                    let choice = match ch {
+                        b'A' => 1,
+                        b'B' => 2,
+                        b'C' => 3,
+                        b'D' => 4,
+                        _ => 0,
+                    };
+                    if crate::vault::select_answer(choice) {
+                        let ex = crate::vault::exam_snapshot();
+                        let _ = writeln!(serial, "[EXAM] Q{} <- {}", ex.q_idx + 1, ch as char);
+                        let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                    } else {
+                        let _ = writeln!(serial, "[EXAM] Answer rejected (submitted or invalid; use A/B/C/D)");
+                    }
+                } else if arg == "next" {
+                    let q = crate::vault::move_question(1);
+                    let _ = writeln!(serial, "[EXAM] Q{}/{}", q + 1, crate::vault::EXAM_QUESTIONS.len());
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                } else if arg == "prev" {
+                    let q = crate::vault::move_question(-1);
+                    let _ = writeln!(serial, "[EXAM] Q{}/{}", q + 1, crate::vault::EXAM_QUESTIONS.len());
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                } else if arg == "submit" {
+                    let dig = crate::vault::submit_exam(VERSION);
+                    let mut hex = [0u8; 64];
+                    crate::vault::format_hex(&dig, &mut hex);
+                    let hs = core::str::from_utf8(&hex).unwrap_or("");
+                    let ex = crate::vault::exam_snapshot();
+                    let _ = writeln!(serial, "[EXAM-SUBMIT] ANS={:?} | SHA256={}", ex.answers, hs);
+                    let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                } else if arg == "usbcheck" {
+                    let hid_ok = crate::vault::allow_usb_class(0x03);
+                    let msc_ok = crate::vault::allow_usb_class(0x08);
+                    let _ = writeln!(serial, "[VAULT-USB] HID={} | MASS_STORAGE={}", if hid_ok { "ALLOW" } else { "DENY" }, if msc_ok { "ALLOW" } else { "DENY" });
                 } else {
-                    let _ = writeln!(serial, "Usage: exam [status | lock <ip> | receipt]");
+                    let _ = writeln!(serial, "Usage: exam [status | lock <ip> | kiosk <ip> | ans <A-D> | next | prev | submit | usbcheck | receipt]");
                 }
             }
             "net" => {

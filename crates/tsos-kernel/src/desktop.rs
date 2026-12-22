@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v20.1.0";
+    let status_right = "x86_64  |  v20.2.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -272,7 +272,28 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         let rx = lx + 196;
         let bar_x = lx + 360;
         let bar_w = (win_w as isize - 394).max(80);
-        match active {
+                if crate::vault::is_kiosk_active() {
+            let ex = crate::vault::exam_snapshot();
+            let (q_text, opts) = crate::vault::EXAM_QUESTIONS[ex.q_idx];
+            let sel = ex.answers[ex.q_idx];
+            let hdr_col = if ex.submitted { 0x34_D3_99 } else { 0xFB_BF_24 };
+            let hdr_txt = if ex.submitted {
+                "EXAM VAULT KIOSK  —  SUBMITTED (RECEIPT LOCKED)"
+            } else {
+                "EXAM VAULT KIOSK  —  LOCKED  |  RO=TRUE"
+            };
+            font::draw_text(&mut srf, 24, 52, hdr_txt, hdr_col);
+            font::draw_text(&mut srf, 24, 86, q_text, 0xF8_FA_FC);
+            for (i, opt) in opts.iter().enumerate() {
+                let oy = 122 + (i as isize) * 34;
+                let chosen = sel == (i as u8 + 1);
+                let bg = if chosen { 0x06_5F_46 } else { 0x1E_29_3B };
+                let fg = if chosen { 0x34_D3_99 } else { 0xE2_E8_F0 };
+                fill_round_rect_aa(&mut srf, 24, oy, (win_w as isize) - 48, 28, 6, bg, 235);
+                font::draw_text(&mut srf, 36, oy + 6, opt, fg);
+            }
+            font::draw_text(&mut srf, 24, 272, "CMD: exam ans A-D | exam next | exam prev | exam submit", 0x94_A3_B8);
+        } else { match active {
             crate::wm::AppId::System => {
                 font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
                 font::draw_text(&mut srf, tx, ly + 86, "Tattvashila Labs  |  Clean-room #![no_std] Rust", 0x94_A3_B8);
@@ -431,7 +452,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Traksha OS (TSOS)  |  Sovereign IP — Tattvashila Labs", 0x64_74_8B);
             }
-        }
+        } }
 
         // Blit strip
         for py in 0..sh {
