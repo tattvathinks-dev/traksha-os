@@ -2059,6 +2059,26 @@ pub unsafe fn http_get_live(
     mem: &mut crate::memory::AdaptiveMemoryManager,
     hhdm: u64,
 ) -> Option<usize> {
+    http_get_live_port(mmio_base, src_mac, dst_mac, src_ip, dst_ip, 80, host, path, out, mem, hhdm)
+}
+
+/// Performs a live TCP HTTP/1.0 GET request to `dst_ip:dst_port` over the `e1000` DMA ring.
+/// # Safety
+/// `enable_rx_tx_dma()` must have succeeded and `mmio_base` must be mapped BAR0.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn http_get_live_port(
+    mmio_base: usize,
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    src_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    dst_port: u16,
+    host: &str,
+    path: &str,
+    out: &mut [u8],
+    mem: &mut crate::memory::AdaptiveMemoryManager,
+    hhdm: u64,
+) -> Option<usize> {
     let rx_ring_phys = E1000_RX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
     let tx_ring_phys = E1000_TX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
     if rx_ring_phys == 0 || tx_ring_phys == 0 || out.is_empty() {
@@ -2067,7 +2087,6 @@ pub unsafe fn http_get_live(
     let rx_descs = (rx_ring_phys + hhdm) as *mut E1000RxDesc;
     let tx_phys = mem.alloc_frame()?;
     let src_port: u16 = 49500;
-    let dst_port: u16 = 80;
     let mut seq: u32 = 0x1000_0001;
 
     // Use 4 non-overlapping 1 KiB slots inside the 4 KiB page so back-to-back DMA reads never collide.
