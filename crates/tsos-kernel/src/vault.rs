@@ -406,3 +406,11 @@ pub fn is_paper_loaded() -> bool {
 pub fn is_candidate_id_locked() -> bool {
     CAND_ID_LOCKED.load(Ordering::Acquire)
 }
+
+pub fn is_exam_submitted() -> bool {
+    EXAM_SUBMITTED.load(Ordering::Acquire)
+}
+
+pub fn record_deny() {
+    DENY_COUNT.fetch_add(1, Ordering::Relaxed);
+}
