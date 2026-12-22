@@ -414,3 +414,10 @@ pub fn is_exam_submitted() -> bool {
 pub fn record_deny() {
     DENY_COUNT.fetch_add(1, Ordering::Relaxed);
 }
+
+pub fn selftest_sha256_kat() -> bool {
+    let d = sha256(b"abc");
+    let mut hex = [0u8; 64];
+    format_hex(&d, &mut hex);
+    &hex == b"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}

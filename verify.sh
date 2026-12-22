@@ -57,14 +57,14 @@ check_log arm_emb.log "EMBEDDED MODE"
 check_log arm_cmp.log "COMPUTE MODE"
 check_log arm_cmp.log "Cores: 4"
 
-echo "=== [7/7] Asserting x86_64 UEFI Selftest (308/308 PASS) ==="
+echo "=== [7/7] Asserting x86_64 UEFI Selftest (311/311 PASS) ==="
 OVMF="/usr/share/OVMF/OVMF_CODE_4M.fd"
 if [ -f "$OVMF" ]; then
   (sleep 6; echo "selftest"; sleep 4) | timeout -k 1s 15s qemu-system-x86_64 \
     -drive "if=pflash,format=raw,readonly=on,file=$OVMF" \
     -cdrom tsos.iso -m 512M -serial stdio -display none -no-reboot > x86_uefi_st.log 2>&1 || true
   check_log x86_uefi_st.log "Traksha OS (TSOS) — Developed by Tattvashila Labs"
-  check_log x86_uefi_st.log "SCORE: 308/308 PASS"
+  check_log x86_uefi_st.log "SCORE: 311/311 PASS"
 else
   echo "SKIP: $OVMF not found"
 fi
