@@ -332,3 +332,23 @@ pub fn read_live_paper(out: &mut [u8]) -> Option<(usize, [u8; 32])> {
     }
     Some((n, hash))
 }
+
+pub fn live_paper_hash_prefix(out: &mut [u8; 16]) -> bool {
+    if !LIVE_PAPER_READY.load(Ordering::Acquire) {
+        return false;
+    }
+    let mut hash = [0u8; 32];
+    let mut j = 0;
+    while j < 32 {
+        hash[j] = LIVE_PAPER_HASH[j].load(Ordering::Relaxed);
+        j += 1;
+    }
+    let mut hex = [0u8; 64];
+    format_hex(&hash, &mut hex);
+    let mut k = 0;
+    while k < 16 {
+        out[k] = hex[k];
+        k += 1;
+    }
+    true
+}
