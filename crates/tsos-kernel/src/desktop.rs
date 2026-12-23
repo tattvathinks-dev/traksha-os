@@ -201,7 +201,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v24.0.1";
+    let status_right = "x86_64  |  v24.0.2";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -1265,10 +1265,12 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
         return false;
     }
     let strip_len = row_w * strip_h;
-    for px in &mut BAND_BUF[..strip_len] {
+    let stride = pitch / 4;
+    let buf = &mut *core::ptr::addr_of_mut!(BAND_BUF);
+    for px in buf[..strip_len].iter_mut() {
         *px = 0x0F_17_2A;
     }
-    let mut srf = Surface::new(row_w, strip_h, &mut BAND_BUF[..strip_len]);
+    let mut srf = Surface::new(row_w, strip_h, &mut buf[..strip_len]);
     let rx_off = row_x as isize;
 
     let hdr_txt = "EXAM VAULT  |  LOCKED (RO=ON)";
@@ -1334,9 +1336,11 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
     }
 
     for row in 0..strip_h {
-        let dst = fb_base.add((strip_y + row) * pitch + row_x);
-        let src = BAND_BUF.as_ptr().add(row * row_w);
-        core::ptr::copy_nonoverlapping(src, dst, row_w);
+        let row_dst = fb_base.add((strip_y + row) * stride + row_x);
+        let row_src = row * row_w;
+        for px in 0..row_w {
+            row_dst.add(px).write_volatile(buf[row_src + px]);
+        }
     }
     true
 }
