@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v21.5.0";
+    let status_right = "x86_64  |  v21.6.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -330,6 +330,31 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let ps = core::str::from_utf8(&lbuf[..18 + nc]).unwrap_or("LIVE PAPER");
                 let pw = font::measure_text(ps) as isize;
                 font::draw_text(&mut srf, (win_w as isize) - pw - 24, 272, ps, 0x34_D3_99);
+                let raw_len = plen.min(pbuf.len());
+                let mut preview = [b' '; 64];
+                preview[..7].copy_from_slice(b"PAPER: ");
+                let mut pi = 0usize;
+                while pi < raw_len && matches!(pbuf[pi], b' ' | b'\t' | b'\r' | b'\n') {
+                    pi += 1;
+                }
+                let mut p_out = 7usize;
+                while pi < raw_len && p_out < 61 {
+                    let b = pbuf[pi];
+                    if b == b'\n' || b == b'\r' {
+                        break;
+                    }
+                    preview[p_out] = if (0x20..=0x7E).contains(&b) { b } else { b' ' };
+                    p_out += 1;
+                    pi += 1;
+                }
+                while p_out > 7 && preview[p_out - 1] == b' ' {
+                    p_out -= 1;
+                }
+                if p_out > 7 {
+                    let line_s = core::str::from_utf8(&preview[..p_out]).unwrap_or("PAPER: [live]");
+                    fill_round_rect_aa(&mut srf, 24, 296, (win_w as isize) - 48, 24, 5, 0x0F_17_2A, 220);
+                    font::draw_text(&mut srf, 34, 300, line_s, 0xE2_E8_F0);
+                }
             } else {
                 let ds = "DEMO PAPER";
                 let dw = font::measure_text(ds) as isize;
