@@ -357,7 +357,7 @@ pub fn live_paper_hash_prefix(out: &mut [u8; 16]) -> bool {
     true
 }
 
-const CAND_ID_CAP: usize = 16;
+pub const CAND_ID_CAP: usize = 16;
 static CAND_ID_BUF: [core::sync::atomic::AtomicU8; CAND_ID_CAP] = [ZERO_BYTE; CAND_ID_CAP];
 static CAND_ID_LEN: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 static CAND_ID_LOCKED: AtomicBool = AtomicBool::new(false);

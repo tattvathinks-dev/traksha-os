@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v22.3.0";
+    let status_right = "x86_64  |  v22.4.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -341,7 +341,27 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let pcnt_s = core::str::from_utf8(&pcnt).unwrap_or("0/3");
             font::draw_text(&mut srf, pb_x + pb_w + 10, 82, pcnt_s, 0x94_A3_B8);
 
-            // 3. Question prompt + A-D option cards with SELECTED pill
+            // 3. Receipt confirmation card when submitted, else Question prompt + A-D option cards
+            if ex.submitted {
+                let r_dig = crate::vault::session_receipt(tsos_identity::VERSION);
+                let mut r_hex = [b'0'; 64];
+                crate::vault::format_hex(&r_dig, &mut r_hex);
+                let mut cid_buf = [0u8; crate::vault::CAND_ID_CAP];
+                let cid_len = crate::vault::get_candidate_id(&mut cid_buf);
+                let cid_s = if cid_len > 0 {
+                    core::str::from_utf8(&cid_buf[..cid_len]).unwrap_or("UNSET")
+                } else {
+                    "UNSET"
+                };
+                fill_round_rect_aa(&mut srf, 24, 114, (win_w as isize) - 48, 146, 10, 0x06_4E_3B, 232);
+                font::draw_text(&mut srf, 40, 128, "SUBMISSION VERIFIED  —  RECEIPT LOCKED", 0x34_D3_99);
+                font::draw_text(&mut srf, 40, 160, "CANDIDATE ID:", 0x94_A3_B8);
+                font::draw_text(&mut srf, 164, 160, cid_s, 0xF8_FA_FC);
+                font::draw_text(&mut srf, 40, 188, "SHA-256 RECEIPT:", 0x94_A3_B8);
+                let r_short = core::str::from_utf8(&r_hex[..16]).unwrap_or("0000000000000000");
+                font::draw_text(&mut srf, 184, 188, r_short, 0x38_BD_F8);
+                font::draw_text(&mut srf, 40, 224, "STATUS: ANSWERS FROZEN  |  STORAGE RO=TRUE", 0xA7_F3_D0);
+            } else {
             font::draw_text(&mut srf, 24, 112, q_text, 0xF8_FA_FC);
             for (i, opt) in opts.iter().enumerate() {
                 let oy = 138 + (i as isize) * 32;
@@ -355,6 +375,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     let tw = font::measure_text(tag) as isize;
                     font::draw_text(&mut srf, (win_w as isize) - tw - 38, oy + 5, tag, 0x34_D3_99);
                 }
+            }
             }
             // 4. Clickable PREV / NEXT / SUBMIT action buttons
             fill_round_rect_aa(&mut srf, 24, 269, 56, 22, 5, 0x1E_29_3B, 238);
