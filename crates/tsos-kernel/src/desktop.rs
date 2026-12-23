@@ -173,19 +173,22 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     }
     let mut nb = [0u8; 16];
     let dt = crate::hal::x86_64::rtc::now_utc();
+    let tot_m = (dt.hour as u16) * 60 + (dt.minute as u16) + 330; // IST = UTC +05:30
+    let ist_h = ((tot_m / 60) % 24) as u8;
+    let ist_m = (tot_m % 60) as u8;
     let mut clk_buf = [b'0'; 9];
-    clk_buf[0] = b'0' + ((dt.hour / 10) % 10);
-    clk_buf[1] = b'0' + (dt.hour % 10);
+    clk_buf[0] = b'0' + ((ist_h / 10) % 10);
+    clk_buf[1] = b'0' + (ist_h % 10);
     clk_buf[2] = b':';
-    clk_buf[3] = b'0' + ((dt.minute / 10) % 10);
-    clk_buf[4] = b'0' + (dt.minute % 10);
+    clk_buf[3] = b'0' + ((ist_m / 10) % 10);
+    clk_buf[4] = b'0' + (ist_m % 10);
     clk_buf[5] = b' ';
-    clk_buf[6] = b'R';
-    clk_buf[7] = b'T';
-    clk_buf[8] = b'C';
-    let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
+    clk_buf[6] = b'I';
+    clk_buf[7] = b'S';
+    clk_buf[8] = b'T';
+    let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v22.6.1";
+    let status_right = "x86_64  |  v22.7.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -298,20 +301,23 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             fill_round_rect_aa(&mut srf, 24, 44, (win_w as isize) - 48, 28, 7, hdr_bg, 238);
             font::draw_text(&mut srf, 36, 51, hdr_txt, hdr_col);
             let kdt = crate::hal::x86_64::rtc::now_utc();
+            let ktot_m = (kdt.hour as u16) * 60 + (kdt.minute as u16) + 330; // IST = UTC +05:30
+            let kist_h = ((ktot_m / 60) % 24) as u8;
+            let kist_m = (ktot_m % 60) as u8;
             let mut kclk = [b' '; 12];
-            kclk[0] = b'R';
-            kclk[1] = b'T';
-            kclk[2] = b'C';
+            kclk[0] = b'I';
+            kclk[1] = b'S';
+            kclk[2] = b'T';
             kclk[3] = b' ';
-            kclk[4] = b'0' + ((kdt.hour / 10) % 10);
-            kclk[5] = b'0' + (kdt.hour % 10);
+            kclk[4] = b'0' + ((kist_h / 10) % 10);
+            kclk[5] = b'0' + (kist_h % 10);
             kclk[6] = b':';
-            kclk[7] = b'0' + ((kdt.minute / 10) % 10);
-            kclk[8] = b'0' + (kdt.minute % 10);
+            kclk[7] = b'0' + ((kist_m / 10) % 10);
+            kclk[8] = b'0' + (kist_m % 10);
             kclk[9] = b':';
             kclk[10] = b'0' + ((kdt.second / 10) % 10);
             kclk[11] = b'0' + (kdt.second % 10);
-            let kclk_s = core::str::from_utf8(&kclk).unwrap_or("RTC 00:00:00");
+            let kclk_s = core::str::from_utf8(&kclk).unwrap_or("IST 00:00:00");
             let kclk_w = font::measure_text(kclk_s) as isize;
             font::draw_text(&mut srf, (win_w as isize) - kclk_w - 36, 51, kclk_s, 0x38_BD_F8);
 
@@ -547,7 +553,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx + 394, ly + 201, fc_str, 0xCB_D5_E1);
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 236, win_w as isize - 48, 28, 6, 0x06_4E_3B, 140);
-                font::draw_text(&mut srf, tx + 6, ly + 241, "Host Guard ACTIVE  |  Internal NVMe restricted to opcode 0x02 READ", 0x6E_E7_B7);
+                font::draw_text(&mut srf, tx + 6, ly + 241, "Host Guard ACTIVE  |  NVMe Read-Only (0x02)", 0x6E_E7_B7);
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Press 3 for System  |  Tab to switch apps", 0x64_74_8B);
             }
             crate::wm::AppId::Terminal => {
@@ -573,7 +579,11 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                         }
                     }
                 }
-                let live = crate::wm::term_live();
+                let mut live = crate::wm::term_live();
+                let max_live_w = (win_w as isize - 122).max(40);
+                while !live.is_empty() && (font::measure_text(live) as isize) > max_live_w {
+                    live = &live[1..];
+                }
                 let live_w = font::measure_text(live) as isize;
                 font::draw_text(&mut srf, tx + 6, ly + 226, "tsos>", 0x38_BD_F8);
                 if !live.is_empty() {

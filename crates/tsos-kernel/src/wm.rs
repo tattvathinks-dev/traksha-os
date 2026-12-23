@@ -304,7 +304,7 @@ pub fn net_online() -> bool {
     NET_ONLINE.load(Ordering::Relaxed) != 0
 }
 
-const TERM_LIVE_CAP: usize = 40;
+const TERM_LIVE_CAP: usize = 128;
 static TERM_LIVE_LEN: AtomicU32 = AtomicU32::new(0);
 static mut TERM_LIVE_BUF: [u8; TERM_LIVE_CAP] = [0u8; TERM_LIVE_CAP];
 
