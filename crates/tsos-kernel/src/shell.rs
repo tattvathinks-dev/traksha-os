@@ -11,17 +11,17 @@ use crate::usermode;
 use crate::vfs::Vfs;
 use crate::HEAP;
 
-fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8) -> u8 {
+fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8) -> (u8, bool) {
     loop {
         if let Some(b) = SerialPort::try_read_byte() {
-            return b;
+            return (b, true);
         }
         // ps2::try_read_byte() pushes into crate::input ring; drain once via pop() below
         let _ = ps2::try_read_byte();
         xhci::poll_live_hid();
         if let Some(ev) = crate::input::pop() {
             match ev {
-                crate::input::InputEvent::Key(k) if k.pressed && k.ascii != 0 => return k.ascii,
+                crate::input::InputEvent::Key(k) if k.pressed && k.ascii != 0 => return (k.ascii, false),
                 crate::input::InputEvent::Mouse(m) => {
                     let (scr_w, scr_h) = fb.as_deref().map(|f| (f.width(), f.height())).unwrap_or((1280, 720));
                     crate::wm::move_cursor(m.dx as isize, m.dy as isize, scr_w, scr_h);
@@ -58,7 +58,7 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v22.6.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   v22.6.1 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
     if let Some(ref mut f) = fb {
         let _ = writeln!(f, "\n[TSOS-SH] V13.1.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
     }
@@ -81,8 +81,10 @@ pub fn run_shell(
         let mut len: usize = 0;
 
         loop {
-            let b = read_input_byte(&mut fb, &mut last_rtc_min);
-            if b == b'\t' || (len == 0 && matches!(b, b'1' | b'2' | b'3' | b'4')) {
+            let (b, from_serial) = read_input_byte(&mut fb, &mut last_rtc_min);
+            let in_term = crate::wm::active_app() == crate::wm::AppId::Terminal;
+            let allow_type = from_serial || in_term;
+            if b == b'\t' || ((!allow_type || len == 0) && matches!(b, b'1' | b'2' | b'3' | b'4')) {
                 if let Some(app) = crate::wm::handle_hotkey(b) {
                     let redrawn = match fb.as_deref_mut() {
                         Some(f) => f.redraw_desktop(),
@@ -94,43 +96,36 @@ pub fn run_shell(
             }
             match b {
                 b'\r' | b'\n' => {
-                    crate::wm::clear_term_live();
+                    if !allow_type {
+                        continue;
+                    }
                     crate::wm::clear_term_live();
                     let _ = writeln!(serial);
-                    if let Some(ref mut f) = fb {
-                        let _ = writeln!(f);
-                    }
                     break;
                 }
                 0x08 | 0x7F => {
-                    if len > 0 {
+                    if allow_type && len > 0 {
                         len -= 1;
                         crate::wm::set_term_live(&buf[..len]);
-                        if crate::wm::active_app() == crate::wm::AppId::Terminal {
-                            let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        if in_term {
+                            if let Some(f) = fb.as_deref_mut() {
+                                let _ = f.redraw_desktop();
+                            }
                         }
                         let _ = write!(serial, "\x08 \x08");
-                        if let Some(ref mut f) = fb {
-                            f.write_byte(0x08);
-                        }
                     }
                 }
                 0x20..=0x7E => {
-                    if len < buf.len() {
+                    if allow_type && len < buf.len() {
                         buf[len] = b;
                         len += 1;
                         crate::wm::set_term_live(&buf[..len]);
-                        if crate::wm::active_app() == crate::wm::AppId::Terminal {
-                            let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
-                        }
-                        crate::wm::set_term_live(&buf[..len]);
-                        if crate::wm::active_app() == crate::wm::AppId::Terminal {
-                            let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
+                        if in_term {
+                            if let Some(f) = fb.as_deref_mut() {
+                                let _ = f.redraw_desktop();
+                            }
                         }
                         SerialPort::write_byte(b);
-                        if let Some(ref mut f) = fb {
-                            f.write_byte(b);
-                        }
                     }
                 }
                 _ => {}
@@ -332,7 +327,7 @@ pub fn run_shell(
                     ("desktop_diag_wired", crate::desktop::desktop_diag_wired_self_test()),
                     ("identity_full_audit", tsos_identity::identity_full_audit_self_test()),
                     ("storage_ro_attest", crate::hal::storage_ro_attest_self_test()),
-                    ("shell_version_sync", tsos_identity::VERSION == "22.6.0"),
+                    ("shell_version_sync", tsos_identity::VERSION == "22.6.1"),
                     ("core_selftest_parity", tsos_identity::identity_abi_self_test() && tsos_identity::crypto_util_self_test() && tsos_identity::identity_path_guard_self_test() && tsos_identity::identity_cap_guard_self_test() && tsos_identity::identity_ring_spsc_self_test() && tsos_identity::identity_crc32_ieee_self_test()),
                     ("core_tier_parity", tsos_identity::SharedBootMode::classify(512, 2) == tsos_identity::SharedBootMode::Compute && crate::discovery::classify_boot_tier(512, 2) == crate::discovery::BootTier::Compute && tsos_identity::SharedBootMode::classify(511, 4) == tsos_identity::SharedBootMode::Embedded),
                     ("storage_ro_live_block", crate::hal::storage_ro_runtime_block_self_test()),
@@ -356,7 +351,7 @@ pub fn run_shell(
                     ("input_coalescer_live", crate::input::input_coalescer_self_test()),
                     ("gfx_blit_clipped_live", crate::gfx::gfx_blit_clipped_self_test()),
                     ("fb_doublebuf_plan_live", crate::fb::fb_doublebuf_plan_self_test()),
-                    ("v13_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "22.6.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs")),
+                    ("v13_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "22.6.1" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs")),
                     ("audio_pcm_ring_live", crate::hal::x86_64::audio::audio_pcm_ring_self_test()),
                     ("desktop_focus_router_live", crate::desktop::desktop_focus_router_self_test()),
         ("virtio_frame_ring_live", crate::hal::x86_64::virtio_net::virtio_frame_ring_self_test()),
@@ -375,7 +370,7 @@ pub fn run_shell(
         ("nvme_ro_gate_live", crate::hal::x86_64::nvme::nvme_ro_gate_self_test()),
         ("ahci_ro_packet_live", crate::hal::x86_64::ahci::ahci_ro_packet_self_test()),
         ("ata_ro_packet_live", crate::hal::x86_64::ata::ata_ro_packet_self_test()),
-        ("v14_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "22.6.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
+        ("v14_milestone_integrity", crate::hal::STORAGE_READ_ONLY_ENFORCED && tsos_identity::VERSION == "22.6.1" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
         ("ro_storage_trifecta_live", crate::hal::x86_64::nvme::nvme_ro_gate_self_test() && crate::hal::x86_64::ahci::ahci_ro_packet_self_test() && crate::hal::x86_64::ata::ata_ro_packet_self_test()),
         ("mem_pt_walk_plan_live", crate::memory::mem_pt_walk_plan_self_test()),
         ("tgl_plane_plan_live", crate::hal::x86_64::tigerlake::tgl_plane_plan_self_test()),
@@ -413,7 +408,7 @@ pub fn run_shell(
         ("ata_status_decode_live", crate::hal::x86_64::ata::ata_status_decode_self_test()),
         ("mem_frame_count_live", crate::memory::mem_frame_count_self_test()),
         ("tgl_pci_classify_live", crate::hal::x86_64::tigerlake::tgl_pci_classify_self_test()),
-        ("v15_milestone_integrity", tsos_identity::VERSION == "22.6.0" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
+        ("v15_milestone_integrity", tsos_identity::VERSION == "22.6.1" && tsos_identity::ATTRIBUTION_BANNER.contains("Tattvashila Labs") && tsos_identity::identity_full_audit_self_test()),
         ("v15_security_gate_live", crate::hal::STORAGE_READ_ONLY_ENFORCED && crate::vfs::vfs_path_wired_self_test() && crate::hal::x86_64::mmio::mmio_pte_safety_self_test()),
         ("rtc_calendar_live", crate::hal::x86_64::rtc::rtc_calendar_self_test()),
         ("timer_ticks_ms_live", crate::hal::x86_64::timer::timer_ticks_ms_self_test()),
