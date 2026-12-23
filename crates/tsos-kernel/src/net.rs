@@ -1,5 +1,29 @@
 use crate::hal::x86_64::{timer, virtio_net::VirtioNet};
 
+/// Hardware-agnostic Ethernet L2 frame transport trait (zero heap, zero `unsafe`, static dispatch).
+pub trait NetDevice {
+    fn mac_addr(&self) -> [u8; 6];
+    fn send_frame(&mut self, eth_frame: &[u8]) -> bool;
+    fn poll_frame(&mut self, out: &mut [u8]) -> Option<usize>;
+}
+
+impl NetDevice for VirtioNet {
+    #[inline]
+    fn mac_addr(&self) -> [u8; 6] {
+        self.mac
+    }
+
+    #[inline]
+    fn send_frame(&mut self, eth_frame: &[u8]) -> bool {
+        VirtioNet::send_frame(self, eth_frame)
+    }
+
+    #[inline]
+    fn poll_frame(&mut self, out: &mut [u8]) -> Option<usize> {
+        VirtioNet::poll_frame(self, out)
+    }
+}
+
 pub const GUEST_IP: [u8; 4] = [10, 0, 2, 15];
 pub const DEFAULT_GW_IP: [u8; 4] = [10, 0, 2, 2];
 pub const DNS_IP: [u8; 4] = [10, 0, 2, 3];
@@ -50,9 +74,9 @@ fn build_arp_request(src_mac: [u8; 6], src_ip: [u8; 4], target_ip: [u8; 4]) -> [
     pkt
 }
 
-fn arp_resolve(nic: &mut VirtioNet, target_ip: [u8; 4]) -> Result<[u8; 6], &'static str> {
+fn arp_resolve(nic: &mut impl NetDevice, target_ip: [u8; 4]) -> Result<[u8; 6], &'static str> {
     let mut rx_buf = [0u8; 1518];
-    let arp_req = build_arp_request(nic.mac, GUEST_IP, target_ip);
+    let arp_req = build_arp_request(nic.mac_addr(), GUEST_IP, target_ip);
     if !nic.send_frame(&arp_req) {
         return Err("TX failed for ARP request");
     }
@@ -108,12 +132,12 @@ fn build_icmp_echo(
     pkt
 }
 
-pub fn ping(nic: &mut VirtioNet, target_ip: [u8; 4], seq: u16) -> Result<([u8; 6], u64), &'static str> {
+pub fn ping(nic: &mut impl NetDevice, target_ip: [u8; 4], seq: u16) -> Result<([u8; 6], u64), &'static str> {
     let dst_mac = arp_resolve(nic, target_ip)?;
     let mut rx_buf = [0u8; 1518];
 
     let t0 = timer::ticks();
-    let echo = build_icmp_echo(nic.mac, dst_mac, GUEST_IP, target_ip, seq);
+    let echo = build_icmp_echo(nic.mac_addr(), dst_mac, GUEST_IP, target_ip, seq);
     if !nic.send_frame(&echo) {
         return Err("TX failed for ICMP echo");
     }
@@ -149,7 +173,7 @@ fn skip_dns_name(dns: &[u8], mut off: usize) -> Option<usize> {
     None
 }
 
-pub fn dns_resolve(nic: &mut VirtioNet, domain: &str) -> Result<([u8; 4], u64), &'static str> {
+pub fn dns_resolve(nic: &mut impl NetDevice, domain: &str) -> Result<([u8; 4], u64), &'static str> {
     let gw_mac = arp_resolve(nic, DEFAULT_GW_IP)?;
 
     let mut pkt = [0u8; 512];
@@ -185,7 +209,7 @@ pub fn dns_resolve(nic: &mut VirtioNet, domain: &str) -> Result<([u8; 4], u64), 
 
     // Ethernet header
     pkt[0..6].copy_from_slice(&gw_mac);
-    pkt[6..12].copy_from_slice(&nic.mac);
+    pkt[6..12].copy_from_slice(&nic.mac_addr());
     pkt[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
 
     // IPv4 header
@@ -277,7 +301,7 @@ fn tcp_checksum(src_ip: [u8; 4], dst_ip: [u8; 4], tcp: &[u8]) -> u16 {
 }
 
 fn send_tcp_packet(
-    nic: &mut VirtioNet,
+    nic: &mut impl NetDevice,
     dst_mac: [u8; 6],
     dst_ip: [u8; 4],
     src_port: u16,
@@ -297,7 +321,7 @@ fn send_tcp_packet(
 
     // Ethernet
     pkt[0..6].copy_from_slice(&dst_mac);
-    pkt[6..12].copy_from_slice(&nic.mac);
+    pkt[6..12].copy_from_slice(&nic.mac_addr());
     pkt[12..14].copy_from_slice(&0x0800u16.to_be_bytes());
 
     // IPv4
@@ -331,7 +355,7 @@ fn send_tcp_packet(
 
 /// Clean-room TCP 3-way handshake + HTTP/1.0 GET fetch over port 80
 pub fn http_get(
-    nic: &mut VirtioNet,
+    nic: &mut impl NetDevice,
     host: &str,
     dst_ip: [u8; 4],
     out: &mut [u8],
@@ -1252,4 +1276,40 @@ pub fn net_rfc1918_self_test() -> bool {
         && net_is_private_rfc1918_ipv4([192, 168, 1, 1])
         && !net_is_private_rfc1918_ipv4([172, 32, 0, 1])
         && !net_is_private_rfc1918_ipv4([8, 8, 8, 8])
+}
+
+/// Self-test verifying `NetDevice` generic trait dispatch via an in-memory loopback mock.
+pub fn net_device_trait_self_test() -> bool {
+    struct LoopbackNic {
+        mac: [u8; 6],
+        buf: [u8; 64],
+        len: usize,
+    }
+    impl NetDevice for LoopbackNic {
+        fn mac_addr(&self) -> [u8; 6] { self.mac }
+        fn send_frame(&mut self, eth_frame: &[u8]) -> bool {
+            if eth_frame.len() > self.buf.len() { return false; }
+            self.buf[..eth_frame.len()].copy_from_slice(eth_frame);
+            self.len = eth_frame.len();
+            true
+        }
+        fn poll_frame(&mut self, out: &mut [u8]) -> Option<usize> {
+            if self.len == 0 || self.len > out.len() { return None; }
+            let n = self.len;
+            out[..n].copy_from_slice(&self.buf[..n]);
+            self.len = 0;
+            Some(n)
+        }
+    }
+    fn roundtrip(nic: &mut impl NetDevice, frame: &[u8], out: &mut [u8]) -> Option<usize> {
+        if !nic.send_frame(frame) { return None; }
+        nic.poll_frame(out)
+    }
+    let mut mock = LoopbackNic { mac: [0x52, 0x54, 0x00, 0x12, 0x34, 0x56], buf: [0; 64], len: 0 };
+    let mut rx = [0u8; 64];
+    let tx = [0xAA, 0xBB, 0xCC, 0xDD];
+    mock.mac_addr()[0] == 0x52
+        && roundtrip(&mut mock, &tx, &mut rx) == Some(4)
+        && rx[..4] == tx
+        && mock.poll_frame(&mut rx).is_none()
 }
