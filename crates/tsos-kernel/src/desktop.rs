@@ -198,7 +198,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v23.1.0";
+    let status_right = "x86_64  |  v23.2.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -242,12 +242,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let win_w = if is_kiosk {
         1040usize.min(cw.saturating_sub(48))
     } else {
-        560usize.min(cw.saturating_sub(48))
+        720usize.min(cw.saturating_sub(48))
     };
     let win_h = if is_kiosk {
         510usize.min(h.saturating_sub(96))
     } else {
-        340usize.min(h.saturating_sub(170))
+        360usize.min(h.saturating_sub(160))
     };
     let win_x = (cw.saturating_sub(win_w)) / 2;
     let win_y = if is_kiosk {
@@ -522,8 +522,6 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, bar_x, ly + 134, bar_w, 7, 3, 0x33_41_55, 190);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 134, pci_fill.max(12), 7, 3, 0x38_BD_F8, 235);
 
-                let mut nb2 = [0u8; 16];
-                let nv_s = write_u32_buf(s.nvme_count, &mut nb2);
                 font::draw_text(&mut srf, tx, ly + 158, "NVMe Guard", 0x94_A3_B8);
                 font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Read-Only OK" } else { "NONE (RO=ON)" }, if s.nvme_id_ok { 0x34_D3_99 } else { 0x94_A3_B8 });
                 fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, 0x33_41_55, 190);
@@ -545,7 +543,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, bar_x, ly + 224, bar_w, 7, 3, 0x33_41_55, 190);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 224, sec_fill.max(10), 7, 3, 0x34_D3_99, 235);
 
-                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Keys: 1 Files  |  2 Terminal  |  3 System  |  4 Settings  |  Tab Cycle", 0x64_74_8B);
+                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "1 Files  |  2 Terminal  |  3 System  |  4 Settings  |  5 Exam Kiosk", 0x64_74_8B);
             }
             crate::wm::AppId::Files => {
                 font::draw_text(&mut srf, tx, ly + 62, "Storage Explorer", 0xF8_FA_FC);
@@ -611,7 +609,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 236, win_w as isize - 48, 28, 6, 0x06_4E_3B, 140);
                 font::draw_text(&mut srf, tx + 6, ly + 241, "Host Guard ACTIVE  |  NVMe Read-Only (0x02)", 0x6E_E7_B7);
-                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Press 3 for System  |  Tab to switch apps", 0x64_74_8B);
+                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "1-4 Apps  |  5 Exam Kiosk  |  Tab Cycle", 0x64_74_8B);
             }
             crate::wm::AppId::Terminal => {
                 if sy == 0 {
