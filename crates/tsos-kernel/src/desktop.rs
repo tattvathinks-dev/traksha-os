@@ -198,7 +198,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v23.3.0";
+    let status_right = "x86_64  |  v24.0.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -440,6 +440,19 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, left_x + 34, ry0 + 150, "SHA-256 RECEIPT HASH", 0x64_74_8B);
                 font::draw_text(&mut srf, left_x + 34, ry0 + 170, r_32, 0x38_BD_F8);
             } else {
+                let mut live_qbuf = [0u8; 256];
+                let live_parsed = crate::vault::parse_live_question_ranges(ex.q_idx, &mut live_qbuf);
+                let (eff_q, eff_opts, is_live_q) = if let Some((qr, or)) = live_parsed {
+                    let q_s = core::str::from_utf8(&live_qbuf[qr.0..qr.1]).unwrap_or(q_text);
+                    let o0 = core::str::from_utf8(&live_qbuf[or[0].0..or[0].1]).unwrap_or(opts[0]);
+                    let o1 = core::str::from_utf8(&live_qbuf[or[1].0..or[1].1]).unwrap_or(opts[1]);
+                    let o2 = core::str::from_utf8(&live_qbuf[or[2].0..or[2].1]).unwrap_or(opts[2]);
+                    let o3 = core::str::from_utf8(&live_qbuf[or[3].0..or[3].1]).unwrap_or(opts[3]);
+                    (q_s, [o0, o1, o2, o3], true)
+                } else {
+                    (q_text, opts, false)
+                };
+
                 let mut qhdr = [b' '; 16];
                 qhdr[..9].copy_from_slice(b"QUESTION ");
                 qhdr[9] = b'0' + (ex.q_idx as u8 + 1);
@@ -447,11 +460,15 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 qhdr[14] = b'0' + (q_total as u8);
                 let qhdr_s = core::str::from_utf8(&qhdr[..15]).unwrap_or("QUESTION");
                 font::draw_text(&mut srf, left_x + 24, body_y + 18, qhdr_s, 0x38_BD_F8);
-                font::draw_text(&mut srf, left_x + 24, body_y + 46, q_text, 0xF8_FA_FC);
+                let src_lbl = if is_live_q { "LIVE PAPER" } else { "DEMO PAPER" };
+                let src_col = if is_live_q { 0x34_D3_99 } else { 0x64_74_8B };
+                let src_w = font::measure_text(src_lbl) as isize;
+                font::draw_text(&mut srf, left_x + left_w - src_w - 28, body_y + 18, src_lbl, src_col);
+                font::draw_text(&mut srf, left_x + 24, body_y + 46, eff_q, 0xF8_FA_FC);
 
                 let opt_h = 46isize;
                 let opt_gap = 12isize;
-                for (i, opt) in opts.iter().enumerate() {
+                for (i, opt) in eff_opts.iter().enumerate() {
                     let oy = body_y + 84 + (i as isize) * (opt_h + opt_gap);
                     let chosen = sel == (i as u8 + 1);
                     let bg = if chosen { 0x06_5F_46 } else { 0x1E_29_3B };

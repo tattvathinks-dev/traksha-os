@@ -321,7 +321,7 @@ pub fn submit_exam(version: &str) -> [u8; 32] {
     sha256(&payload[..pos])
 }
 
-const PAPER_CAP: usize = 256;
+const PAPER_CAP: usize = 1024;
 #[allow(clippy::declare_interior_mutable_const)]
 const ZERO_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 static LIVE_PAPER_BUF: [core::sync::atomic::AtomicU8; PAPER_CAP] = [ZERO_BYTE; PAPER_CAP];
@@ -464,4 +464,61 @@ pub fn selftest_sha256_kat() -> bool {
     let mut hex = [0u8; 64];
     format_hex(&d, &mut hex);
     &hex == b"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}
+
+/// Parse live pipe-delimited question line (`Q|A|B|C|D`) into byte ranges inside `out_buf`.
+/// Returns `None` when no live paper is loaded or line `q_idx` is missing/malformed.
+pub fn parse_live_question_ranges(
+    q_idx: usize,
+    out_buf: &mut [u8; 256],
+) -> Option<((usize, usize), [(usize, usize); 4])> {
+    if !LIVE_PAPER_READY.load(Ordering::Acquire) {
+        return None;
+    }
+    let total = LIVE_PAPER_LEN.load(Ordering::Relaxed).min(PAPER_CAP);
+    let mut line_no = 0usize;
+    let mut i = 0usize;
+    while i < total && line_no < q_idx {
+        if LIVE_PAPER_BUF[i].load(Ordering::Relaxed) == b'\n' {
+            line_no += 1;
+        }
+        i += 1;
+    }
+    if line_no != q_idx || i >= total {
+        return None;
+    }
+    let mut n = 0usize;
+    while i < total && n < out_buf.len() {
+        let b = LIVE_PAPER_BUF[i].load(Ordering::Relaxed);
+        if b == b'\n' {
+            break;
+        }
+        if b != b'\r' {
+            out_buf[n] = b;
+            n += 1;
+        }
+        i += 1;
+    }
+    if n == 0 {
+        return None;
+    }
+    let mut parts = [(0usize, 0usize); 5];
+    let mut p_idx = 0usize;
+    let mut start = 0usize;
+    let mut j = 0usize;
+    while j <= n {
+        if j == n || out_buf[j] == b'|' {
+            if p_idx >= 5 {
+                return None;
+            }
+            parts[p_idx] = (start, j);
+            p_idx += 1;
+            start = j + 1;
+        }
+        j += 1;
+    }
+    if p_idx != 5 || parts[0].1 <= parts[0].0 {
+        return None;
+    }
+    Some((parts[0], [parts[1], parts[2], parts[3], parts[4]]))
 }
