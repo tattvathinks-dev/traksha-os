@@ -194,7 +194,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v22.8.0";
+    let status_right = "x86_64  |  v23.0.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -234,8 +234,17 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     bar.present_dirty(fb, w, h, stride);
 
     // 3. Focused Active Foreground Window
-    let win_w = 560usize.min(cw.saturating_sub(48));
-    let win_h = 340usize.min(h.saturating_sub(170));
+    let is_kiosk = crate::vault::is_kiosk_active();
+    let win_w = if is_kiosk {
+        1040usize.min(cw.saturating_sub(48))
+    } else {
+        560usize.min(cw.saturating_sub(48))
+    };
+    let win_h = if is_kiosk {
+        480usize.min(h.saturating_sub(148))
+    } else {
+        340usize.min(h.saturating_sub(170))
+    };
     let win_x = (cw.saturating_sub(win_w)) / 2;
     let win_y = ((h.saturating_sub(win_h)) / 2).saturating_sub(12);
 
@@ -249,7 +258,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     // Render into heapless stack buffer in 24-row strips to stay lightweight & safe
     const STRIP_H: usize = 24;
     let strip_buf = &mut *core::ptr::addr_of_mut!(BAND_BUF);
-    let sw = bw.min(640);
+    let sw = bw.min(1320);
     let full_win_h = win_h;
     let mut sy = 0usize;
     while sy < bh {
@@ -296,16 +305,28 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let ex = crate::vault::exam_snapshot();
             let (q_text, opts) = crate::vault::EXAM_QUESTIONS[ex.q_idx];
             let sel = ex.answers[ex.q_idx];
-            // 1. Top status banner pill + live RTC HH:MM:SS
+            let ww = win_w as isize;
+            let wh = win_h as isize;
+            let mut cid_buf = [0u8; crate::vault::CAND_ID_CAP];
+            let cid_len = crate::vault::get_candidate_id(&mut cid_buf);
+            let cid_s = if cid_len > 0 {
+                core::str::from_utf8(&cid_buf[..cid_len]).unwrap_or("UNSET")
+            } else {
+                "CAND-01"
+            };
+
+            // 1. Modern full-width header bar (Status pill + Candidate ID + live IST clock)
             let hdr_bg = if ex.submitted { 0x06_4E_3B } else { 0x0F_17_2A };
             let hdr_col = if ex.submitted { 0x34_D3_99 } else { 0xFB_BF_24 };
             let hdr_txt = if ex.submitted {
-                "EXAM VAULT KIOSK  —  SUBMITTED (RECEIPT LOCKED)"
+                "EXAM VAULT  |  SUBMITTED & LOCKED"
             } else {
-                "EXAM VAULT KIOSK  —  LOCKED  |  RO=TRUE"
+                "EXAM VAULT  |  LOCKED (RO=ON)"
             };
-            fill_round_rect_aa(&mut srf, 24, 44, (win_w as isize) - 48, 28, 7, hdr_bg, 238);
-            font::draw_text(&mut srf, 36, 51, hdr_txt, hdr_col);
+            fill_round_rect_aa(&mut srf, lx + 22, ly + 46, ww - 44, 38, 8, hdr_bg, 240);
+            fill_round_rect_aa(&mut srf, lx + 22, ly + 83, ww - 44, 1, 0, hdr_col, 95);
+            font::draw_text(&mut srf, lx + 38, ly + 56, hdr_txt, hdr_col);
+
             let kdt = crate::hal::x86_64::rtc::now_utc();
             let ktot_m = (kdt.hour as u16) * 60 + (kdt.minute as u16) + 330; // IST = UTC +05:30
             let kist_h = ((ktot_m / 60) % 24) as u8;
@@ -325,16 +346,104 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             kclk[11] = b'0' + (kdt.second % 10);
             let kclk_s = core::str::from_utf8(&kclk).unwrap_or("IST 00:00:00");
             let kclk_w = font::measure_text(kclk_s) as isize;
-            font::draw_text(&mut srf, (win_w as isize) - kclk_w - 36, 51, kclk_s, 0x38_BD_F8);
+            let clk_pill_x = lx + ww - kclk_w - 54;
+            fill_round_rect_aa(&mut srf, clk_pill_x, ly + 53, kclk_w + 20, 24, 6, 0x1E_29_3B, 235);
+            font::draw_text(&mut srf, clk_pill_x + 10, ly + 56, kclk_s, 0x38_BD_F8);
 
-            // 2. Q1-Q3 palette pills + completion progress bar
+            let id_w = font::measure_text(cid_s) as isize;
+            let id_pill_x = clk_pill_x - id_w - 52;
+            if id_pill_x > lx + 280 {
+                fill_round_rect_aa(&mut srf, id_pill_x, ly + 53, id_w + 42, 24, 6, 0x1E_29_3B, 220);
+                font::draw_text(&mut srf, id_pill_x + 10, ly + 56, "ID:", 0x94_A3_B8);
+                font::draw_text(&mut srf, id_pill_x + 34, ly + 56, cid_s, 0xE2_E8_F0);
+            }
+
+            // Compute 2-column geometry
+            let body_y = ly + 98;
+            let body_h = (wh - 150).max(200);
+            let side_w = if ww >= 760 { 256isize } else { 196isize };
+            let gap = 16isize;
+            let left_x = lx + 22;
+            let left_w = (ww - 44 - side_w - gap).max(260);
+            let side_x = left_x + left_w + gap;
+
             let q_total = crate::vault::EXAM_QUESTIONS.len();
             let mut answered = 0usize;
             for qi in 0..q_total {
-                if ex.answers[qi] != 0 {
-                    answered += 1;
+                if ex.answers[qi] != 0 { answered += 1; }
+            }
+
+            // 2. Left Column: Receipt Card OR Question + Large A-D Option Cards
+            fill_round_rect_aa(&mut srf, left_x, body_y, left_w, body_h, 12, 0x0F_17_2A, 225);
+            fill_round_rect_aa(&mut srf, left_x, body_y, left_w, 1, 0, 0x33_41_55, 190);
+            if ex.submitted {
+                let r_dig = crate::vault::session_receipt(tsos_identity::VERSION);
+                let mut r_hex = [b'0'; 64];
+                crate::vault::format_hex(&r_dig, &mut r_hex);
+                let r_32 = core::str::from_utf8(&r_hex[..32]).unwrap_or("00000000000000000000000000000000");
+
+                fill_round_rect_aa(&mut srf, left_x + 20, body_y + 20, left_w - 40, 64, 10, 0x06_4E_3B, 235);
+                font::draw_text_scaled(&mut srf, left_x + 38, body_y + 34, "SUBMITTED", 0x34_D3_99, 2);
+                font::draw_text(&mut srf, left_x + 218, body_y + 42, "RECEIPT LOCKED", 0xA7_F3_D0);
+
+                let ry0 = body_y + 110;
+                font::draw_text(&mut srf, left_x + 28, ry0, "CANDIDATE ID", 0x94_A3_B8);
+                font::draw_text(&mut srf, left_x + 190, ry0, cid_s, 0xF8_FA_FC);
+                font::draw_text(&mut srf, left_x + 28, ry0 + 36, "ANSWERED", 0x94_A3_B8);
+                let mut ans_s = [b'0'; 3];
+                ans_s[0] = b'0' + (answered as u8);
+                ans_s[1] = b'/';
+                ans_s[2] = b'0' + (q_total as u8);
+                font::draw_text(&mut srf, left_x + 190, ry0 + 36, core::str::from_utf8(&ans_s).unwrap_or("0/3"), 0x34_D3_99);
+                font::draw_text(&mut srf, left_x + 28, ry0 + 72, "TIMESTAMP", 0x94_A3_B8);
+                font::draw_text(&mut srf, left_x + 190, ry0 + 72, kclk_s, 0xE2_E8_F0);
+                font::draw_text(&mut srf, left_x + 28, ry0 + 108, "STORAGE GUARD", 0x94_A3_B8);
+                font::draw_text(&mut srf, left_x + 190, ry0 + 108, "READ-ONLY (RO=ON)", 0x34_D3_99);
+
+                fill_round_rect_aa(&mut srf, left_x + 20, ry0 + 144, left_w - 40, 48, 8, 0x02_06_17, 235);
+                font::draw_text(&mut srf, left_x + 34, ry0 + 150, "SHA-256 RECEIPT HASH", 0x64_74_8B);
+                font::draw_text(&mut srf, left_x + 34, ry0 + 170, r_32, 0x38_BD_F8);
+            } else {
+                let mut qhdr = [b' '; 16];
+                qhdr[..9].copy_from_slice(b"QUESTION ");
+                qhdr[9] = b'0' + (ex.q_idx as u8 + 1);
+                qhdr[10..14].copy_from_slice(b" OF ");
+                qhdr[14] = b'0' + (q_total as u8);
+                let qhdr_s = core::str::from_utf8(&qhdr[..15]).unwrap_or("QUESTION");
+                font::draw_text(&mut srf, left_x + 24, body_y + 18, qhdr_s, 0x38_BD_F8);
+                font::draw_text(&mut srf, left_x + 24, body_y + 46, q_text, 0xF8_FA_FC);
+
+                let opt_h = 46isize;
+                let opt_gap = 12isize;
+                for (i, opt) in opts.iter().enumerate() {
+                    let oy = body_y + 84 + (i as isize) * (opt_h + opt_gap);
+                    let chosen = sel == (i as u8 + 1);
+                    let bg = if chosen { 0x06_5F_46 } else { 0x1E_29_3B };
+                    let bdr = if chosen { 0x34_D3_99 } else { 0x33_41_55 };
+                    let fg = if chosen { 0xF8_FA_FC } else { 0xE2_E8_F0 };
+                    let badge_bg = if chosen { 0x10_B9_81 } else { 0x0F_17_2A };
+                    fill_round_rect_aa(&mut srf, left_x + 20, oy, left_w - 40, opt_h, 9, bdr, 180);
+                    fill_round_rect_aa(&mut srf, left_x + 21, oy + 1, left_w - 42, opt_h - 2, 8, bg, 240);
+                    fill_round_rect_aa(&mut srf, left_x + 32, oy + 9, 28, 28, 14, badge_bg, 245);
+                    let let_s = match i { 0 => "A", 1 => "B", 2 => "C", _ => "D" };
+                    font::draw_text(&mut srf, left_x + 42, oy + 14, let_s, 0xF8_FA_FC);
+                    font::draw_text(&mut srf, left_x + 74, oy + 14, opt, fg);
+                    if chosen {
+                        let tag = "SELECTED";
+                        let tw = font::measure_text(tag) as isize;
+                        font::draw_text(&mut srf, left_x + left_w - tw - 36, oy + 14, tag, 0x34_D3_99);
+                    }
                 }
-                let qx = 24 + (qi as isize) * 44;
+            }
+
+            // 3. Right Sidebar: Question Palette + Progress + Legend + Submit button
+            fill_round_rect_aa(&mut srf, side_x, body_y, side_w, body_h, 12, 0x0F_17_2A, 225);
+            fill_round_rect_aa(&mut srf, side_x, body_y, side_w, 1, 0, 0x33_41_55, 190);
+            font::draw_text(&mut srf, side_x + 18, body_y + 18, "QUESTION PALETTE", 0x94_A3_B8);
+
+            let tile_w = ((side_w - 36 - 16) / 3).max(40);
+            for qi in 0..q_total {
+                let qx = side_x + 18 + (qi as isize) * (tile_w + 8);
                 let q_bg = if qi == ex.q_idx {
                     0x02_84_C7
                 } else if ex.answers[qi] != 0 {
@@ -342,124 +451,52 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 } else {
                     0x1E_29_3B
                 };
-                let q_lbl = match qi {
-                    0 => "Q1",
-                    1 => "Q2",
-                    _ => "Q3",
-                };
-                fill_round_rect_aa(&mut srf, qx, 80, 36, 20, 5, q_bg, 235);
-                font::draw_text(&mut srf, qx + 9, 83, q_lbl, 0xF8_FA_FC);
+                let q_lbl = match qi { 0 => "Q1", 1 => "Q2", _ => "Q3" };
+                fill_round_rect_aa(&mut srf, qx, body_y + 48, tile_w, 38, 7, q_bg, 240);
+                let qlw = font::measure_text(q_lbl) as isize;
+                font::draw_text(&mut srf, qx + (tile_w - qlw) / 2, body_y + 58, q_lbl, 0xF8_FA_FC);
             }
-            let pb_x = 166isize;
-            let pb_w = ((win_w as isize) - pb_x - 86).max(60);
-            let pb_fill = (pb_w * (answered as isize)) / (q_total.max(1) as isize);
-            fill_round_rect_aa(&mut srf, pb_x, 86, pb_w, 8, 4, 0x1E_29_3B, 235);
-            if pb_fill > 0 {
-                fill_round_rect_aa(&mut srf, pb_x, 86, pb_fill.max(8), 8, 4, 0x34_D3_99, 245);
-            }
-            let mut pcnt = [b' '; 3];
-            pcnt[0] = b'0' + (answered as u8);
-            pcnt[1] = b'/';
-            pcnt[2] = b'0' + (q_total as u8);
-            let pcnt_s = core::str::from_utf8(&pcnt).unwrap_or("0/3");
-            font::draw_text(&mut srf, pb_x + pb_w + 10, 82, pcnt_s, 0x94_A3_B8);
 
-            // 3. Receipt confirmation card when submitted, else Question prompt + A-D option cards
-            if ex.submitted {
-                let r_dig = crate::vault::session_receipt(tsos_identity::VERSION);
-                let mut r_hex = [b'0'; 64];
-                crate::vault::format_hex(&r_dig, &mut r_hex);
-                let mut cid_buf = [0u8; crate::vault::CAND_ID_CAP];
-                let cid_len = crate::vault::get_candidate_id(&mut cid_buf);
-                let cid_s = if cid_len > 0 {
-                    core::str::from_utf8(&cid_buf[..cid_len]).unwrap_or("UNSET")
-                } else {
-                    "UNSET"
-                };
-                fill_round_rect_aa(&mut srf, 24, 114, (win_w as isize) - 48, 146, 10, 0x06_4E_3B, 232);
-                font::draw_text(&mut srf, 40, 128, "SUBMISSION VERIFIED  —  RECEIPT LOCKED", 0x34_D3_99);
-                font::draw_text(&mut srf, 40, 160, "CANDIDATE ID:", 0x94_A3_B8);
-                font::draw_text(&mut srf, 164, 160, cid_s, 0xF8_FA_FC);
-                font::draw_text(&mut srf, 40, 188, "SHA-256 RECEIPT:", 0x94_A3_B8);
-                let r_short = core::str::from_utf8(&r_hex[..16]).unwrap_or("0000000000000000");
-                font::draw_text(&mut srf, 184, 188, r_short, 0x38_BD_F8);
-                font::draw_text(&mut srf, 40, 224, "STATUS: ANSWERS FROZEN  |  STORAGE RO=TRUE", 0xA7_F3_D0);
-            } else {
-            font::draw_text(&mut srf, 24, 112, q_text, 0xF8_FA_FC);
-            for (i, opt) in opts.iter().enumerate() {
-                let oy = 138 + (i as isize) * 32;
-                let chosen = sel == (i as u8 + 1);
-                let bg = if chosen { 0x06_5F_46 } else { 0x1E_29_3B };
-                let fg = if chosen { 0x34_D3_99 } else { 0xE2_E8_F0 };
-                fill_round_rect_aa(&mut srf, 24, oy, (win_w as isize) - 48, 26, 6, bg, 238);
-                font::draw_text(&mut srf, 36, oy + 5, opt, fg);
-                if chosen {
-                    let tag = "SELECTED";
-                    let tw = font::measure_text(tag) as isize;
-                    font::draw_text(&mut srf, (win_w as isize) - tw - 38, oy + 5, tag, 0x34_D3_99);
-                }
+            let pby = body_y + 108;
+            let pb_w = side_w - 36;
+            let pb_fill = (pb_w * (answered as isize)) / (q_total.max(1) as isize);
+            fill_round_rect_aa(&mut srf, side_x + 18, pby, pb_w, 10, 5, 0x1E_29_3B, 235);
+            if pb_fill > 0 {
+                fill_round_rect_aa(&mut srf, side_x + 18, pby, pb_fill.max(10), 10, 5, 0x34_D3_99, 245);
             }
-            }
-            // 4. Clickable PREV / NEXT / SUBMIT action buttons
-            fill_round_rect_aa(&mut srf, 24, 269, 56, 22, 5, 0x1E_29_3B, 238);
-            font::draw_text(&mut srf, 36, 273, "PREV", 0xE2_E8_F0);
-            fill_round_rect_aa(&mut srf, 88, 269, 56, 22, 5, 0x1E_29_3B, 238);
-            font::draw_text(&mut srf, 100, 273, "NEXT", 0xE2_E8_F0);
+            let mut pbuf2 = [b' '; 14];
+            pbuf2[0] = b'0' + (answered as u8);
+            pbuf2[1] = b' ';
+            pbuf2[2] = b'/';
+            pbuf2[3] = b' ';
+            pbuf2[4] = b'0' + (q_total as u8);
+            pbuf2[5..14].copy_from_slice(b" ANSWERED");
+            font::draw_text(&mut srf, side_x + 18, pby + 18, core::str::from_utf8(&pbuf2).unwrap_or("0 / 3 ANSWERED"), 0xCB_D5_E1);
+
+            let leg_y = body_y + 166;
+            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 4, 10, 10, 5, 0x05_96_69, 240);
+            font::draw_text(&mut srf, side_x + 36, leg_y, "Answered", 0x94_A3_B8);
+            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 28, 10, 10, 5, 0x02_84_C7, 240);
+            font::draw_text(&mut srf, side_x + 36, leg_y + 24, "Current", 0x94_A3_B8);
+            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 52, 10, 10, 5, 0x1E_29_3B, 240);
+            font::draw_text(&mut srf, side_x + 36, leg_y + 48, "Not Visited", 0x94_A3_B8);
+
+            let cta_y = body_y + body_h - 54;
             let sub_bg = if ex.submitted { 0x06_4E_3B } else { 0x05_96_69 };
             let sub_fg = if ex.submitted { 0x34_D3_99 } else { 0xF8_FA_FC };
-            let sub_lbl = if ex.submitted { "LOCKED" } else { "SUBMIT" };
-            fill_round_rect_aa(&mut srf, 152, 269, 82, 22, 5, sub_bg, 242);
-            font::draw_text(&mut srf, 169, 273, sub_lbl, sub_fg);
-            let mut pbuf = [0u8; 64];
-            let hex = b"0123456789abcdef";
-            if let Some((plen, phash)) = crate::vault::read_live_paper(&mut pbuf) {
-                let mut lbuf = [b' '; 28];
-                lbuf[..6].copy_from_slice(b"LIVE #");
-                for hi in 0..4 {
-                    lbuf[6 + hi * 2] = hex[(phash[hi] >> 4) as usize];
-                    lbuf[7 + hi * 2] = hex[(phash[hi] & 0x0F) as usize];
-                }
-                lbuf[14] = b' ';
-                lbuf[15] = b'(';
-                let mut ntmp = [0u8; 16];
-                let ns = write_u32_buf(plen, &mut ntmp).as_bytes();
-                let nc = ns.len().min(9);
-                lbuf[16..16 + nc].copy_from_slice(&ns[..nc]);
-                lbuf[16 + nc] = b'B';
-                lbuf[17 + nc] = b')';
-                let ps = core::str::from_utf8(&lbuf[..18 + nc]).unwrap_or("LIVE PAPER");
-                let pw = font::measure_text(ps) as isize;
-                font::draw_text(&mut srf, (win_w as isize) - pw - 24, 272, ps, 0x34_D3_99);
-                let raw_len = plen.min(pbuf.len());
-                let mut preview = [b' '; 64];
-                preview[..7].copy_from_slice(b"PAPER: ");
-                let mut pi = 0usize;
-                while pi < raw_len && matches!(pbuf[pi], b' ' | b'\t' | b'\r' | b'\n') {
-                    pi += 1;
-                }
-                let mut p_out = 7usize;
-                while pi < raw_len && p_out < 61 {
-                    let b = pbuf[pi];
-                    if b == b'\n' || b == b'\r' {
-                        break;
-                    }
-                    preview[p_out] = if (0x20..=0x7E).contains(&b) { b } else { b' ' };
-                    p_out += 1;
-                    pi += 1;
-                }
-                while p_out > 7 && preview[p_out - 1] == b' ' {
-                    p_out -= 1;
-                }
-                if p_out > 7 {
-                    let line_s = core::str::from_utf8(&preview[..p_out]).unwrap_or("PAPER: [live]");
-                    fill_round_rect_aa(&mut srf, 24, 296, (win_w as isize) - 48, 24, 5, 0x0F_17_2A, 220);
-                    font::draw_text(&mut srf, 34, 300, line_s, 0xE2_E8_F0);
-                }
-            } else {
-                let ds = "DEMO PAPER";
-                let dw = font::measure_text(ds) as isize;
-                font::draw_text(&mut srf, (win_w as isize) - dw - 24, 272, ds, 0x64_74_8B);
-            }
+            let sub_lbl = if ex.submitted { "RECEIPT LOCKED" } else { "SUBMIT EXAM" };
+            fill_round_rect_aa(&mut srf, side_x + 18, cta_y, side_w - 36, 38, 8, sub_bg, 245);
+            let slw = font::measure_text(sub_lbl) as isize;
+            font::draw_text(&mut srf, side_x + 18 + (side_w - 36 - slw) / 2, cta_y + 10, sub_lbl, sub_fg);
+
+            // 4. Clean bottom keyboard shortcut bar
+            font::draw_text(
+                &mut srf,
+                lx + 24,
+                ly + wh - 29,
+                "[1-4 / A-D] Select Answer   |   [P / N / Tab] Prev / Next   |   [S / Enter] Submit Exam",
+                0x94_A3_B8,
+            );
         } else { match active {
             crate::wm::AppId::System => {
                 font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);

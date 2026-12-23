@@ -510,6 +510,44 @@ pub fn draw_text(surf: &mut Surface<'_>, mut x: isize, y: isize, s: &str, color:
     }
 }
 
+/// Measure width of UTF-8 text rendered at integer scale >= 1.
+#[allow(dead_code)]
+pub fn measure_text_scaled(s: &str, scale: usize) -> usize {
+    measure_text(s) * scale.max(1)
+}
+
+/// Draw anti-aliased text at integer pixel scale >= 1 for crisp display headings.
+pub fn draw_text_scaled(surf: &mut Surface<'_>, mut x: isize, y: isize, s: &str, color: u32, scale: usize) {
+    let sc = scale.max(1) as isize;
+    for b in s.bytes() {
+        if let Some(g) = glyph_for(b) {
+            let gw = g.w as usize;
+            let gh = g.h as usize;
+            for gy in 0..gh {
+                let row_off = g.offset + gy * gw;
+                let base_py = y + (g.y_off as isize + gy as isize) * sc;
+                for gx in 0..gw {
+                    let alpha = ALPHA_ATLAS[row_off + gx];
+                    if alpha == 0 { continue; }
+                    let base_px = x + (g.x_off as isize + gx as isize) * sc;
+                    for dy in 0..sc {
+                        let py = base_py + dy;
+                        if py < 0 { continue; }
+                        for dx in 0..sc {
+                            let px = base_px + dx;
+                            if px >= 0 {
+                                surf.put_pixel_alpha(px as usize, py as usize, color, alpha);
+                            }
+                        }
+                    }
+                }
+            }
+            x += (g.advance as isize) * sc;
+        }
+    }
+}
+
+
 pub fn self_test() -> (bool, usize, usize) {
     let w = measure_text("Traksha OS");
     let mut buf = [0x00_0B_10_20u32; 160 * 28];
