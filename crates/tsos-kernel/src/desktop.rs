@@ -7,6 +7,12 @@
 use crate::fb::DashboardState;
 use crate::font;
 use crate::gfx::{alpha_blend, Surface};
+use core::sync::atomic::{AtomicUsize, Ordering as AOrd};
+
+static TERM_ROW_X: AtomicUsize = AtomicUsize::new(0);
+static TERM_ROW_Y: AtomicUsize = AtomicUsize::new(0);
+static TERM_ROW_W: AtomicUsize = AtomicUsize::new(0);
+static TERM_WIN_W: AtomicUsize = AtomicUsize::new(0);
 
 const MAX_W: usize = 2560;
 const BAND_MAX_H: usize = 72;
@@ -188,7 +194,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v22.7.0";
+    let status_right = "x86_64  |  v22.7.1";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -557,6 +563,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Press 3 for System  |  Tab to switch apps", 0x64_74_8B);
             }
             crate::wm::AppId::Terminal => {
+                if sy == 0 {
+                    TERM_ROW_X.store(((bx as isize) + tx - 6).max(0) as usize, AOrd::Relaxed);
+                    TERM_ROW_Y.store(((by as isize) + ly + 224).max(0) as usize, AOrd::Relaxed);
+                    TERM_ROW_W.store((win_w.saturating_sub(52)).min(600), AOrd::Relaxed);
+                    TERM_WIN_W.store(win_w, AOrd::Relaxed);
+                }
                 font::draw_text(&mut srf, tx, ly + 62, "tsos-sh Terminal", 0xF8_FA_FC);
                 font::draw_text(&mut srf, tx, ly + 86, "Isolated IPC + Syscall ABI v1.0", 0x94_A3_B8);
                 fill_round_rect_aa(&mut srf, tx - 10, ly + 112, win_w as isize - 44, 152, 8, 0x02_06_17, 230);
@@ -1078,4 +1090,44 @@ pub fn kiosk_hit_test_self_test() -> bool {
         && kiosk_hit_test(cw, sh, wx + 105, wy + 278) == Some(KioskHit::Next)
         && kiosk_hit_test(cw, sh, wx + 180, wy + 278) == Some(KioskHit::Submit)
         && kiosk_hit_test(cw, sh, 10, 10).is_none()
+}
+
+/// Fast single-strip redraw for Terminal `tsos>` input row only (zero full-screen flicker).
+pub unsafe fn render_term_input(fb: *mut u32, w: usize, h: usize, pitch: usize) -> bool {
+    let rx = TERM_ROW_X.load(AOrd::Relaxed);
+    let ry = TERM_ROW_Y.load(AOrd::Relaxed);
+    let rw = TERM_ROW_W.load(AOrd::Relaxed);
+    let win_w = TERM_WIN_W.load(AOrd::Relaxed);
+    if rw == 0 || rx >= w || ry >= h || crate::wm::active_app() != crate::wm::AppId::Terminal || crate::vault::is_kiosk_active() {
+        return false;
+    }
+    const RH: usize = 24;
+    let dw = rw.min(w - rx).min(600);
+    let dh = RH.min(h - ry);
+    let stride = pitch / 4;
+    let buf = &mut *core::ptr::addr_of_mut!(BAND_BUF);
+    for px in buf[..dw * dh].iter_mut() {
+        *px = 0x02_06_17;
+    }
+    let mut srf = Surface::new(dw, dh, &mut buf[..dw * dh]);
+    let mut live = crate::wm::term_live();
+    let max_live_w = (win_w as isize - 122).max(40);
+    while !live.is_empty() && (font::measure_text(live) as isize) > max_live_w {
+        live = &live[1..];
+    }
+    let live_w = font::measure_text(live) as isize;
+    font::draw_text(&mut srf, 12, 2, "tsos>", 0x38_BD_F8);
+    if !live.is_empty() {
+        font::draw_text(&mut srf, 62, 2, live, 0xF8_FA_FC);
+    }
+    let cur_x = (64 + live_w).min((dw as isize) - 12).max(62);
+    fill_round_rect_aa(&mut srf, cur_x, 5, 9, 15, 2, 0xF5_9E_0B, 240);
+    for py in 0..dh {
+        let row_dst = fb.add((ry + py) * stride + rx);
+        let row_src = py * dw;
+        for px in 0..dw {
+            row_dst.add(px).write_volatile(buf[row_src + px]);
+        }
+    }
+    true
 }
