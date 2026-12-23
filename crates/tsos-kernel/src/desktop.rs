@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v22.0.0";
+    let status_right = "x86_64  |  v22.1.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -276,13 +276,16 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let ex = crate::vault::exam_snapshot();
             let (q_text, opts) = crate::vault::EXAM_QUESTIONS[ex.q_idx];
             let sel = ex.answers[ex.q_idx];
+            // 1. Top status banner pill + live RTC HH:MM:SS
+            let hdr_bg = if ex.submitted { 0x06_4E_3B } else { 0x0F_17_2A };
             let hdr_col = if ex.submitted { 0x34_D3_99 } else { 0xFB_BF_24 };
             let hdr_txt = if ex.submitted {
                 "EXAM VAULT KIOSK  —  SUBMITTED (RECEIPT LOCKED)"
             } else {
                 "EXAM VAULT KIOSK  —  LOCKED  |  RO=TRUE"
             };
-            font::draw_text(&mut srf, 24, 52, hdr_txt, hdr_col);
+            fill_round_rect_aa(&mut srf, 24, 44, (win_w as isize) - 48, 28, 7, hdr_bg, 238);
+            font::draw_text(&mut srf, 36, 51, hdr_txt, hdr_col);
             let kdt = crate::hal::x86_64::rtc::now_utc();
             let mut kclk = [b' '; 12];
             kclk[0] = b'R';
@@ -299,15 +302,59 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             kclk[11] = b'0' + (kdt.second % 10);
             let kclk_s = core::str::from_utf8(&kclk).unwrap_or("RTC 00:00:00");
             let kclk_w = font::measure_text(kclk_s) as isize;
-            font::draw_text(&mut srf, (win_w as isize) - kclk_w - 24, 52, kclk_s, 0x38_BD_F8);
-            font::draw_text(&mut srf, 24, 86, q_text, 0xF8_FA_FC);
+            font::draw_text(&mut srf, (win_w as isize) - kclk_w - 36, 51, kclk_s, 0x38_BD_F8);
+
+            // 2. Q1-Q3 palette pills + completion progress bar
+            let q_total = crate::vault::EXAM_QUESTIONS.len();
+            let mut answered = 0usize;
+            for qi in 0..q_total {
+                if ex.answers[qi] != 0 {
+                    answered += 1;
+                }
+                let qx = 24 + (qi as isize) * 44;
+                let q_bg = if qi == ex.q_idx {
+                    0x02_84_C7
+                } else if ex.answers[qi] != 0 {
+                    0x05_96_69
+                } else {
+                    0x1E_29_3B
+                };
+                let q_lbl = match qi {
+                    0 => "Q1",
+                    1 => "Q2",
+                    _ => "Q3",
+                };
+                fill_round_rect_aa(&mut srf, qx, 80, 36, 20, 5, q_bg, 235);
+                font::draw_text(&mut srf, qx + 9, 83, q_lbl, 0xF8_FA_FC);
+            }
+            let pb_x = 166isize;
+            let pb_w = ((win_w as isize) - pb_x - 86).max(60);
+            let pb_fill = (pb_w * (answered as isize)) / (q_total.max(1) as isize);
+            fill_round_rect_aa(&mut srf, pb_x, 86, pb_w, 8, 4, 0x1E_29_3B, 235);
+            if pb_fill > 0 {
+                fill_round_rect_aa(&mut srf, pb_x, 86, pb_fill.max(8), 8, 4, 0x34_D3_99, 245);
+            }
+            let mut pcnt = [b' '; 3];
+            pcnt[0] = b'0' + (answered as u8);
+            pcnt[1] = b'/';
+            pcnt[2] = b'0' + (q_total as u8);
+            let pcnt_s = core::str::from_utf8(&pcnt).unwrap_or("0/3");
+            font::draw_text(&mut srf, pb_x + pb_w + 10, 82, pcnt_s, 0x94_A3_B8);
+
+            // 3. Question prompt + A-D option cards with SELECTED pill
+            font::draw_text(&mut srf, 24, 112, q_text, 0xF8_FA_FC);
             for (i, opt) in opts.iter().enumerate() {
-                let oy = 122 + (i as isize) * 34;
+                let oy = 138 + (i as isize) * 32;
                 let chosen = sel == (i as u8 + 1);
                 let bg = if chosen { 0x06_5F_46 } else { 0x1E_29_3B };
                 let fg = if chosen { 0x34_D3_99 } else { 0xE2_E8_F0 };
-                fill_round_rect_aa(&mut srf, 24, oy, (win_w as isize) - 48, 28, 6, bg, 235);
-                font::draw_text(&mut srf, 36, oy + 6, opt, fg);
+                fill_round_rect_aa(&mut srf, 24, oy, (win_w as isize) - 48, 26, 6, bg, 238);
+                font::draw_text(&mut srf, 36, oy + 5, opt, fg);
+                if chosen {
+                    let tag = "SELECTED";
+                    let tw = font::measure_text(tag) as isize;
+                    font::draw_text(&mut srf, (win_w as isize) - tw - 38, oy + 5, tag, 0x34_D3_99);
+                }
             }
             font::draw_text(&mut srf, 24, 272, "CMD: ans A-D | next | prev | submit", 0x94_A3_B8);
             let mut pbuf = [0u8; 64];
