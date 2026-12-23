@@ -574,3 +574,80 @@ pub fn acpi_rsdp_sig_self_test() -> bool {
         && !acpi_is_rsdp_sig_valid(b"RSD PTRX")
         && !acpi_is_rsdp_sig_valid(b"\0\0\0\0\0\0\0\0")
 }
+
+/// Parsed ACPI 6.x GenericSerialBus I2C Connection Descriptor (`_CRS` tag `0x8E`, type `0x01`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcpiI2cBusResource {
+    pub speed_hz: u32,
+    pub slave_addr: u16,
+    pub is_10bit: bool,
+}
+
+/// Parses a single ACPI I2C Serial Bus Connection Descriptor starting at `buf[0]`.
+pub fn parse_i2c_serial_bus_desc(buf: &[u8]) -> Option<AcpiI2cBusResource> {
+    if buf.len() < 18 || buf[0] != 0x8E || buf[5] != 0x01 {
+        return None;
+    }
+    let res_len = u16::from_le_bytes([buf[1], buf[2]]) as usize;
+    let type_data_len = u16::from_le_bytes([buf[10], buf[11]]) as usize;
+    if res_len < 15 || type_data_len < 6 || buf.len() < 3 + res_len {
+        return None;
+    }
+    let type_flags = u16::from_le_bytes([buf[7], buf[8]]);
+    let is_10bit = (type_flags & 1) != 0;
+    let speed_hz = u32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]);
+    let raw_addr = u16::from_le_bytes([buf[16], buf[17]]);
+    let slave_addr = if is_10bit { raw_addr & 0x03FF } else { raw_addr & 0x007F };
+    if speed_hz == 0 || slave_addr == 0 {
+        return None;
+    }
+    Some(AcpiI2cBusResource { speed_hz, slave_addr, is_10bit })
+}
+
+/// Scans an AML `_CRS` byte slice for the first valid I2C Serial Bus descriptor.
+pub fn find_i2c_serial_bus_in_aml(aml: &[u8]) -> Option<AcpiI2cBusResource> {
+    let mut i = 0usize;
+    while i + 18 <= aml.len() {
+        if aml[i] == 0x8E {
+            if let Some(res) = parse_i2c_serial_bus_desc(&aml[i..]) {
+                return Some(res);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Self-test verifying ACPI `_CRS` I2C Serial Bus descriptor parsing & AML scanning.
+pub fn acpi_i2c_crs_self_test() -> bool {
+    let mut desc = [0u8; 18];
+    desc[0] = 0x8E;
+    desc[1..3].copy_from_slice(&15u16.to_le_bytes());
+    desc[3] = 1; // revision
+    desc[5] = 0x01; // I2C serial bus type
+    desc[9] = 1; // type revision
+    desc[10..12].copy_from_slice(&6u16.to_le_bytes());
+    desc[12..16].copy_from_slice(&400_000u32.to_le_bytes());
+    desc[16..18].copy_from_slice(&0x002Cu16.to_le_bytes()); // typical Synaptics/Elan touchpad addr
+
+    let ok_7bit = parse_i2c_serial_bus_desc(&desc)
+        == Some(AcpiI2cBusResource { speed_hz: 400_000, slave_addr: 0x2C, is_10bit: false });
+
+    let mut desc10 = desc;
+    desc10[7] = 1; // 10-bit addressing flag
+    desc10[16..18].copy_from_slice(&0x0155u16.to_le_bytes());
+    let ok_10bit = parse_i2c_serial_bus_desc(&desc10)
+        == Some(AcpiI2cBusResource { speed_hz: 400_000, slave_addr: 0x0155, is_10bit: true });
+
+    let mut bad_bus = desc;
+    bad_bus[5] = 0x02; // SPI, not I2C
+    let ok_reject_spi = parse_i2c_serial_bus_desc(&bad_bus).is_none();
+    let ok_reject_short = parse_i2c_serial_bus_desc(&desc[..10]).is_none();
+
+    let mut aml = [0xAAu8; 24];
+    aml[4..22].copy_from_slice(&desc);
+    let ok_scan = find_i2c_serial_bus_in_aml(&aml)
+        == Some(AcpiI2cBusResource { speed_hz: 400_000, slave_addr: 0x2C, is_10bit: false });
+
+    ok_7bit && ok_10bit && ok_reject_spi && ok_reject_short && ok_scan
+}
