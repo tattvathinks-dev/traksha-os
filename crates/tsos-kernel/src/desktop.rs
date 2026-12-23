@@ -165,17 +165,21 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     bar.fill_rect_alpha(0, BAR_H - 1, cw, 1, 0x94_A3_B8, 36);
     fill_circle_aa(&mut bar, 20, 17, 6, 0xF5_9E_0B, 255);
     font::draw_text(&mut bar, 34, 8, "Traksha OS", 0xF8_FA_FC);
-    let menu_items = ["Files", "Terminal", "System", "Settings"];
-    let menu_active = crate::wm::active_app().index();
-    let mut mx = 148isize;
-    for (mi, ml) in menu_items.iter().enumerate() {
-        let col = if mi == menu_active { 0xF8_FA_FC } else { 0x64_74_8B };
-        let mlw = font::measure_text(ml) as isize;
-        font::draw_text(&mut bar, mx, 8, ml, col);
-        if mi == menu_active {
-            fill_round_rect_aa(&mut bar, mx, 27, mlw, 2, 1, 0x38_BD_F8, 235);
+    if crate::vault::is_kiosk_active() {
+        font::draw_text(&mut bar, 148, 8, "Sealed Exam Mode", 0xFB_BF_24);
+    } else {
+        let menu_items = ["Files", "Terminal", "System", "Settings"];
+        let menu_active = crate::wm::active_app().index();
+        let mut mx = 148isize;
+        for (mi, ml) in menu_items.iter().enumerate() {
+            let col = if mi == menu_active { 0xF8_FA_FC } else { 0x64_74_8B };
+            let mlw = font::measure_text(ml) as isize;
+            font::draw_text(&mut bar, mx, 8, ml, col);
+            if mi == menu_active {
+                fill_round_rect_aa(&mut bar, mx, 27, mlw, 2, 1, 0x38_BD_F8, 235);
+            }
+            mx += mlw + 22;
         }
-        mx += mlw + 22;
     }
     let mut nb = [0u8; 16];
     let dt = crate::hal::x86_64::rtc::now_utc();
@@ -194,7 +198,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v23.0.1";
+    let status_right = "x86_64  |  v23.1.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -241,12 +245,16 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         560usize.min(cw.saturating_sub(48))
     };
     let win_h = if is_kiosk {
-        480usize.min(h.saturating_sub(148))
+        510usize.min(h.saturating_sub(96))
     } else {
         340usize.min(h.saturating_sub(170))
     };
     let win_x = (cw.saturating_sub(win_w)) / 2;
-    let win_y = ((h.saturating_sub(win_h)) / 2).saturating_sub(12);
+    let win_y = if is_kiosk {
+        BAR_H + (h.saturating_sub(BAR_H + win_h)) / 2
+    } else {
+        ((h.saturating_sub(win_h)) / 2).saturating_sub(12)
+    };
 
     // Band buffer with margin for soft drop shadow
     let pad = 20usize;
@@ -429,7 +437,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     fill_round_rect_aa(&mut srf, left_x + 32, oy + 9, 28, 28, 14, badge_bg, 245);
                     let let_s = match i { 0 => "A", 1 => "B", 2 => "C", _ => "D" };
                     font::draw_text(&mut srf, left_x + 42, oy + 14, let_s, 0xF8_FA_FC);
-                    font::draw_text(&mut srf, left_x + 74, oy + 14, opt, fg);
+                    let opt_clean = if opt.len() > 3 && opt.as_bytes()[1] == b')' && opt.as_bytes()[2] == b' ' {
+                        &opt[3..]
+                    } else {
+                        opt
+                    };
+                    font::draw_text(&mut srf, left_x + 74, oy + 14, opt_clean, fg);
                     if chosen {
                         let tag = "SELECTED";
                         let tw = font::measure_text(tag) as isize;
@@ -512,7 +525,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let mut nb2 = [0u8; 16];
                 let nv_s = write_u32_buf(s.nvme_count, &mut nb2);
                 font::draw_text(&mut srf, tx, ly + 158, "NVMe Guard", 0x94_A3_B8);
-                font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Read-Only OK" } else { nv_s }, 0x34_D3_99);
+                font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Read-Only OK" } else { "NONE (RO=ON)" }, if s.nvme_id_ok { 0x34_D3_99 } else { 0x94_A3_B8 });
                 fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, 0x33_41_55, 190);
                 if s.nvme_id_ok {
                     fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, 0x34_D3_99, 235);
@@ -689,6 +702,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     }
 
     // 4. Floating Bottom Dock (4 clean app icons: Files, Terminal, System, Settings)
+    if !is_kiosk {
     let dock_w = 340usize.min(cw.saturating_sub(32));
     let dock_h = 72usize;
     let dock_x = (cw.saturating_sub(dock_w)) / 2;
@@ -760,6 +774,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let gx = dock_x + px;
             fb.add(gy * stride + gx).write_volatile(dk.buf[py * dw + px]);
         }
+    }
     }
 
     // 5. Crisp Software Arrow Cursor
