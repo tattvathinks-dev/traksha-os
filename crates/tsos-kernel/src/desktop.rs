@@ -185,7 +185,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v22.5.0";
+    let status_right = "x86_64  |  v22.6.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -604,6 +604,11 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx, ly + 228, "Write Access (Internal SSD)", 0x94_A3_B8);
                 fill_round_rect_aa(&mut srf, tog_x, ly + 230, 42, 20, 10, 0x33_41_55, 220);
                 fill_circle_aa(&mut srf, tog_x + 11, ly + 240, 7, 0xCB_D5_E1, 240);
+
+                let s_vlock = crate::vault::is_locked();
+                font::draw_text(&mut srf, tx, ly + 262, "Vault Lock (USB Storage Blocked)", 0xE2_E8_F0);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 264, 42, 20, 10, if s_vlock { 0xD9_77_06 } else { 0x33_41_55 }, 240);
+                fill_circle_aa(&mut srf, tog_x + if s_vlock { 31 } else { 11 }, ly + 274, 7, 0xF8_FA_FC, 255);
 
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Traksha OS (TSOS)  |  Sovereign IP — Tattvashila Labs", 0x64_74_8B);
             }
