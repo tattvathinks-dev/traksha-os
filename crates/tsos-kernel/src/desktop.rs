@@ -13,6 +13,9 @@ static TERM_ROW_X: AtomicUsize = AtomicUsize::new(0);
 static TERM_ROW_Y: AtomicUsize = AtomicUsize::new(0);
 static TERM_ROW_W: AtomicUsize = AtomicUsize::new(0);
 static TERM_WIN_W: AtomicUsize = AtomicUsize::new(0);
+static KIOSK_HDR_LX: AtomicUsize = AtomicUsize::new(0);
+static KIOSK_HDR_LY: AtomicUsize = AtomicUsize::new(0);
+static KIOSK_HDR_WW: AtomicUsize = AtomicUsize::new(0);
 
 const MAX_W: usize = 2560;
 const BAND_MAX_H: usize = 72;
@@ -198,7 +201,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v24.0.0";
+    let status_right = "x86_64  |  v24.0.1";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -323,6 +326,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 "CAND-01"
             };
 
+            KIOSK_HDR_LX.store(lx.max(0) as usize, AOrd::Relaxed);
+            KIOSK_HDR_LY.store(ly.max(0) as usize, AOrd::Relaxed);
+            KIOSK_HDR_WW.store(win_w, AOrd::Relaxed);
             // 1. Modern full-width header bar (Status pill + Candidate ID + live IST clock)
             let hdr_bg = if ex.submitted { 0x06_4E_3B } else { 0x0F_17_2A };
             let hdr_col = if ex.submitted { 0x34_D3_99 } else { 0xFB_BF_24 };
@@ -416,11 +422,14 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 crate::vault::format_hex(&r_dig, &mut r_hex);
                 let r_32 = core::str::from_utf8(&r_hex[..32]).unwrap_or("00000000000000000000000000000000");
 
-                fill_round_rect_aa(&mut srf, left_x + 20, body_y + 20, left_w - 40, 64, 10, 0x06_4E_3B, 235);
-                font::draw_text_scaled(&mut srf, left_x + 38, body_y + 34, "SUBMITTED", 0x34_D3_99, 2);
+                fill_round_rect_aa(&mut srf, left_x + 20, body_y + 20, left_w - 40, 64, 10, 0x06_4E_3B, 240);
+                fill_round_rect_aa(&mut srf, left_x + 20, body_y + 20, 6, 64, 3, 0x10_B9_81, 255);
+                font::draw_text(&mut srf, left_x + 40, body_y + 32, "EXAM SUBMITTED", 0xF8_FA_FC);
+                font::draw_text(&mut srf, left_x + 40, body_y + 54, "Session sealed with SHA-256 receipt", 0xA7_F3_D0);
                 let rl_s = "RECEIPT LOCKED";
                 let rl_w = font::measure_text(rl_s) as isize;
-                font::draw_text(&mut srf, left_x + left_w - rl_w - 36, body_y + 42, rl_s, 0xA7_F3_D0);
+                fill_round_rect_aa(&mut srf, left_x + left_w - rl_w - 52, body_y + 40, rl_w + 22, 24, 6, 0x05_96_69, 245);
+                font::draw_text(&mut srf, left_x + left_w - rl_w - 41, body_y + 43, rl_s, 0xF8_FA_FC);
 
                 let ry0 = body_y + 110;
                 font::draw_text(&mut srf, left_x + 28, ry0, "CANDIDATE ID", 0x94_A3_B8);
@@ -1226,6 +1235,108 @@ pub unsafe fn render_term_input(fb: *mut u32, w: usize, h: usize, pitch: usize) 
         for px in 0..dw {
             row_dst.add(px).write_volatile(buf[row_src + px]);
         }
+    }
+    true
+}
+
+/// Fast 24 px single-strip redraw for the live Kiosk countdown & IST clock (eliminates 1s full-screen blink).
+pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: usize) -> bool {
+    if fb_base.is_null() || !crate::vault::is_kiosk_active() {
+        return false;
+    }
+    let ex = crate::vault::exam_snapshot();
+    if ex.submitted {
+        return false;
+    }
+    let ww = KIOSK_HDR_WW.load(AOrd::Relaxed);
+    if ww < 400 || ww > MAX_W {
+        return false;
+    }
+    let lx = KIOSK_HDR_LX.load(AOrd::Relaxed) as isize;
+    let ly = KIOSK_HDR_LY.load(AOrd::Relaxed) as isize;
+    let strip_y = (ly + 53).max(0) as usize;
+    let strip_h = 24usize;
+    if strip_y + strip_h > h || (lx as usize) + ww > w {
+        return false;
+    }
+    let row_x = (lx + 24).max(0) as usize;
+    let row_w = ww.saturating_sub(48).min(w.saturating_sub(row_x));
+    if row_w == 0 || row_w > MAX_W {
+        return false;
+    }
+    let strip_len = row_w * strip_h;
+    for px in &mut BAND_BUF[..strip_len] {
+        *px = 0x0F_17_2A;
+    }
+    let mut srf = Surface::new(row_w, strip_h, &mut BAND_BUF[..strip_len]);
+    let rx_off = row_x as isize;
+
+    let hdr_txt = "EXAM VAULT  |  LOCKED (RO=ON)";
+    font::draw_text(&mut srf, lx + 38 - rx_off, 3, hdr_txt, 0xFB_BF_24);
+
+    let kdt = crate::hal::x86_64::rtc::now_utc();
+    let ktot_m = (kdt.hour as u16) * 60 + (kdt.minute as u16) + 330;
+    let kist_h = ((ktot_m / 60) % 24) as u8;
+    let kist_m = (ktot_m % 60) as u8;
+    let mut kclk = [b' '; 12];
+    kclk[0] = b'I'; kclk[1] = b'S'; kclk[2] = b'T'; kclk[3] = b' ';
+    kclk[4] = b'0' + ((kist_h / 10) % 10);
+    kclk[5] = b'0' + (kist_h % 10);
+    kclk[6] = b':';
+    kclk[7] = b'0' + ((kist_m / 10) % 10);
+    kclk[8] = b'0' + (kist_m % 10);
+    kclk[9] = b':';
+    kclk[10] = b'0' + ((kdt.second / 10) % 10);
+    kclk[11] = b'0' + (kdt.second % 10);
+    let kclk_s = core::str::from_utf8(&kclk).unwrap_or("IST 00:00:00");
+    let kclk_w = font::measure_text(kclk_s) as isize;
+    let clk_pill_x = lx + (ww as isize) - kclk_w - 54;
+    fill_round_rect_aa(&mut srf, clk_pill_x - rx_off, 0, kclk_w + 20, 24, 6, 0x1E_29_3B, 235);
+    font::draw_text(&mut srf, clk_pill_x + 10 - rx_off, 3, kclk_s, 0x38_BD_F8);
+
+    let now_sod = (kdt.hour as u32) * 3600 + (kdt.minute as u32) * 60 + (kdt.second as u32);
+    let rem_s = crate::vault::remaining_secs(now_sod);
+    let rm = rem_s / 60;
+    let rs = rem_s % 60;
+    let mut tmr_buf = [b' '; 10];
+    tmr_buf[0] = b'0' + ((rm / 10) % 10) as u8;
+    tmr_buf[1] = b'0' + (rm % 10) as u8;
+    tmr_buf[2] = b':';
+    tmr_buf[3] = b'0' + ((rs / 10) % 10) as u8;
+    tmr_buf[4] = b'0' + (rs % 10) as u8;
+    tmr_buf[5..10].copy_from_slice(b" LEFT");
+    let tmr_txt = core::str::from_utf8(&tmr_buf).unwrap_or("00:00 LEFT");
+    let (tmr_bg, tmr_fg) = if rem_s <= 15 {
+        (0x7F_1D_1D, 0xFC_A5_A5)
+    } else if rem_s <= 60 {
+        (0x78_35_0F, 0xFB_BF_24)
+    } else {
+        (0x06_4E_3B, 0x34_D3_99)
+    };
+    let tmr_w = font::measure_text(tmr_txt) as isize;
+    let tmr_x = clk_pill_x - tmr_w - 30;
+    fill_round_rect_aa(&mut srf, tmr_x - rx_off, 0, tmr_w + 20, 24, 6, tmr_bg, 235);
+    font::draw_text(&mut srf, tmr_x + 10 - rx_off, 3, tmr_txt, tmr_fg);
+
+    let mut cid_buf = [0u8; crate::vault::CAND_ID_CAP];
+    let cid_len = crate::vault::get_candidate_id(&mut cid_buf);
+    let cid_s = if cid_len > 0 {
+        core::str::from_utf8(&cid_buf[..cid_len]).unwrap_or("UNSET")
+    } else {
+        "CAND-01"
+    };
+    let id_w = font::measure_text(cid_s) as isize;
+    let id_pill_x = tmr_x - id_w - 52;
+    if id_pill_x > lx + 280 {
+        fill_round_rect_aa(&mut srf, id_pill_x - rx_off, 0, id_w + 42, 24, 6, 0x1E_29_3B, 220);
+        font::draw_text(&mut srf, id_pill_x + 10 - rx_off, 3, "ID", 0x94_A3_B8);
+        font::draw_text(&mut srf, id_pill_x + 32 - rx_off, 3, cid_s, 0xE2_E8_F0);
+    }
+
+    for row in 0..strip_h {
+        let dst = fb_base.add((strip_y + row) * pitch + row_x);
+        let src = BAND_BUF.as_ptr().add(row * row_w);
+        core::ptr::copy_nonoverlapping(src, dst, row_w);
     }
     true
 }

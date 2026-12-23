@@ -325,6 +325,13 @@ impl FbConsole {
         unsafe { crate::desktop::render_term_input(self.base as *mut u32, self.width, self.height, self.pitch) }
     }
 
+    pub fn redraw_kiosk_header(&mut self) -> bool {
+        if !LAST_DASH_VALID.load(core::sync::atomic::Ordering::Acquire) {
+            return false;
+        }
+        unsafe { crate::desktop::render_kiosk_header(self.base as *mut u32, self.width, self.height, self.pitch) }
+    }
+
     pub fn render_dashboard(&mut self, s: &DashboardState) {
         unsafe { LAST_DASH = *s; }
         LAST_DASH_VALID.store(true, core::sync::atomic::Ordering::Release);
