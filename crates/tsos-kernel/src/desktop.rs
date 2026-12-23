@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v22.1.0";
+    let status_right = "x86_64  |  v22.2.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -215,7 +215,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
     // 3. Focused Active Foreground Window
     let win_w = 560usize.min(cw.saturating_sub(48));
-    let win_h = 310usize.min(h.saturating_sub(170));
+    let win_h = 340usize.min(h.saturating_sub(170));
     let win_x = (cw.saturating_sub(win_w)) / 2;
     let win_y = ((h.saturating_sub(win_h)) / 2).saturating_sub(12);
 
@@ -926,4 +926,69 @@ pub fn desktop_clamp_coord_self_test() -> bool {
     desktop_clamp_coord_u32(100, 1920) == 100
         && desktop_clamp_coord_u32(2500, 1920) == 1920
         && desktop_clamp_coord_u32(0, 1080) == 0
+}
+
+/// Action resolved by hitting a control inside the centered Exam Vault Kiosk window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KioskHit {
+    Question(usize),
+    Answer(u8),
+}
+
+/// Pure pixel hit-test for Exam Vault Kiosk `Q1`-`Q3` palette pills and `A`-`D` option cards.
+pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Option<KioskHit> {
+    let cw = scr_w.min(MAX_W);
+    let win_w = 560usize.min(cw.saturating_sub(48));
+    let win_h = 340usize.min(scr_h.saturating_sub(170));
+    let win_x = (cw.saturating_sub(win_w)) / 2;
+    let win_y = ((scr_h.saturating_sub(win_h)) / 2).saturating_sub(12);
+    if cx < win_x || cy < win_y || cx >= win_x + win_w || cy >= win_y + win_h {
+        return None;
+    }
+    let rx = cx - win_x;
+    let ry = cy - win_y;
+    if (80..100).contains(&ry) {
+        for qi in 0..crate::vault::EXAM_QUESTIONS.len() {
+            let qx = 24 + qi * 44;
+            if rx >= qx && rx < qx + 36 {
+                return Some(KioskHit::Question(qi));
+            }
+        }
+    }
+    if rx >= 24 && rx < win_w.saturating_sub(24) {
+        for i in 0..4usize {
+            let oy = 138 + i * 32;
+            if ry >= oy && ry < oy + 26 {
+                return Some(KioskHit::Answer(i as u8 + 1));
+            }
+        }
+    }
+    None
+}
+
+/// Applies a mouse click at `(cx, cy)` when Exam Vault Kiosk mode is active.
+pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
+    match kiosk_hit_test(scr_w, scr_h, cx, cy) {
+        Some(KioskHit::Question(target)) => {
+            let cur = crate::vault::exam_snapshot().q_idx;
+            let _ = crate::vault::move_question(target as isize - cur as isize);
+            true
+        }
+        Some(KioskHit::Answer(choice)) => {
+            let _ = crate::vault::select_answer(choice);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Self-test verifying Exam Vault Kiosk hit-testing for `Q1`-`Q3` pills & `A`-`D` cards.
+pub fn kiosk_hit_test_self_test() -> bool {
+    let cw = 1280usize;
+    let sh = 720usize;
+    let wx = (cw - 560) / 2;
+    let wy = ((sh - 340) / 2) - 12;
+    kiosk_hit_test(cw, sh, wx + 24 + 44 + 10, wy + 88) == Some(KioskHit::Question(1))
+        && kiosk_hit_test(cw, sh, wx + 100, wy + 138 + 32 + 10) == Some(KioskHit::Answer(2))
+        && kiosk_hit_test(cw, sh, 10, 10).is_none()
 }
