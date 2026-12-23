@@ -194,7 +194,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v23.0.0";
+    let status_right = "x86_64  |  v23.0.1";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -294,7 +294,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         fill_round_rect_aa(&mut srf, lx + 1, ly + 38, win_w as isize - 2, 1, 0, 0xFF_FF_FF, 18);
         fill_round_rect_aa(&mut srf, lx + 1, ly + win_h as isize - 38, win_w as isize - 2, 1, 0, 0xFF_FF_FF, 14);
         // Title
-        let title_str = active.title();
+        let title_str = if is_kiosk { "Exam Vault Kiosk" } else { active.title() };
         let t_w = font::measure_text(title_str) as isize;
         font::draw_text(&mut srf, lx + (win_w as isize - t_w) / 2, ly + 11, title_str, 0xE2_E8_F0);
         let tx = lx + 32;
@@ -384,7 +384,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
                 fill_round_rect_aa(&mut srf, left_x + 20, body_y + 20, left_w - 40, 64, 10, 0x06_4E_3B, 235);
                 font::draw_text_scaled(&mut srf, left_x + 38, body_y + 34, "SUBMITTED", 0x34_D3_99, 2);
-                font::draw_text(&mut srf, left_x + 218, body_y + 42, "RECEIPT LOCKED", 0xA7_F3_D0);
+                let rl_s = "RECEIPT LOCKED";
+                let rl_w = font::measure_text(rl_s) as isize;
+                font::draw_text(&mut srf, left_x + left_w - rl_w - 36, body_y + 42, rl_s, 0xA7_F3_D0);
 
                 let ry0 = body_y + 110;
                 font::draw_text(&mut srf, left_x + 28, ry0, "CANDIDATE ID", 0x94_A3_B8);
@@ -490,13 +492,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             font::draw_text(&mut srf, side_x + 18 + (side_w - 36 - slw) / 2, cta_y + 10, sub_lbl, sub_fg);
 
             // 4. Clean bottom keyboard shortcut bar
-            font::draw_text(
-                &mut srf,
-                lx + 24,
-                ly + wh - 29,
-                "[1-4 / A-D] Select Answer   |   [P / N / Tab] Prev / Next   |   [S / Enter] Submit Exam",
-                0x94_A3_B8,
-            );
+            let ftr_txt = if ex.submitted {
+                "Session locked — receipt verified. Reboot device to start a new exam session."
+            } else {
+                "[1-4 / A-D] Select Answer   |   [P / N / Tab] Prev / Next   |   [S / Enter] Submit Exam"
+            };
+            font::draw_text(&mut srf, lx + 24, ly + wh - 29, ftr_txt, if ex.submitted { 0x6E_E7_B7 } else { 0x94_A3_B8 });
         } else { match active {
             crate::wm::AppId::System => {
                 font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
