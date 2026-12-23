@@ -166,3 +166,124 @@ pub fn i2c_hid_abi_self_test() -> bool {
 
     ok_desc && bad_short && bad_ver_ok && ok_rst && ok_pwr && ok_m5 && ok_m6 && bad_frame
 }
+
+/// Maximum MMIO status poll iterations before returning a timeout (never hangs on bare metal).
+pub const DW_I2C_POLL_LIMIT: u32 = 4096;
+
+/// Validates a 4 KiB-aligned 32-bit BAR0 MMIO base address before mapping via HHDM.
+pub fn validate_mmio_bar(bar: u64) -> Option<u64> {
+    if bar == 0 || (bar & 0xFFF) != 0 || bar >= 0xFFFF_FFFF {
+        return None;
+    }
+    Some(bar)
+}
+
+/// Bounded DesignWare / Intel LPSS I2C master MMIO accessor.
+pub struct DwI2cBus {
+    base_virt: usize,
+}
+
+impl DwI2cBus {
+    /// Constructs a bus handle only if `bar` passes 4 KiB alignment and floating-bus guards.
+    pub fn new(bar: u64, hhdm: u64) -> Option<Self> {
+        let safe_bar = validate_mmio_bar(bar)?;
+        let virt = safe_bar.checked_add(hhdm)? as usize;
+        if virt == 0 {
+            return None;
+        }
+        Some(Self { base_virt: virt })
+    }
+
+    #[inline]
+    pub fn read_reg(&self, off: usize) -> u32 {
+        unsafe { ((self.base_virt + off) as *const u32).read_volatile() }
+    }
+
+    #[inline]
+    pub fn write_reg(&mut self, off: usize, val: u32) {
+        unsafe { ((self.base_virt + off) as *mut u32).write_volatile(val) }
+    }
+
+    /// Rejects clock-gated or unmapped LPSS controllers returning all-ones floating bus.
+    pub fn is_present(&self) -> bool {
+        let st = self.read_reg(IC_STATUS);
+        st != 0xFFFF_FFFF
+    }
+
+    /// Programs the 7-bit I2C slave target address (`IC_TAR`) safely while disabled.
+    pub fn set_target_addr(&mut self, addr_7bit: u8) -> bool {
+        if addr_7bit == 0 || addr_7bit > 0x7F || !self.is_present() {
+            return false;
+        }
+        self.write_reg(IC_ENABLE, 0);
+        self.write_reg(IC_TAR, addr_7bit as u32);
+        self.write_reg(IC_ENABLE, 1);
+        true
+    }
+
+    pub fn wait_tx_not_full(&self) -> bool {
+        let mut spins = 0u32;
+        while spins < DW_I2C_POLL_LIMIT {
+            let st = self.read_reg(IC_STATUS);
+            if st == 0xFFFF_FFFF {
+                return false;
+            }
+            if (st & IC_STATUS_TFNF) != 0 {
+                return true;
+            }
+            spins += 1;
+        }
+        false
+    }
+
+    pub fn wait_rx_not_empty(&self) -> bool {
+        let mut spins = 0u32;
+        while spins < DW_I2C_POLL_LIMIT {
+            let st = self.read_reg(IC_STATUS);
+            if st == 0xFFFF_FFFF {
+                return false;
+            }
+            if (st & IC_STATUS_RFNE) != 0 {
+                return true;
+            }
+            spins += 1;
+        }
+        false
+    }
+
+    /// Executes a bounded I2C write followed by repeated-start read (e.g. HID descriptor fetch).
+    pub fn write_then_read_bounded(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
+        if !self.is_present() || (tx.is_empty() && rx.is_empty()) {
+            return None;
+        }
+        for &b in tx {
+            if !self.wait_tx_not_full() {
+                return None;
+            }
+            self.write_reg(IC_DATA_CMD, b as u32);
+        }
+        let n = rx.len();
+        for i in 0..n {
+            if !self.wait_tx_not_full() {
+                return None;
+            }
+            let cmd = IC_DATA_CMD_READ | if i + 1 == n { IC_DATA_CMD_STOP } else { 0 };
+            self.write_reg(IC_DATA_CMD, cmd);
+            if !self.wait_rx_not_empty() {
+                return None;
+            }
+            rx[i] = (self.read_reg(IC_DATA_CMD) & 0xFF) as u8;
+        }
+        Some(n)
+    }
+}
+
+/// Self-test verifying `DwI2cBus` BAR validation and floating-bus/alignment guards.
+pub fn dw_i2c_bus_guard_self_test() -> bool {
+    validate_mmio_bar(0xFE01_0000) == Some(0xFE01_0000)
+        && validate_mmio_bar(0).is_none()
+        && validate_mmio_bar(0xFE01_0004).is_none()
+        && validate_mmio_bar(0xFFFF_FFFF).is_none()
+        && DwI2cBus::new(0, 0xFFFF_8000_0000_0000).is_none()
+        && DwI2cBus::new(0xFE01_0000, 0xFFFF_8000_0000_0000).is_some()
+}
