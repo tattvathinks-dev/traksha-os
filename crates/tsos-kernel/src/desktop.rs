@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v21.4.3";
+    let status_right = "x86_64  |  v21.5.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -283,6 +283,23 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 "EXAM VAULT KIOSK  —  LOCKED  |  RO=TRUE"
             };
             font::draw_text(&mut srf, 24, 52, hdr_txt, hdr_col);
+            let kdt = crate::hal::x86_64::rtc::now_utc();
+            let mut kclk = [b' '; 12];
+            kclk[0] = b'R';
+            kclk[1] = b'T';
+            kclk[2] = b'C';
+            kclk[3] = b' ';
+            kclk[4] = b'0' + ((kdt.hour / 10) % 10);
+            kclk[5] = b'0' + (kdt.hour % 10);
+            kclk[6] = b':';
+            kclk[7] = b'0' + ((kdt.minute / 10) % 10);
+            kclk[8] = b'0' + (kdt.minute % 10);
+            kclk[9] = b':';
+            kclk[10] = b'0' + ((kdt.second / 10) % 10);
+            kclk[11] = b'0' + (kdt.second % 10);
+            let kclk_s = core::str::from_utf8(&kclk).unwrap_or("RTC 00:00:00");
+            let kclk_w = font::measure_text(kclk_s) as isize;
+            font::draw_text(&mut srf, (win_w as isize) - kclk_w - 24, 52, kclk_s, 0x38_BD_F8);
             font::draw_text(&mut srf, 24, 86, q_text, 0xF8_FA_FC);
             for (i, opt) in opts.iter().enumerate() {
                 let oy = 122 + (i as isize) * 34;
@@ -292,7 +309,32 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, 24, oy, (win_w as isize) - 48, 28, 6, bg, 235);
                 font::draw_text(&mut srf, 36, oy + 6, opt, fg);
             }
-            font::draw_text(&mut srf, 24, 272, "CMD: exam ans A-D | exam next | exam prev | exam submit", 0x94_A3_B8);
+            font::draw_text(&mut srf, 24, 272, "CMD: ans A-D | next | prev | submit", 0x94_A3_B8);
+            let mut pbuf = [0u8; 64];
+            let hex = b"0123456789abcdef";
+            if let Some((plen, phash)) = crate::vault::read_live_paper(&mut pbuf) {
+                let mut lbuf = [b' '; 28];
+                lbuf[..6].copy_from_slice(b"LIVE #");
+                for hi in 0..4 {
+                    lbuf[6 + hi * 2] = hex[(phash[hi] >> 4) as usize];
+                    lbuf[7 + hi * 2] = hex[(phash[hi] & 0x0F) as usize];
+                }
+                lbuf[14] = b' ';
+                lbuf[15] = b'(';
+                let mut ntmp = [0u8; 16];
+                let ns = write_u32_buf(plen, &mut ntmp).as_bytes();
+                let nc = ns.len().min(9);
+                lbuf[16..16 + nc].copy_from_slice(&ns[..nc]);
+                lbuf[16 + nc] = b'B';
+                lbuf[17 + nc] = b')';
+                let ps = core::str::from_utf8(&lbuf[..18 + nc]).unwrap_or("LIVE PAPER");
+                let pw = font::measure_text(ps) as isize;
+                font::draw_text(&mut srf, (win_w as isize) - pw - 24, 272, ps, 0x34_D3_99);
+            } else {
+                let ds = "DEMO PAPER";
+                let dw = font::measure_text(ds) as isize;
+                font::draw_text(&mut srf, (win_w as isize) - dw - 24, 272, ds, 0x64_74_8B);
+            }
         } else { match active {
             crate::wm::AppId::System => {
                 font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
