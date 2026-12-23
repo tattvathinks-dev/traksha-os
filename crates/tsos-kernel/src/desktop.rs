@@ -181,7 +181,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v22.2.0";
+    let status_right = "x86_64  |  v22.3.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -356,7 +356,16 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     font::draw_text(&mut srf, (win_w as isize) - tw - 38, oy + 5, tag, 0x34_D3_99);
                 }
             }
-            font::draw_text(&mut srf, 24, 272, "CMD: ans A-D | next | prev | submit", 0x94_A3_B8);
+            // 4. Clickable PREV / NEXT / SUBMIT action buttons
+            fill_round_rect_aa(&mut srf, 24, 269, 56, 22, 5, 0x1E_29_3B, 238);
+            font::draw_text(&mut srf, 36, 273, "PREV", 0xE2_E8_F0);
+            fill_round_rect_aa(&mut srf, 88, 269, 56, 22, 5, 0x1E_29_3B, 238);
+            font::draw_text(&mut srf, 100, 273, "NEXT", 0xE2_E8_F0);
+            let sub_bg = if ex.submitted { 0x06_4E_3B } else { 0x05_96_69 };
+            let sub_fg = if ex.submitted { 0x34_D3_99 } else { 0xF8_FA_FC };
+            let sub_lbl = if ex.submitted { "LOCKED" } else { "SUBMIT" };
+            fill_round_rect_aa(&mut srf, 152, 269, 82, 22, 5, sub_bg, 242);
+            font::draw_text(&mut srf, 169, 273, sub_lbl, sub_fg);
             let mut pbuf = [0u8; 64];
             let hex = b"0123456789abcdef";
             if let Some((plen, phash)) = crate::vault::read_live_paper(&mut pbuf) {
@@ -933,6 +942,9 @@ pub fn desktop_clamp_coord_self_test() -> bool {
 pub enum KioskHit {
     Question(usize),
     Answer(u8),
+    Prev,
+    Next,
+    Submit,
 }
 
 /// Pure pixel hit-test for Exam Vault Kiosk `Q1`-`Q3` palette pills and `A`-`D` option cards.
@@ -963,6 +975,17 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
             }
         }
     }
+    if (269..291).contains(&ry) {
+        if (24..80).contains(&rx) {
+            return Some(KioskHit::Prev);
+        }
+        if (88..144).contains(&rx) {
+            return Some(KioskHit::Next);
+        }
+        if (152..234).contains(&rx) {
+            return Some(KioskHit::Submit);
+        }
+    }
     None
 }
 
@@ -978,6 +1001,18 @@ pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
             let _ = crate::vault::select_answer(choice);
             true
         }
+        Some(KioskHit::Prev) => {
+            let _ = crate::vault::move_question(-1);
+            true
+        }
+        Some(KioskHit::Next) => {
+            let _ = crate::vault::move_question(1);
+            true
+        }
+        Some(KioskHit::Submit) => {
+            let _ = crate::vault::submit_exam(tsos_identity::VERSION);
+            true
+        }
         None => false,
     }
 }
@@ -990,5 +1025,8 @@ pub fn kiosk_hit_test_self_test() -> bool {
     let wy = ((sh - 340) / 2) - 12;
     kiosk_hit_test(cw, sh, wx + 24 + 44 + 10, wy + 88) == Some(KioskHit::Question(1))
         && kiosk_hit_test(cw, sh, wx + 100, wy + 138 + 32 + 10) == Some(KioskHit::Answer(2))
+        && kiosk_hit_test(cw, sh, wx + 40, wy + 278) == Some(KioskHit::Prev)
+        && kiosk_hit_test(cw, sh, wx + 105, wy + 278) == Some(KioskHit::Next)
+        && kiosk_hit_test(cw, sh, wx + 180, wy + 278) == Some(KioskHit::Submit)
         && kiosk_hit_test(cw, sh, 10, 10).is_none()
 }
