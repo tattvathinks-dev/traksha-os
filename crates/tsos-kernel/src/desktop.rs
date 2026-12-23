@@ -164,8 +164,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let mut mx = 148isize;
     for (mi, ml) in menu_items.iter().enumerate() {
         let col = if mi == menu_active { 0xF8_FA_FC } else { 0x64_74_8B };
+        let mlw = font::measure_text(ml) as isize;
         font::draw_text(&mut bar, mx, 8, ml, col);
-        mx += font::measure_text(ml) as isize + 22;
+        if mi == menu_active {
+            fill_round_rect_aa(&mut bar, mx, 27, mlw, 2, 1, 0x38_BD_F8, 235);
+        }
+        mx += mlw + 22;
     }
     let mut nb = [0u8; 16];
     let dt = crate::hal::x86_64::rtc::now_utc();
@@ -181,7 +185,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'C';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 RTC");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v22.4.0";
+    let status_right = "x86_64  |  v22.5.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -210,6 +214,13 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let v_x = net_x - v_w - 28;
     fill_round_rect_aa(&mut bar, v_x - 8, 6, v_w + 16, 22, 7, if v_locked { 0x78_35_0F } else { 0x33_41_55 }, 210);
     font::draw_text(&mut bar, v_x, 8, v_txt, if v_locked { 0xFB_BF_24 } else { 0x94_A3_B8 });
+
+    let ro_on = crate::hal::STORAGE_READ_ONLY_ENFORCED;
+    let ro_txt = if ro_on { "RO=ON" } else { "RO=OFF" };
+    let ro_w = font::measure_text(ro_txt) as isize;
+    let ro_x = v_x - ro_w - 28;
+    fill_round_rect_aa(&mut bar, ro_x - 8, 6, ro_w + 16, 22, 7, if ro_on { 0x06_4E_3B } else { 0x7F_1D_1D }, 210);
+    font::draw_text(&mut bar, ro_x, 8, ro_txt, if ro_on { 0x34_D3_99 } else { 0xFC_A5_A5 });
     bar.dirty.include(0, 0, cw, BAR_H);
     bar.present_dirty(fb, w, h, stride);
 
@@ -638,10 +649,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         crate::wm::init_cursor_if_unset(cw / 2 + 140, h / 2 + 25, cw, h);
     let (hx, hy) = crate::wm::cursor_pos();
         let is_hov = crate::wm::dock_hit_test(hx, hy, cw, h).map(|a| a.index()) == Some(i);
-        if is_hov && !is_act {
+        if is_act {
+            fill_round_rect_aa(&mut dk, ix - 4, 6, 38, 38, 11, colors[i], 68);
+        } else if is_hov {
             fill_round_rect_aa(&mut dk, ix - 3, 7, 36, 36, 10, 0xFF_FF_FF, 38);
         }
-        fill_round_rect_aa(&mut dk, ix, 10, 30, 30, 8, colors[i], if is_act { 235 } else { 140 });
+        fill_round_rect_aa(&mut dk, ix, 10, 30, 30, 8, colors[i], if is_act { 242 } else { 140 });
         match i {
             // Files: crisp Folder glyph
             0 => {
