@@ -167,6 +167,12 @@ static EXAM_Q_INDEX: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8
 static EXAM_ANS_0: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 static EXAM_ANS_1: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 static EXAM_ANS_2: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static EXAM_REV_0: AtomicBool = AtomicBool::new(false);
+static EXAM_REV_1: AtomicBool = AtomicBool::new(false);
+static EXAM_REV_2: AtomicBool = AtomicBool::new(false);
+/// Stores `(end_seconds_of_day % 86400) + 1`, where `0` means unset.
+static EXAM_END_SOD_P1: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+pub const EXAM_DURATION_SECS: u32 = 180;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ExamSnapshot {
@@ -174,6 +180,7 @@ pub struct ExamSnapshot {
     pub submitted: bool,
     pub q_idx: usize,
     pub answers: [u8; 3],
+    pub review: [bool; 3],
 }
 
 pub const EXAM_QUESTIONS: [(&str, [&str; 4]); 3] = [
@@ -208,8 +215,40 @@ pub fn allow_usb_class(usb_class: u8) -> bool {
 /// Locks Vault Mode and activates the distraction-free Exam Kiosk UI.
 pub fn start_kiosk(server_ip: [u8; 4], ts_sec: u64) -> bool {
     let newly = lock_exam(server_ip, ts_sec);
+    if EXAM_END_SOD_P1.load(Ordering::Acquire) == 0 {
+        let end_sod = ((ts_sec as u32) % 86_400 + EXAM_DURATION_SECS) % 86_400;
+        EXAM_END_SOD_P1.store(end_sod + 1, Ordering::Release);
+    }
     KIOSK_ACTIVE.store(true, Ordering::Release);
     newly
+}
+
+pub fn remaining_secs(now_sod: u32) -> u32 {
+    if EXAM_SUBMITTED.load(Ordering::Acquire) {
+        return 0;
+    }
+    let raw = EXAM_END_SOD_P1.load(Ordering::Acquire);
+    if raw == 0 {
+        return EXAM_DURATION_SECS;
+    }
+    let end = raw - 1;
+    let now = now_sod % 86_400;
+    let diff = (end + 86_400 - now) % 86_400;
+    if diff > EXAM_DURATION_SECS { 0 } else { diff }
+}
+
+pub fn toggle_review() -> bool {
+    if EXAM_SUBMITTED.load(Ordering::Acquire) {
+        return false;
+    }
+    let slot = match (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % EXAM_QUESTIONS.len() {
+        0 => &EXAM_REV_0,
+        1 => &EXAM_REV_1,
+        _ => &EXAM_REV_2,
+    };
+    let prev = slot.load(Ordering::Acquire);
+    slot.store(!prev, Ordering::Release);
+    true
 }
 
 pub fn is_kiosk_active() -> bool {
@@ -225,6 +264,11 @@ pub fn exam_snapshot() -> ExamSnapshot {
             EXAM_ANS_0.load(Ordering::Relaxed),
             EXAM_ANS_1.load(Ordering::Relaxed),
             EXAM_ANS_2.load(Ordering::Relaxed),
+        ],
+        review: [
+            EXAM_REV_0.load(Ordering::Relaxed),
+            EXAM_REV_1.load(Ordering::Relaxed),
+            EXAM_REV_2.load(Ordering::Relaxed),
         ],
     }
 }

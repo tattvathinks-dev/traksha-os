@@ -198,7 +198,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v23.2.0";
+    let status_right = "x86_64  |  v23.3.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -358,8 +358,34 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             fill_round_rect_aa(&mut srf, clk_pill_x, ly + 53, kclk_w + 20, 24, 6, 0x1E_29_3B, 235);
             font::draw_text(&mut srf, clk_pill_x + 10, ly + 56, kclk_s, 0x38_BD_F8);
 
+            let now_sod = (kdt.hour as u32) * 3600 + (kdt.minute as u32) * 60 + (kdt.second as u32);
+            let rem_s = crate::vault::remaining_secs(now_sod);
+            let rm = rem_s / 60;
+            let rs = rem_s % 60;
+            let mut tmr_buf = [b' '; 10];
+            tmr_buf[0] = b'0' + ((rm / 10) % 10) as u8;
+            tmr_buf[1] = b'0' + (rm % 10) as u8;
+            tmr_buf[2] = b':';
+            tmr_buf[3] = b'0' + ((rs / 10) % 10) as u8;
+            tmr_buf[4] = b'0' + (rs % 10) as u8;
+            tmr_buf[5..10].copy_from_slice(b" LEFT");
+            let tmr_txt = if ex.submitted { "TIME LOCK" } else { core::str::from_utf8(&tmr_buf).unwrap_or("00:00 LEFT") };
+            let (tmr_bg, tmr_fg) = if ex.submitted {
+                (0x06_4E_3B, 0x34_D3_99)
+            } else if rem_s <= 15 {
+                (0x7F_1D_1D, 0xFC_A5_A5)
+            } else if rem_s <= 60 {
+                (0x78_35_0F, 0xFB_BF_24)
+            } else {
+                (0x06_4E_3B, 0x34_D3_99)
+            };
+            let tmr_w = font::measure_text(tmr_txt) as isize;
+            let tmr_x = clk_pill_x - tmr_w - 30;
+            fill_round_rect_aa(&mut srf, tmr_x, ly + 53, tmr_w + 20, 24, 6, tmr_bg, 235);
+            font::draw_text(&mut srf, tmr_x + 10, ly + 56, tmr_txt, tmr_fg);
+
             let id_w = font::measure_text(cid_s) as isize;
-            let id_pill_x = clk_pill_x - id_w - 52;
+            let id_pill_x = tmr_x - id_w - 52;
             if id_pill_x > lx + 280 {
                 fill_round_rect_aa(&mut srf, id_pill_x, ly + 53, id_w + 42, 24, 6, 0x1E_29_3B, 220);
                 font::draw_text(&mut srf, id_pill_x + 10, ly + 56, "ID:", 0x94_A3_B8);
@@ -461,6 +487,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let qx = side_x + 18 + (qi as isize) * (tile_w + 8);
                 let q_bg = if qi == ex.q_idx {
                     0x02_84_C7
+                } else if ex.review[qi] {
+                    0xD9_77_06
                 } else if ex.answers[qi] != 0 {
                     0x05_96_69
                 } else {
@@ -493,8 +521,10 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             font::draw_text(&mut srf, side_x + 36, leg_y, "Answered", 0x94_A3_B8);
             fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 28, 10, 10, 5, 0x02_84_C7, 240);
             font::draw_text(&mut srf, side_x + 36, leg_y + 24, "Current", 0x94_A3_B8);
-            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 52, 10, 10, 5, 0x1E_29_3B, 240);
-            font::draw_text(&mut srf, side_x + 36, leg_y + 48, "Not Visited", 0x94_A3_B8);
+            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 52, 10, 10, 5, 0xD9_77_06, 240);
+            font::draw_text(&mut srf, side_x + 36, leg_y + 48, "Review (R)", 0x94_A3_B8);
+            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 76, 10, 10, 5, 0x1E_29_3B, 240);
+            font::draw_text(&mut srf, side_x + 36, leg_y + 72, "Not Visited", 0x94_A3_B8);
 
             let cta_y = body_y + body_h - 54;
             let sub_bg = if ex.submitted { 0x06_4E_3B } else { 0x05_96_69 };
@@ -508,7 +538,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let ftr_txt = if ex.submitted {
                 "Session locked — receipt verified. Reboot device to start a new exam session."
             } else {
-                "[1-4 / A-D] Select Answer   |   [P / N / Tab] Prev / Next   |   [S / Enter] Submit Exam"
+                "[1-4/A-D] Ans  |  [R] Review  |  [P/N/Tab] Prev/Next  |  [S/Enter] Submit"
             };
             font::draw_text(&mut srf, lx + 24, ly + wh - 29, ftr_txt, if ex.submitted { 0x6E_E7_B7 } else { 0x94_A3_B8 });
         } else { match active {
