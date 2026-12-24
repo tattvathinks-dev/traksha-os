@@ -192,7 +192,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     if crate::vault::is_kiosk_active() {
         font::draw_text(&mut bar, 148, 8, "Sealed Exam Mode", 0xFB_BF_24);
     } else {
-        let menu_items = ["Files", "Terminal", "System", "Settings", "Calc"];
+        let menu_items = ["Files", "Terminal", "System", "Settings", "Calc", "Notes"];
         let menu_active = crate::wm::active_app().index();
         let mut mx = 148isize;
         for (mi, ml) in menu_items.iter().enumerate() {
@@ -222,7 +222,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v27.0.0";
+    let status_right = "x86_64  |  v30.1.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -691,8 +691,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let nst = if crate::notes::is_saved() { "notes.txt SAVED" } else { "notes.txt EDIT" };
                 font::draw_text(&mut srf, tx + 6, ly + 241, "PC Hard Drive Protected  |  ", 0x6E_E7_B7);
                 font::draw_text(&mut srf, tx + 248, ly + 241, nst, 0xFB_BF_24);
-                font::draw_text(&mut srf, tx + 382, ly + 241, nch, 0xE2_E8_F0);
-                font::draw_text(&mut srf, tx + 412, ly + 241, "B", 0x94_A3_B8);
+                let nch_w = font::measure_text(nch) as isize;
+                font::draw_text(&mut srf, tx + 388, ly + 241, nch, 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx + 388 + nch_w + 2, ly + 241, "B", 0x94_A3_B8);
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "5 Exam  |  6 Calc  |  7 Notes  |  1-4 Switch Views", 0x64_74_8B);
             }
             crate::wm::AppId::Terminal => {
@@ -821,10 +822,15 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 } else {
                     (0x78_35_0F, 0xFB_BF_24, "MODIFIED")
                 };
-                fill_round_rect_aa(&mut srf, lx + win_w as isize - 178, ly + 52, 62, 22, 6, 0x7F_1D_1D, 235);
-                font::draw_text(&mut srf, lx + win_w as isize - 166, ly + 56, "CLR", 0xFC_A5_A5);
-                fill_round_rect_aa(&mut srf, lx + win_w as isize - 106, ly + 52, 82, 22, 6, badge_bg, 235);
-                font::draw_text(&mut srf, lx + win_w as isize - 94, ly + 56, badge_txt, badge_fg);
+                let bbw = 98isize;
+                let bbx = lx + win_w as isize - bbw - 24;
+                let cbx = bbx - 62 - 10;
+                let b_tw = font::measure_text(badge_txt) as isize;
+                let c_tw = font::measure_text("CLR") as isize;
+                fill_round_rect_aa(&mut srf, cbx, ly + 52, 62, 22, 6, 0x7F_1D_1D, 235);
+                font::draw_text(&mut srf, cbx + (62 - c_tw) / 2, ly + 55, "CLR", 0xFC_A5_A5);
+                fill_round_rect_aa(&mut srf, bbx, ly + 52, bbw, 22, 6, badge_bg, 235);
+                font::draw_text(&mut srf, bbx + (bbw - b_tw) / 2, ly + 55, badge_txt, badge_fg);
 
                 let ed_x = lx + 24;
                 let ed_y = ly + 84;
@@ -876,12 +882,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let wd_t = write_u32_buf(crate::notes::word_count(), &mut sb2);
                 let ch_t = write_u32_buf(crate::notes::char_count(), &mut sb3);
                 font::draw_text(&mut srf, ed_x, ly + win_h as isize - 26, "Ln", 0x64_74_8B);
-                font::draw_text(&mut srf, ed_x + 22, ly + win_h as isize - 26, ln_t, 0x94_A3_B8);
-                font::draw_text(&mut srf, ed_x + 56, ly + win_h as isize - 26, "Wd", 0x64_74_8B);
-                font::draw_text(&mut srf, ed_x + 80, ly + win_h as isize - 26, wd_t, 0x94_A3_B8);
-                font::draw_text(&mut srf, ed_x + 114, ly + win_h as isize - 26, "Ch", 0x64_74_8B);
-                font::draw_text(&mut srf, ed_x + 138, ly + win_h as isize - 26, ch_t, 0x94_A3_B8);
-                font::draw_text(&mut srf, ed_x + 190, ly + win_h as isize - 26, "Ctrl+S Save  |  Tab/Esc Switch", 0x64_74_8B);
+                font::draw_text(&mut srf, ed_x + 26, ly + win_h as isize - 26, ln_t, 0x94_A3_B8);
+                font::draw_text(&mut srf, ed_x + 64, ly + win_h as isize - 26, "Wd", 0x64_74_8B);
+                font::draw_text(&mut srf, ed_x + 94, ly + win_h as isize - 26, wd_t, 0x94_A3_B8);
+                font::draw_text(&mut srf, ed_x + 132, ly + win_h as isize - 26, "Ch", 0x64_74_8B);
+                font::draw_text(&mut srf, ed_x + 160, ly + win_h as isize - 26, ch_t, 0x94_A3_B8);
+                font::draw_text(&mut srf, ed_x + 216, ly + win_h as isize - 26, "Ctrl+S Save  |  Tab/Esc Switch", 0x64_74_8B);
             }
         } }
 
@@ -1557,7 +1563,7 @@ pub fn notes_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
     let win_h = (wr.height as usize).min(scr_h.saturating_sub(148));
     let wx = ((scr_w.saturating_sub(win_w)) / 2) as isize;
     let wy = (36 + (scr_h.saturating_sub(148 + win_h)) / 2) as isize;
-    let bx = wx + win_w as isize - 178;
+    let bx = wx + win_w as isize - 194;
     let by = wy + 52;
     let px = cx as isize;
     let py = cy as isize;
