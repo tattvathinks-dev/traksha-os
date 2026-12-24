@@ -131,11 +131,22 @@ fn draw_cursor(surf: &mut Surface<'_>, x: isize, y: isize) {
 }
 
 /// Render the clean modern OS Desktop Surface into a linear 32-bpp framebuffer in bands.
+static KIOSK_SKIP_BACKDROP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Flicker-free Kiosk repaint: skips clearing the 1920x1080 backdrop when Kiosk is already visible.
+pub unsafe fn render_kiosk_fast(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &DashboardState) {
+    KIOSK_SKIP_BACKDROP.store(true, AOrd::Release);
+    render(fb, w, h, pitch_bytes, s);
+    KIOSK_SKIP_BACKDROP.store(false, AOrd::Release);
+}
+
 pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &DashboardState) {
     let stride = pitch_bytes / 4;
     let cw = w.min(MAX_W);
 
-    // 1. Calm twilight vertical gradient backdrop (zero clutter)
+    // 1. Calm twilight vertical gradient backdrop (skipped during flicker-free Kiosk redraw)
+    let skip_bg = KIOSK_SKIP_BACKDROP.load(AOrd::Acquire) && crate::vault::is_kiosk_active();
+    if !skip_bg {
     for y in 0..h {
         let t = y as u32;
         let hm = (h.max(1)) as u32;
@@ -151,6 +162,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         for x in 0..cw {
             fb.add(row + x).write_volatile(col);
         }
+    }
+
     }
 
     // 2. Top Translucent Status Bar (34px)
@@ -201,7 +214,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v25.0.1";
+    let status_right = "x86_64  |  v25.1.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;

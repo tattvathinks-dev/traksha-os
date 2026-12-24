@@ -332,6 +332,18 @@ impl FbConsole {
         unsafe { crate::desktop::render_kiosk_header(self.base as *mut u32, self.width, self.height, self.pitch) }
     }
 
+    pub fn redraw_kiosk_fast(&mut self) -> bool {
+        if !LAST_DASH_VALID.load(core::sync::atomic::Ordering::Acquire) {
+            return false;
+        }
+        if !crate::vault::is_kiosk_active() {
+            return false;
+        }
+        let snap = unsafe { LAST_DASH };
+        unsafe { crate::desktop::render_kiosk_fast(self.base as *mut u32, self.width, self.height, self.pitch, &snap) };
+        true
+    }
+
     pub fn render_dashboard(&mut self, s: &DashboardState) {
         unsafe { LAST_DASH = *s; }
         LAST_DASH_VALID.store(true, core::sync::atomic::Ordering::Release);
