@@ -821,6 +821,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 } else {
                     (0x78_35_0F, 0xFB_BF_24, "MODIFIED")
                 };
+                fill_round_rect_aa(&mut srf, lx + win_w as isize - 178, ly + 52, 62, 22, 6, 0x7F_1D_1D, 235);
+                font::draw_text(&mut srf, lx + win_w as isize - 166, ly + 56, "CLR", 0xFC_A5_A5);
                 fill_round_rect_aa(&mut srf, lx + win_w as isize - 106, ly + 52, 82, 22, 6, badge_bg, 235);
                 font::draw_text(&mut srf, lx + win_w as isize - 94, ly + 56, badge_txt, badge_fg);
 
@@ -1541,6 +1543,27 @@ pub fn calc_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
                 return crate::calc::handle_key(k);
             }
         }
+    }
+    false
+}
+
+/// Clickable Notes toolbar hit-testing (returns true if CLEAR pill was clicked).
+pub fn notes_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
+    if crate::wm::active_app() != crate::wm::AppId::Notes {
+        return false;
+    }
+    let wr = crate::wm::window_for(crate::wm::AppId::Notes);
+    let win_w = (wr.width as usize).min(scr_w.saturating_sub(48));
+    let win_h = (wr.height as usize).min(scr_h.saturating_sub(148));
+    let wx = ((scr_w.saturating_sub(win_w)) / 2) as isize;
+    let wy = (36 + (scr_h.saturating_sub(148 + win_h)) / 2) as isize;
+    let bx = wx + win_w as isize - 178;
+    let by = wy + 52;
+    let px = cx as isize;
+    let py = cy as isize;
+    if px >= bx && px < bx + 62 && py >= by && py < by + 22 {
+        crate::notes::clear();
+        return true;
     }
     false
 }
