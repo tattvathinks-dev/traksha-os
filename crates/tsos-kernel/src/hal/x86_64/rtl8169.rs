@@ -114,6 +114,9 @@ pub struct Rtl8169 {
     pub mac: [u8; 6],
     pub device_id: u16,
     pub link_up: bool,
+    pub dma_ready: bool,
+    tx_idx: usize,
+    rx_idx: usize,
 }
 
 impl Rtl8169 {
@@ -149,11 +152,15 @@ impl Rtl8169 {
             return None;
         }
         let virt = bar.checked_add(hhdm)? as usize;
+        crate::hal::x86_64::pci::enable_bus_master(dev);
         let mut nic = Self {
             base_virt: virt,
             mac: [0u8; 6],
             device_id: dev.device_id,
             link_up: false,
+            dma_ready: false,
+            tx_idx: 0,
+            rx_idx: 0,
         };
         // Reject floating bus before touching registers.
         if nic.read_u32(REG_IDR0) == 0xFFFF_FFFF {
@@ -172,6 +179,7 @@ impl Rtl8169 {
         for i in 0..6 {
             nic.mac[i] = nic.read_u8(REG_IDR0 + i);
         }
+        nic.dma_ready = nic.init_dma_rings(hhdm);
         nic.link_up = (nic.read_u8(REG_PHYSTATUS) & PHYSTATUS_LINK_UP) != 0;
         Some(nic)
     }
@@ -187,13 +195,24 @@ impl NetDevice for Rtl8169 {
         self.mac
     }
 
-    fn send_frame(&mut self, _eth_frame: &[u8]) -> bool {
-        // TX DMA ring arming wired in next milestone once DMA page pool is attached.
-        false
+    fn send_frame(&mut self, eth_frame: &[u8]) -> bool {
+        if !self.dma_ready {
+            return false;
+        }
+        let mut idx = self.tx_idx;
+        let ok = self.send_frame_dma(eth_frame, &mut idx);
+        self.tx_idx = idx;
+        ok
     }
 
-    fn poll_frame(&mut self, _out: &mut [u8]) -> Option<usize> {
-        None
+    fn poll_frame(&mut self, out: &mut [u8]) -> Option<usize> {
+        if !self.dma_ready {
+            return None;
+        }
+        let mut idx = self.rx_idx;
+        let res = self.poll_frame_dma(out, &mut idx);
+        self.rx_idx = idx;
+        res
     }
 }
 
