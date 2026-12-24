@@ -97,7 +97,7 @@ class ExamHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urlparse(self.path)
-        if parsed.path.startswith("/paper"):
+        if parsed.path.startswith("/exam.txt") or parsed.path.startswith("/paper"):
             body = LIVE_PAPER.encode("utf-8")
             p_hash = hashlib.sha256(body).hexdigest()[:16]
             print(f"[EXAM-PAPER] served {len(body)} B body_sha256={p_hash}", flush=True)
