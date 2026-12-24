@@ -3,6 +3,7 @@
 pub mod crypto;
 pub mod chacha20_poly1305;
 pub mod x25519;
+pub mod tls13;
 
 pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
