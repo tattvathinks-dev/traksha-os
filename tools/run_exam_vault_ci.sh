@@ -12,15 +12,17 @@ sleep 1
   timeout 20 qemu-system-x86_64 -m 512M -cdrom tsos.iso -display none -serial stdio -monitor none > /tmp/tsos_ci_qemu.log 2>&1 || true
 
 EXPECTED="8f99675dfa5e6411"
-grep -q "BODY_SHA256=${EXPECTED}" /tmp/tsos_ci_qemu.log || { echo "FAIL: kernel BODY_SHA256 mismatch"; cat /tmp/tsos_ci_qemu.log; exit 1; }
+CI_EXPECTED="$(python3 -c 'import hashlib,sys; sys.path.insert(0,"tools"); import parametric_exam, exam_server; p=parametric_exam.generate_paper("TSOS-2027-S1","CI-2026"); print(hashlib.sha256(exam_server.render_parametric_paper(p).encode()).hexdigest()[:16])')"
+CI_SCORE="$(python3 -c 'import sys; sys.path.insert(0,"tools"); import parametric_exam; p=parametric_exam.generate_paper("TSOS-2027-S1","CI-2026"); print("PASS (1/1)" if p["answer_key"][0]=="B" else "0/1 (0%)")')"
+grep -q "BODY_SHA256=${CI_EXPECTED}" /tmp/tsos_ci_qemu.log || { echo "FAIL: kernel BODY_SHA256 mismatch (expected ${CI_EXPECTED})"; cat /tmp/tsos_ci_qemu.log; exit 1; }
 grep -q "ACCEPTED_LIVE" /tmp/tsos_ci_qemu.log || { echo "FAIL: upload not accepted"; cat /tmp/tsos_ci_qemu.log; exit 1; }
 curl -sf http://127.0.0.1:8080/admin | grep -q "VERIFIED" || { echo "FAIL: /admin missing VERIFIED badge"; exit 1; }
-curl -sf http://127.0.0.1:8080/export.csv | grep -q "CI-2026,200,PASS (1/1),${EXPECTED}" || { echo "FAIL: /export.csv mismatch"; exit 1; }
-echo "PASS: Exam Vault E2E CI (SHA-256=${EXPECTED}, ACCEPTED_LIVE, /admin VERIFIED, /export.csv OK)"
+curl -sf http://127.0.0.1:8080/export.csv | grep -q "CI-2026,200,${CI_SCORE},${CI_EXPECTED}" || { echo "FAIL: /export.csv mismatch"; curl -sf http://127.0.0.1:8080/export.csv; exit 1; }
+echo "PASS: Exam Vault E2E CI (Parametric CI-2026 SHA-256=${CI_EXPECTED}, ACCEPTED_LIVE, /admin VERIFIED, /export.csv OK)"
 
 curl -sf "http://127.0.0.1:8080/submit?id=BAD-HASH&ans=200&paper=deadbeef00000000&sha256=00&denies=0" > /dev/null
 curl -sf "http://127.0.0.1:8080/submit?id=TAMPER-1&ans=200&paper=${EXPECTED}&sha256=00&denies=2" > /dev/null
-curl -sf "http://127.0.0.1:8080/submit?id=CI-2026&ans=200&paper=${EXPECTED}&sha256=00&denies=0" > /dev/null
+curl -sf "http://127.0.0.1:8080/submit?id=CI-2026&ans=200&paper=${CI_EXPECTED}&sha256=00&denies=0" > /dev/null
 CSV="$(curl -sf http://127.0.0.1:8080/export.csv)"
 echo "$CSV" | grep -q "BAD-HASH,.*HASH MISMATCH" || { echo "FAIL: missing HASH MISMATCH"; exit 1; }
 echo "$CSV" | grep -q "TAMPER-1,.*TAMPER (2)" || { echo "FAIL: missing TAMPER (2)"; exit 1; }

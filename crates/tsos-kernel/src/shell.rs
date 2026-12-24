@@ -1323,7 +1323,26 @@ pub fn run_shell(
                     }
                     if let Some(st) = crate::hal::x86_64::e1000::live_state() {
                         let mut resp = [0u8; 1024];
-                        match unsafe { crate::hal::x86_64::e1000::http_get_live_port(st.mmio_base, st.mac, st.gw_mac, st.ip, target, 8080, "exam.local", "/exam.txt", &mut resp, mem, profile.hhdm_offset) } {
+                        let mut path_buf = [0u8; 40];
+                        let mut cid_buf = [0u8; crate::vault::CAND_ID_CAP];
+                        let cid_n = crate::vault::get_candidate_id(&mut cid_buf).min(crate::vault::CAND_ID_CAP);
+                        let valid_cid = cid_n > 0 && cid_buf[..cid_n].iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-');
+                        let req_path: &str = if valid_cid {
+                            let prefix = b"/exam.txt?student=";
+                            let mut pos = 0;
+                            for &b in prefix {
+                                path_buf[pos] = b;
+                                pos += 1;
+                            }
+                            for &b in &cid_buf[..cid_n] {
+                                path_buf[pos] = b;
+                                pos += 1;
+                            }
+                            core::str::from_utf8(&path_buf[..pos]).unwrap_or("/exam.txt")
+                        } else {
+                            "/exam.txt"
+                        };
+                        match unsafe { crate::hal::x86_64::e1000::http_get_live_port(st.mmio_base, st.mac, st.gw_mac, st.ip, target, 8080, "exam.local", req_path, &mut resp, mem, profile.hhdm_offset) } {
                             Some(n) => {
                                 let (dig, stored_n) = crate::vault::store_fetched_paper(&resp[..n]);
                                 let mut bhex = [0u8; 16];
