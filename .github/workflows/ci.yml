@@ -1,0 +1,18 @@
+name: Traksha OS CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  host-tests-and-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run host unit tests
+        run: cargo test -p tsos-identity -p tsos-core -p tsos-vm --target x86_64-unknown-linux-gnu
+      - name: Syntax-check Proctor & Audit tools
+        run: python3 -m py_compile tools/exam_server.py tools/verify_receipts.py
