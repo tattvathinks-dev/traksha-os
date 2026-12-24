@@ -1537,17 +1537,17 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
 pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
     let is_kiosk = crate::vault::is_kiosk_active();
     let win_w = if is_kiosk {
-        1040usize.min(cw.saturating_sub(48))
+        cw.saturating_sub(32)
     } else {
         720usize.min(cw.saturating_sub(48))
     };
     let win_h = if is_kiosk {
-        510usize.min(h.saturating_sub(96))
+        h.saturating_sub(56)
     } else {
         360usize.min(h.saturating_sub(160))
     };
     let win_x = if is_kiosk {
-        (cw.saturating_sub(win_w)) / 2
+        16
     } else {
         match crate::wm::win_snap() {
             0 => 24,
@@ -1556,7 +1556,7 @@ pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
         }
     };
     let win_y = if is_kiosk {
-        36 + (h.saturating_sub(36 + win_h)) / 2
+        40
     } else {
         ((h.saturating_sub(win_h)) / 2).saturating_sub(12)
     };
