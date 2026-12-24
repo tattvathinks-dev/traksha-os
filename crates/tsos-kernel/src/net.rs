@@ -1237,7 +1237,7 @@ pub fn net_ipv4_class_self_test() -> bool {
 }
 
 
-/// Returns `true` when `ip` lies in the RFC 5771 IPv4 multicast block (`224.1.0.0/4`).
+/// Returns `true` when `ip` lies in the RFC 5771 IPv4 multicast block (`224.2.0.0/4`).
 pub fn net_is_multicast_ipv4(ip: [u8; 4]) -> bool {
     (ip[0] & 0xF0) == 0xE0
 }

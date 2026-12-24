@@ -401,3 +401,106 @@ pub fn probe_pci_touchpads(
     }
     info
 }
+
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicUsize, Ordering};
+
+static TP_ACTIVE: AtomicBool = AtomicBool::new(false);
+static TP_BASE_VIRT: AtomicUsize = AtomicUsize::new(0);
+static TP_ADDR: AtomicU8 = AtomicU8::new(0);
+static TP_INPUT_REG: AtomicU16 = AtomicU16::new(0);
+static TP_MAX_IN: AtomicU16 = AtomicU16::new(0);
+static TP_LAST_BTN: AtomicU8 = AtomicU8::new(0);
+
+/// Sends a bounded I2C write frame (no read phase) with STOP on the final byte.
+pub fn write_bytes_bounded(bus: &mut DwI2cBus, tx: &[u8]) -> bool {
+    if !bus.is_present() || tx.is_empty() {
+        return false;
+    }
+    let n = tx.len();
+    for i in 0..n {
+        if !bus.wait_tx_not_full() {
+            return false;
+        }
+        let cmd = (tx[i] as u32) | if i + 1 == n { IC_DATA_CMD_STOP } else { 0 };
+        bus.write_reg(IC_DATA_CMD, cmd);
+    }
+    true
+}
+
+/// Initializes the first detected HID-over-I2C touchpad (`SET_POWER(ON)` + `RESET`)
+/// and arms non-blocking polling via `poll_live_touchpad()`.
+pub fn init_live_touchpad(
+    pci_devs: &[crate::hal::x86_64::pci::PciDevice],
+    hhdm: u64,
+) -> LiveTouchpadInfo {
+    let info = probe_pci_touchpads(pci_devs, hhdm);
+    if !info.found || info.command_reg == 0 || info.input_reg == 0 {
+        TP_ACTIVE.store(false, Ordering::Release);
+        return info;
+    }
+    let mut target_bar = 0u64;
+    for dev in pci_devs {
+        if dev.bus == info.bus && dev.slot == info.slot && dev.func == info.func {
+            target_bar = dev.read_bar64(0) & !0xF;
+            break;
+        }
+    }
+    let mut bus = match DwI2cBus::new(target_bar, hhdm) {
+        Some(b) => b,
+        None => return info,
+    };
+    if !lpss_ensure_active(&mut bus) || !bus.set_target_addr(info.slave_addr) {
+        return info;
+    }
+    let pwr_on = encode_hid_cmd_set_power(info.command_reg, false);
+    let _ = write_bytes_bounded(&mut bus, &pwr_on);
+    let reset = encode_hid_cmd_reset(info.command_reg);
+    let _ = write_bytes_bounded(&mut bus, &reset);
+
+    if let Some(virt) = validate_mmio_bar(target_bar).and_then(|b| b.checked_add(hhdm)) {
+        TP_BASE_VIRT.store(virt as usize, Ordering::Relaxed);
+        TP_ADDR.store(info.slave_addr, Ordering::Relaxed);
+        TP_INPUT_REG.store(info.input_reg, Ordering::Relaxed);
+        TP_MAX_IN.store(6, Ordering::Relaxed);
+        TP_LAST_BTN.store(0, Ordering::Relaxed);
+        TP_ACTIVE.store(true, Ordering::Release);
+    }
+    info
+}
+
+#[inline]
+pub fn is_live_touchpad_active() -> bool {
+    TP_ACTIVE.load(Ordering::Acquire)
+}
+
+/// Non-blocking poll for one HID-over-I2C relative input packet.
+/// Returns `Some((delta, left_clicked_edge))` when movement or button change is received.
+pub fn poll_live_touchpad() -> Option<(HidMouseDelta, bool)> {
+    if !TP_ACTIVE.load(Ordering::Acquire) {
+        return None;
+    }
+    let base_virt = TP_BASE_VIRT.load(Ordering::Relaxed);
+    let addr = TP_ADDR.load(Ordering::Relaxed);
+    let in_reg = TP_INPUT_REG.load(Ordering::Relaxed);
+    if base_virt == 0 || addr == 0 || in_reg == 0 {
+        return None;
+    }
+    let mut bus = DwI2cBus { base_virt };
+    if !bus.is_present() {
+        return None;
+    }
+    let tx = in_reg.to_le_bytes();
+    let mut rx = [0u8; 6];
+    let n = bus.write_then_read_bounded(&tx, &mut rx)?;
+    if n < 5 {
+        return None;
+    }
+    let pkt = parse_mouse_input_frame(&rx[..n], true)
+        .or_else(|| parse_mouse_input_frame(&rx[..n], false))?;
+    let prev = TP_LAST_BTN.swap(pkt.buttons, Ordering::Relaxed);
+    let click_edge = (pkt.buttons & 0x01) != 0 && (prev & 0x01) == 0;
+    if pkt.dx == 0 && pkt.dy == 0 && !click_edge {
+        return None;
+    }
+    Some((pkt, click_edge))
+}
