@@ -184,7 +184,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     if crate::vault::is_kiosk_active() {
         font::draw_text(&mut bar, 148, 8, "Sealed Exam Mode", 0xFB_BF_24);
     } else {
-        let menu_items = ["Files", "Terminal", "System", "Settings"];
+        let menu_items = ["Files", "Terminal", "System", "Settings", "Calc"];
         let menu_active = crate::wm::active_app().index();
         let mut mx = 148isize;
         for (mi, ml) in menu_items.iter().enumerate() {
@@ -214,7 +214,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v26.0.0";
+    let status_right = "x86_64  |  v27.0.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -759,6 +759,45 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_circle_aa(&mut srf, tog_x + if s_vlock { 31 } else { 11 }, ly + 263, 7, 0xF8_FA_FC, 255);
 
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Traksha OS (TSOS) — Developed by Tattvashila Labs", 0x64_74_8B);
+            }
+            crate::wm::AppId::Calc => {
+                font::draw_text(&mut srf, tx, ly + 56, "Calculator", 0xF8_FA_FC);
+                let pad_x = lx + 24;
+                let disp_w = win_w as isize - 48;
+                fill_round_rect_aa(&mut srf, pad_x, ly + 84, disp_w, 52, 8, 0x02_06_17, 235);
+                fill_round_rect_aa(&mut srf, pad_x, ly + 84, disp_w, 1, 0, 0x33_41_55, 220);
+                let mut dbuf = [0u8; 24];
+                let dtxt = crate::calc::format_display(&mut dbuf);
+                let op_t = crate::calc::op_str();
+                font::draw_text(&mut srf, pad_x + 12, ly + 98, op_t, 0xF5_9E_0B);
+                let dw = font::measure_text(dtxt) as isize;
+                font::draw_text(&mut srf, pad_x + disp_w - dw - 14, ly + 98, dtxt, 0x38_BD_F8);
+
+                let rows: [[&str; 4]; 4] = [
+                    ["7", "8", "9", "/"],
+                    ["4", "5", "6", "*"],
+                    ["1", "2", "3", "-"],
+                    ["C", "0", "=", "+"],
+                ];
+                let btn_gap = 8isize;
+                let btn_w = (disp_w - btn_gap * 3) / 4;
+                let btn_h = 38isize;
+                for (ri, r) in rows.iter().enumerate() {
+                    let by_btn = ly + 150 + (ri as isize) * (btn_h + btn_gap);
+                    for (ci, lbl) in r.iter().enumerate() {
+                        let bx_btn = pad_x + (ci as isize) * (btn_w + btn_gap);
+                        let (bg, fg) = match *lbl {
+                            "C" => (0x7F_1D_1D, 0xFC_A5_A5),
+                            "=" => (0x06_4E_3B, 0x34_D3_99),
+                            "+" | "-" | "*" | "/" => (0x78_35_0F, 0xFB_BF_24),
+                            _ => (0x1E_29_3B, 0xF8_FA_FC),
+                        };
+                        fill_round_rect_aa(&mut srf, bx_btn, by_btn, btn_w, btn_h, 7, bg, 235);
+                        let lw = font::measure_text(lbl) as isize;
+                        font::draw_text(&mut srf, bx_btn + (btn_w - lw) / 2, by_btn + 9, lbl, fg);
+                    }
+                }
+                font::draw_text(&mut srf, pad_x, ly + win_h as isize - 26, "Keys: 0-9 + - * / = C  |  6 Calc", 0x64_74_8B);
             }
         } }
 

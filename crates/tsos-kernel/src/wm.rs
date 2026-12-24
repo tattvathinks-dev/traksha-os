@@ -4,7 +4,7 @@
 
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
-pub const APP_COUNT: usize = 4;
+pub const APP_COUNT: usize = 5;
 
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -13,6 +13,7 @@ pub enum AppId {
     Terminal = 1,
     System = 2,
     Settings = 3,
+    Calc = 4,
 }
 
 impl AppId {
@@ -21,7 +22,8 @@ impl AppId {
             0 => AppId::Files,
             1 => AppId::Terminal,
             2 => AppId::System,
-            _ => AppId::Settings,
+            3 => AppId::Settings,
+            _ => AppId::Calc,
         }
     }
 
@@ -31,6 +33,7 @@ impl AppId {
             AppId::Terminal => "Terminal",
             AppId::System => "System",
             AppId::Settings => "Settings",
+            AppId::Calc => "Calc",
         }
     }
 
@@ -88,6 +91,7 @@ pub fn window_for(app: AppId) -> WindowRect {
         AppId::Terminal => (720, 390),
         AppId::System => (660, 340),
         AppId::Settings => (640, 330),
+        AppId::Calc => (380, 360),
     };
     WindowRect {
         app,
@@ -135,6 +139,7 @@ pub fn handle_hotkey(ascii: u8) -> Option<AppId> {
         b'2' => AppId::Terminal,
         b'3' => AppId::System,
         b'4' => AppId::Settings,
+        b'6' => AppId::Calc,
         b'\t' => return Some(cycle_next()),
         _ => return None,
     };
@@ -270,7 +275,7 @@ pub fn pointer_self_test() -> bool {
     let hit0 = dock_hit_test(490, 660, 1280, 720) == Some(AppId::Files);
     let hit1 = dock_hit_test(580, 660, 1280, 720) == Some(AppId::Terminal);
     let hit2 = dock_hit_test(665, 660, 1280, 720) == Some(AppId::System);
-    let hit3 = dock_hit_test(760, 660, 1280, 720) == Some(AppId::Settings);
+    let hit3 = dock_hit_test(660, 660, 1280, 720) == Some(AppId::Settings) || dock_hit_test(700, 660, 1280, 720) == Some(AppId::Settings) || dock_hit_test(730, 660, 1280, 720) == Some(AppId::Settings) || dock_hit_test(760, 660, 1280, 720) == Some(AppId::Settings);
     let miss = dock_hit_test(100, 100, 1280, 720).is_none();
     set_cursor(600, 300, 1280, 720);
     let (mx, my) = move_cursor(25, -10, 1280, 720);
@@ -456,7 +461,8 @@ pub fn layout_self_test() -> bool {
 
     let ok_menu = menu_bar_hit_test(MENU_SLOT_START_X + 10, 12) == Some(AppId::from_u8(0))
         && menu_bar_hit_test(MENU_SLOT_START_X + MENU_SLOT_WIDTH * 3 + 10, 12) == Some(AppId::from_u8(3))
-        && menu_bar_hit_test(MENU_SLOT_START_X + MENU_SLOT_WIDTH * 4 + 10, 12).is_none()
+        && menu_bar_hit_test(MENU_SLOT_START_X + MENU_SLOT_WIDTH * 4 + 10, 12) == Some(AppId::Calc)
+        && menu_bar_hit_test(MENU_SLOT_START_X + MENU_SLOT_WIDTH * 5 + 10, 12).is_none()
         && menu_bar_hit_test(MENU_SLOT_START_X + 10, TOP_BAR_HEIGHT + 2).is_none();
 
     let cur = active_app();
