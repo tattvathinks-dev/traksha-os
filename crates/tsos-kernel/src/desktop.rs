@@ -214,7 +214,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v25.1.0";
+    let status_right = "x86_64  |  v26.0.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -583,16 +583,16 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         } else { match active {
             crate::wm::AppId::System => {
                 font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
-                font::draw_text(&mut srf, tx, ly + 86, "Tattvashila Labs  |  Clean-room #![no_std] Rust", 0x94_A3_B8);
+                font::draw_text(&mut srf, tx, ly + 86, "Exam Vault Ready  |  Protected Workstation", 0x34_D3_99);
                 let pci_s = write_u32_buf(s.pci_count, &mut nb);
                 let pci_fill = ((s.pci_count.min(64) as isize) * bar_w) / 64;
-                font::draw_text(&mut srf, tx, ly + 128, "PCI Devices", 0x94_A3_B8);
+                font::draw_text(&mut srf, tx, ly + 128, "Hardware Found", 0xCB_D5_E1);
                 font::draw_text(&mut srf, rx, ly + 128, pci_s, 0xE2_E8_F0);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 134, bar_w, 7, 3, 0x33_41_55, 190);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 134, pci_fill.max(12), 7, 3, 0x38_BD_F8, 235);
 
-                font::draw_text(&mut srf, tx, ly + 158, "NVMe Guard", 0x94_A3_B8);
-                font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Read-Only OK" } else { "NONE (RO=ON)" }, if s.nvme_id_ok { 0x34_D3_99 } else { 0x94_A3_B8 });
+                font::draw_text(&mut srf, tx, ly + 158, "Disk Protection", 0xCB_D5_E1);
+                font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Locked Safe" } else { "Protected" }, if s.nvme_id_ok { 0x34_D3_99 } else { 0x94_A3_B8 });
                 fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, 0x33_41_55, 190);
                 if s.nvme_id_ok {
                     fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, 0x34_D3_99, 235);
@@ -601,22 +601,23 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let mut nb3 = [0u8; 16];
                 let usb_s = write_u32_buf(s.usb_connected, &mut nb3);
                 let usb_fill = ((s.usb_connected.min(16) as isize) * bar_w) / 16;
-                font::draw_text(&mut srf, tx, ly + 188, "USB Active", 0x94_A3_B8);
+                font::draw_text(&mut srf, tx, ly + 188, "Connected USB", 0xCB_D5_E1);
                 font::draw_text(&mut srf, rx, ly + 188, usb_s, 0xE2_E8_F0);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 194, bar_w, 7, 3, 0x33_41_55, 190);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 194, usb_fill.max(10), 7, 3, 0xF5_9E_0B, 235);
 
-                font::draw_text(&mut srf, tx, ly + 218, "Security Gate", 0x94_A3_B8);
-                font::draw_text(&mut srf, rx, ly + 218, if s.nist_ok && s.tsvm_ok == 3 { "SHA-256  3/3" } else { "Pending" }, 0x34_D3_99);
+                font::draw_text(&mut srf, tx, ly + 218, "Integrity Check", 0xCB_D5_E1);
+                font::draw_text(&mut srf, rx, ly + 218, if s.nist_ok && s.tsvm_ok == 3 { "Verified 3/3" } else { "Checking" }, 0x34_D3_99);
                 let sec_fill = ((s.tsvm_ok.min(3) as isize) * bar_w) / 3;
                 fill_round_rect_aa(&mut srf, bar_x, ly + 224, bar_w, 7, 3, 0x33_41_55, 190);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 224, sec_fill.max(10), 7, 3, 0x34_D3_99, 235);
 
-                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "1 Files  |  2 Terminal  |  3 System  |  4 Settings  |  5 Exam Kiosk", 0x64_74_8B);
+                fill_round_rect_aa(&mut srf, tx - 8, ly + win_h as isize - 38, win_w as isize - 48, 26, 7, 0x06_4E_3B, 210);
+                font::draw_text(&mut srf, tx + 6, ly + win_h as isize - 33, "Press 5 to Start Exam Vault  |  1-4 Switch Views", 0x6E_E7_B7);
             }
             crate::wm::AppId::Files => {
-                font::draw_text(&mut srf, tx, ly + 62, "Storage Explorer", 0xF8_FA_FC);
-                font::draw_text(&mut srf, tx, ly + 86, "Strict Read-Only NVMe  |  GPT Partition Parser", 0x94_A3_B8);
+                font::draw_text(&mut srf, tx, ly + 62, "Vault Files", 0xF8_FA_FC);
+                font::draw_text(&mut srf, tx, ly + 86, "Protected Local Storage  |  No Changes Saved to PC", 0x94_A3_B8);
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 114, win_w as isize - 48, 26, 6, 0x1E_29_3B, 210);
                 font::draw_text(&mut srf, tx + 4, ly + 118, "VOLUME", 0x94_A3_B8);
                 font::draw_text(&mut srf, tx + 168, ly + 118, "TYPE", 0x94_A3_B8);
@@ -670,15 +671,15 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fcb[7] = b'0' + (vfs_cnt % 10) as u8;
                 let fc_str = core::str::from_utf8(&fcb).unwrap_or("Files:--");
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 192, win_w as isize - 48, 36, 7, 0x1E_29_3B, 145);
-                font::draw_text(&mut srf, tx + 4, ly + 201, "TSFS0002 VFS", 0xF8_FA_FC);
+                font::draw_text(&mut srf, tx + 4, ly + 201, "Exam Session", 0xF8_FA_FC);
                 fill_round_rect_aa(&mut srf, tx + 164, ly + 199, 62, 22, 6, 0x47_55_69, 220);
-                font::draw_text(&mut srf, tx + 172, ly + 201, "TSFS", 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx + 172, ly + 201, "VAULT", 0xE2_E8_F0);
                 font::draw_text(&mut srf, tx + 274, ly + 201, vfs_mode_txt, vfs_mode_col);
                 font::draw_text(&mut srf, tx + 394, ly + 201, fc_str, 0xCB_D5_E1);
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 236, win_w as isize - 48, 28, 6, 0x06_4E_3B, 140);
-                font::draw_text(&mut srf, tx + 6, ly + 241, "Host Guard ACTIVE  |  NVMe Read-Only (0x02)", 0x6E_E7_B7);
-                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "1-4 Apps  |  5 Exam Kiosk  |  Tab Cycle", 0x64_74_8B);
+                font::draw_text(&mut srf, tx + 6, ly + 241, "PC Hard Drive Protected  |  Read-Only Safe Mode", 0x6E_E7_B7);
+                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Press 5 for Exam Vault  |  1-4 Switch Views", 0x64_74_8B);
             }
             crate::wm::AppId::Terminal => {
                 if sy == 0 {
@@ -687,8 +688,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     TERM_ROW_W.store((win_w.saturating_sub(52)).min(600), AOrd::Relaxed);
                     TERM_WIN_W.store(win_w, AOrd::Relaxed);
                 }
-                font::draw_text(&mut srf, tx, ly + 62, "tsos-sh Terminal", 0xF8_FA_FC);
-                font::draw_text(&mut srf, tx, ly + 86, "Isolated IPC + Syscall ABI v1.0", 0x94_A3_B8);
+                font::draw_text(&mut srf, tx, ly + 62, "Command Console", 0xF8_FA_FC);
+                font::draw_text(&mut srf, tx, ly + 86, "Proctor Diagnostics & Network Tools", 0x94_A3_B8);
                 fill_round_rect_aa(&mut srf, tx - 10, ly + 112, win_w as isize - 44, 152, 8, 0x02_06_17, 230);
                 fill_round_rect_aa(&mut srf, tx - 10, ly + 112, win_w as isize - 44, 1, 0, 0x33_41_55, 200);
                 if crate::wm::term_count() == 0 {
@@ -721,36 +722,43 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 }
                 let cur_end = (tx + 58 + live_w).min(tx + win_w as isize - 62);
                 fill_round_rect_aa(&mut srf, cur_end, ly + 229, 9, 15, 2, 0xF5_9E_0B, 240);
-                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "COM1 115200 8N1  |  Live Key Hotkeys Active", 0x64_74_8B);
+                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Type 'help' for commands  |  Press 5 for Exam Vault", 0x64_74_8B);
             }
             crate::wm::AppId::Settings => {
-                font::draw_text(&mut srf, tx, ly + 62, "System Settings", 0xF8_FA_FC);
-                font::draw_text(&mut srf, tx, ly + 86, "Traksha OS (TSOS)  |  Tattvashila Labs", 0x94_A3_B8);
-                let tog_x = lx + win_w as isize - 76;
-                font::draw_text(&mut srf, tx, ly + 126, "Read-Only NVMe Host Guard", 0xE2_E8_F0);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 128, 42, 20, 10, 0x10_B9_81, 240);
-                fill_circle_aa(&mut srf, tog_x + 31, ly + 138, 7, 0xF8_FA_FC, 255);
+                font::draw_text(&mut srf, tx, ly + 62, "Settings", 0xF8_FA_FC);
+                font::draw_text(&mut srf, tx, ly + 86, "Workstation Safety & Exam Controls", 0x94_A3_B8);
+                let tog_x = lx + win_w as isize - 82;
+                let row_w = win_w as isize - 48;
+
+                fill_round_rect_aa(&mut srf, tx - 8, ly + 116, row_w, 29, 6, 0x1E_29_3B, 175);
+                font::draw_text(&mut srf, tx + 4, ly + 121, "Protect PC Hard Drive", 0xF8_FA_FC);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 121, 42, 20, 10, 0x10_B9_81, 240);
+                fill_circle_aa(&mut srf, tog_x + 31, ly + 131, 7, 0xF8_FA_FC, 255);
 
                 let (_, s_ro) = crate::wm::fs_ui_state();
                 let s_net = crate::wm::net_online();
-                font::draw_text(&mut srf, tx, ly + 160, "VFS Test Media RO-Guard", 0xE2_E8_F0);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 162, 42, 20, 10, if s_ro { 0x10_B9_81 } else { 0x33_41_55 }, 240);
-                fill_circle_aa(&mut srf, tog_x + if s_ro { 31 } else { 11 }, ly + 172, 7, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, tx - 8, ly + 149, row_w, 29, 6, 0x1E_29_3B, 155);
+                font::draw_text(&mut srf, tx + 4, ly + 154, "Lock Temporary Storage", 0xE2_E8_F0);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 154, 42, 20, 10, if s_ro { 0x10_B9_81 } else { 0x33_41_55 }, 240);
+                fill_circle_aa(&mut srf, tog_x + if s_ro { 31 } else { 11 }, ly + 164, 7, 0xF8_FA_FC, 255);
 
-                font::draw_text(&mut srf, tx, ly + 194, "Network Link Active (net)", 0xE2_E8_F0);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 196, 42, 20, 10, if s_net { 0x10_B9_81 } else { 0x33_41_55 }, 240);
-                fill_circle_aa(&mut srf, tog_x + if s_net { 31 } else { 11 }, ly + 206, 7, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, tx - 8, ly + 182, row_w, 29, 6, 0x1E_29_3B, 155);
+                font::draw_text(&mut srf, tx + 4, ly + 187, "Network Connection", 0xE2_E8_F0);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 187, 42, 20, 10, if s_net { 0x10_B9_81 } else { 0x33_41_55 }, 240);
+                fill_circle_aa(&mut srf, tog_x + if s_net { 31 } else { 11 }, ly + 197, 7, 0xF8_FA_FC, 255);
 
-                font::draw_text(&mut srf, tx, ly + 228, "Write Access (Internal SSD)", 0x94_A3_B8);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 230, 42, 20, 10, 0x33_41_55, 220);
-                fill_circle_aa(&mut srf, tog_x + 11, ly + 240, 7, 0xCB_D5_E1, 240);
+                fill_round_rect_aa(&mut srf, tx - 8, ly + 215, row_w, 29, 6, 0x1E_29_3B, 130);
+                font::draw_text(&mut srf, tx + 4, ly + 220, "Allow Disk Writes (Disabled)", 0x94_A3_B8);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 220, 42, 20, 10, 0x33_41_55, 220);
+                fill_circle_aa(&mut srf, tog_x + 11, ly + 230, 7, 0xCB_D5_E1, 240);
 
                 let s_vlock = crate::vault::is_locked();
-                font::draw_text(&mut srf, tx, ly + 262, "Vault Lock (USB Storage Blocked)", 0xE2_E8_F0);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 264, 42, 20, 10, if s_vlock { 0xD9_77_06 } else { 0x33_41_55 }, 240);
-                fill_circle_aa(&mut srf, tog_x + if s_vlock { 31 } else { 11 }, ly + 274, 7, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, tx - 8, ly + 248, row_w, 29, 6, 0x1E_29_3B, 155);
+                font::draw_text(&mut srf, tx + 4, ly + 253, "Exam Vault USB Lock", 0xE2_E8_F0);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 253, 42, 20, 10, if s_vlock { 0xD9_77_06 } else { 0x33_41_55 }, 240);
+                fill_circle_aa(&mut srf, tog_x + if s_vlock { 31 } else { 11 }, ly + 263, 7, 0xF8_FA_FC, 255);
 
-                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Traksha OS (TSOS)  |  Sovereign IP — Tattvashila Labs", 0x64_74_8B);
+                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Traksha OS (TSOS) — Developed by Tattvashila Labs", 0x64_74_8B);
             }
         } }
 
