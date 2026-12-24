@@ -7,6 +7,8 @@ Zero external dependencies. Serves /exam.txt, /paper, /submit, /admin, and /expo
 import csv
 import datetime
 import hashlib
+import hmac
+import ssl
 import html
 import io
 import argparse
@@ -42,6 +44,12 @@ LIVE_PAPER = (
 EXPECTED_PAPER_HASH = hashlib.sha256(LIVE_PAPER.encode("utf-8")).hexdigest()[:16]
 ANSWER_KEY = {"Q1": "B", "Q2": "B", "Q3": "B"}
 SUBMISSIONS = []
+SIGNING_SECRET = "tsos-proctor-default-secret"
+
+
+def sign_record(record: dict) -> str:
+    msg = f"{record.get('ts','')}|{record.get('id','')}|{record.get('ans','')}|{record.get('paper','')}|{record.get('sha256','')}|{record.get('denies','0')}"
+    return hmac.new(SIGNING_SECRET.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
 
 
 def load_answer_key(path: str) -> dict:
@@ -147,9 +155,10 @@ class ExamHandler(BaseHTTPRequestHandler):
             "sha256": params.get("sha256", [""])[0],
             "denies": params.get("denies", ["0"])[0],
         }
+        record["sig"] = sign_record(record)
         append_submission(record)
         print(f"[EXAM-SUBMIT] {json.dumps(record)}", flush=True)
-        self._send(200, b"ACCEPTED_LIVE\n")
+        self._send(200, f"ACCEPTED_LIVE sig={record['sig']}\n".encode("utf-8"))
 
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -164,7 +173,7 @@ class ExamHandler(BaseHTTPRequestHandler):
         if parsed.path == "/export.csv":
             out = io.StringIO()
             w = csv.writer(out)
-            w.writerow(["ts", "id", "ans", "score", "paper_hash", "receipt_sha256", "denies", "integrity"])
+            w.writerow(["ts", "id", "ans", "score", "paper_hash", "receipt_sha256", "denies", "integrity", "sig"])
             seen = set()
             seen_rcpts = set()
             for s in SUBMISSIONS:
@@ -174,7 +183,7 @@ class ExamHandler(BaseHTTPRequestHandler):
                 if r_val and r_val != "00":
                     seen_rcpts.add(r_val)
                 w.writerow([s.get("ts", ""), s.get("id", ""), s.get("ans", ""), s.get("score", ""),
-                            s.get("paper", ""), s.get("sha256", ""), s.get("denies", "0"), badge])
+                            s.get("paper", ""), s.get("sha256", ""), s.get("denies", "0"), badge, s.get("sig", "")])
             self._send(
                 200,
                 out.getvalue().encode("utf-8"),
@@ -261,6 +270,9 @@ if __name__ == "__main__":
     ap.add_argument("--paper", help="Path to UTF-8 question paper file")
     ap.add_argument("--key", help="Path to Q1=B answer key file")
     ap.add_argument("--port", type=int, default=PORT, help="Listen port (default: 8080)")
+    ap.add_argument("--secret", default=SIGNING_SECRET, help="HMAC-SHA256 signing secret")
+    ap.add_argument("--tls-cert", help="Optional PEM certificate for HTTPS")
+    ap.add_argument("--tls-key", help="Optional PEM private key for HTTPS")
     args = ap.parse_args()
     if args.paper:
         with open(args.paper, "r", encoding="utf-8") as pf:
@@ -272,5 +284,13 @@ if __name__ == "__main__":
             ANSWER_KEY = loaded_key
     PORT = args.port
     load_existing_submissions()
-    print(f"[PROCTOR] Traksha OS Exam Server listening on http://{HOST}:{PORT}/admin (paper_sha256={EXPECTED_PAPER_HASH}, bytes={len(LIVE_PAPER.encode('utf-8'))})", flush=True)
-    HTTPServer((HOST, PORT), ExamHandler).serve_forever()
+    SIGNING_SECRET = args.secret
+    httpd = HTTPServer((HOST, PORT), ExamHandler)
+    scheme = "http"
+    if args.tls_cert and args.tls_key:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(certfile=args.tls_cert, keyfile=args.tls_key)
+        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+        scheme = "https"
+    print(f"[PROCTOR] Traksha OS Exam Server listening on {scheme}://{HOST}:{PORT}/admin (paper_sha256={EXPECTED_PAPER_HASH}, bytes={len(LIVE_PAPER.encode('utf-8'))})", flush=True)
+    httpd.serve_forever()

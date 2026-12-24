@@ -39,3 +39,13 @@ CSV3="$(curl -sf http://127.0.0.1:8080/export.csv)"
 echo "$CSV3" | grep -q "MULTI-3,BBB,3/3 (100%)" || { echo "FAIL: MULTI-3 scoring mismatch"; exit 1; }
 echo "$CSV3" | grep -q "MULTI-2,BAB,2/3 (67%)" || { echo "FAIL: MULTI-2 scoring mismatch"; exit 1; }
 echo "PASS: Multi-Question Key Scoring CI (BBB=3/3 100%, BAB=2/3 67%)"
+
+python3 - << 'PYEOF'
+import hashlib, hmac, json
+with open("tools/exam_submissions.jsonl", "r", encoding="utf-8") as f:
+    rec = json.loads(f.readline())
+msg = f"{rec['ts']}|{rec['id']}|{rec['ans']}|{rec['paper']}|{rec['sha256']}|{rec['denies']}"
+exp = hmac.new(b"tsos-proctor-default-secret", msg.encode(), hashlib.sha256).hexdigest()[:16]
+assert rec.get("sig") == exp, f"sig mismatch: {rec.get('sig')} != {exp}"
+print(f"PASS: HMAC-SHA256 Signed Receipt CI (sig={exp})")
+PYEOF
