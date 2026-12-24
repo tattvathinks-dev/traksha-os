@@ -12,6 +12,7 @@ mod gpt;
 mod input;
 mod ipc;
 mod calc;
+mod notes;
 mod wm;
 mod hal;
 mod heap;

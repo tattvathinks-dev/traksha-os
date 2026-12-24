@@ -797,7 +797,75 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                         font::draw_text(&mut srf, bx_btn + (btn_w - lw) / 2, by_btn + 9, lbl, fg);
                     }
                 }
-                font::draw_text(&mut srf, pad_x, ly + win_h as isize - 26, "Keys: 0-9 + - * / = C  |  6 Calc", 0x64_74_8B);
+                font::draw_text(&mut srf, pad_x, ly + win_h as isize - 26, "Click/Keys: 0-9 + - * / = C  |  6 Calc", 0x64_74_8B);
+            }
+            crate::wm::AppId::Notes => {
+                font::draw_text(&mut srf, tx, ly + 56, "Notes Editor", 0xF8_FA_FC);
+                let saved = crate::notes::is_saved();
+                let (badge_bg, badge_fg, badge_txt) = if saved {
+                    (0x06_4E_3B, 0x34_D3_99, "SAVED")
+                } else {
+                    (0x78_35_0F, 0xFB_BF_24, "MODIFIED")
+                };
+                fill_round_rect_aa(&mut srf, lx + win_w as isize - 106, ly + 52, 82, 22, 6, badge_bg, 235);
+                font::draw_text(&mut srf, lx + win_w as isize - 94, ly + 56, badge_txt, badge_fg);
+
+                let ed_x = lx + 24;
+                let ed_y = ly + 84;
+                let ed_w = win_w as isize - 48;
+                let ed_h = win_h as isize - 122;
+                fill_round_rect_aa(&mut srf, ed_x, ed_y, ed_w, ed_h, 8, 0x02_06_17, 235);
+                fill_round_rect_aa(&mut srf, ed_x, ed_y, 38, ed_h, 8, 0x0F_17_2A, 220);
+
+                let mut tbuf = [0u8; crate::notes::MAX_NOTES_BYTES];
+                let tlen = crate::notes::copy_text(&mut tbuf);
+                let max_lines = 10usize;
+                let line_h = 21isize;
+                if tlen == 0 {
+                    font::draw_text(&mut srf, ed_x + 10, ed_y + 12, "1", 0x47_55_69);
+                    font::draw_text(&mut srf, ed_x + 48, ed_y + 12, "Start typing your note..._", 0x64_74_8B);
+                } else {
+                    let mut start = 0usize;
+                    let mut li = 0usize;
+                    while start <= tlen && li < max_lines {
+                        let mut end = start;
+                        while end < tlen && tbuf[end] != b'\n' {
+                            end += 1;
+                        }
+                        let mut lb = [0u8; 16];
+                        let ln_s = write_u32_buf(li + 1, &mut lb);
+                        font::draw_text(&mut srf, ed_x + 10, ed_y + 12 + (li as isize) * line_h, ln_s, 0x47_55_69);
+                        let seg_end = end.min(start + 54);
+                        if let Ok(s_line) = core::str::from_utf8(&tbuf[start..seg_end]) {
+                            font::draw_text(&mut srf, ed_x + 48, ed_y + 12 + (li as isize) * line_h, s_line, 0xE2_E8_F0);
+                        }
+                        if end == tlen {
+                            let cw_off = if seg_end > start {
+                                font::measure_text(core::str::from_utf8(&tbuf[start..seg_end]).unwrap_or("")) as isize
+                            } else {
+                                0
+                            };
+                            font::draw_text(&mut srf, ed_x + 48 + cw_off, ed_y + 12 + (li as isize) * line_h, "_", 0x38_BD_F8);
+                            break;
+                        }
+                        start = end + 1;
+                        li += 1;
+                    }
+                }
+
+                let mut sb1 = [0u8; 16];
+                let mut sb2 = [0u8; 16];
+                let mut sb3 = [0u8; 16];
+                let ln_t = write_u32_buf(crate::notes::line_count(), &mut sb1);
+                let wd_t = write_u32_buf(crate::notes::word_count(), &mut sb2);
+                let ch_t = write_u32_buf(crate::notes::char_count(), &mut sb3);
+                font::draw_text(&mut srf, ed_x, ly + win_h as isize - 26, "Ln", 0x64_74_8B);
+                font::draw_text(&mut srf, ed_x + 22, ly + win_h as isize - 26, ln_t, 0x94_A3_B8);
+                font::draw_text(&mut srf, ed_x + 56, ly + win_h as isize - 26, "Wd", 0x64_74_8B);
+                font::draw_text(&mut srf, ed_x + 80, ly + win_h as isize - 26, wd_t, 0x94_A3_B8);
+                font::draw_text(&mut srf, ed_x + 114, ly + win_h as isize - 26, "Ch", 0x64_74_8B);
+                font::draw_text(&mut srf, ed_x + 138, ly + win_h as isize - 26, ch_t, 0x94_A3_B8);
+                font::draw_text(&mut srf, ed_x + 190, ly + win_h as isize - 26, "Ctrl+S Save  |  Tab/Esc Switch", 0x64_74_8B);
             }
         } }
 
@@ -1403,4 +1471,39 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
         }
     }
     true
+}
+
+/// Clickable Calculator keypad hit-testing (returns true if a Calc button was clicked).
+pub fn calc_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
+    if crate::wm::active_app() != crate::wm::AppId::Calc {
+        return false;
+    }
+    let wr = crate::wm::window_for(crate::wm::AppId::Calc);
+    let win_w = (wr.width as usize).min(scr_w.saturating_sub(48));
+    let win_h = (wr.height as usize).min(scr_h.saturating_sub(148));
+    let wx = ((scr_w.saturating_sub(win_w)) / 2) as isize;
+    let wy = (36 + (scr_h.saturating_sub(148 + win_h)) / 2) as isize;
+    let pad_x = wx + 24;
+    let disp_w = win_w as isize - 48;
+    let btn_gap = 8isize;
+    let btn_w = (disp_w - btn_gap * 3) / 4;
+    let btn_h = 38isize;
+    let px = cx as isize;
+    let py = cy as isize;
+    let keys: [[u8; 4]; 4] = [
+        [b'7', b'8', b'9', b'/'],
+        [b'4', b'5', b'6', b'*'],
+        [b'1', b'2', b'3', b'-'],
+        [b'C', b'0', b'=', b'+'],
+    ];
+    for (ri, r) in keys.iter().enumerate() {
+        let by_btn = wy + 150 + (ri as isize) * (btn_h + btn_gap);
+        for (ci, &k) in r.iter().enumerate() {
+            let bx_btn = pad_x + (ci as isize) * (btn_w + btn_gap);
+            if px >= bx_btn && px < bx_btn + btn_w && py >= by_btn && py < by_btn + btn_h {
+                return crate::calc::handle_key(k);
+            }
+        }
+    }
+    false
 }

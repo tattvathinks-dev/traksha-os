@@ -28,7 +28,7 @@ fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8, last_
                     if (m.buttons & 0x01) != 0 {
                         let (cx, cy) = crate::wm::cursor_pos();
                         if !crate::vault::is_kiosk_active() || !crate::desktop::kiosk_click_at(scr_w, scr_h, cx, cy) {
-                            let _ = crate::wm::click_at_cursor(scr_w, scr_h);
+                            if !crate::desktop::calc_click_at(scr_w, scr_h, cx, cy) { let _ = crate::wm::click_at_cursor(scr_w, scr_h); }
                         }
                     }
                     if let Some(f) = fb.as_deref_mut() {
@@ -50,7 +50,7 @@ fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8, last_
             if clicked {
                 let (cx, cy) = crate::wm::cursor_pos();
                 if !crate::vault::is_kiosk_active() || !crate::desktop::kiosk_click_at(scr_w, scr_h, cx, cy) {
-                    let _ = crate::wm::click_at_cursor(scr_w, scr_h);
+                    if !crate::desktop::calc_click_at(scr_w, scr_h, cx, cy) { let _ = crate::wm::click_at_cursor(scr_w, scr_h); }
                 }
             }
             if let Some(f) = fb.as_deref_mut() {
@@ -148,6 +148,13 @@ pub fn run_shell(
                 }
                 continue;
             }
+            let in_notes = crate::wm::active_app() == crate::wm::AppId::Notes;
+            if !from_serial && in_notes && crate::notes::handle_key(b) {
+                if let Some(f) = fb.as_deref_mut() {
+                    let _ = f.redraw_desktop();
+                }
+                continue;
+            }
             let in_term = crate::wm::active_app() == crate::wm::AppId::Terminal;
             if !from_serial && !in_term && b == b'5' {
                 let dt = rtc::now_utc();
@@ -159,7 +166,7 @@ pub fn run_shell(
                 continue;
             }
             let allow_type = from_serial || in_term;
-            if b == b'\t' || ((!allow_type || len == 0) && matches!(b, b'1' | b'2' | b'3' | b'4')) {
+            if b == b'\t' || ((!allow_type || len == 0) && matches!(b, b'1' | b'2' | b'3' | b'4' | b'6' | b'7')) {
                 if let Some(app) = crate::wm::handle_hotkey(b) {
                     let redrawn = match fb.as_deref_mut() {
                         Some(f) => f.redraw_desktop(),
@@ -1014,9 +1021,10 @@ pub fn run_shell(
                 "system" => { crate::wm::focus(crate::wm::AppId::System); crate::wm::active_app() }
                 "settings" => { crate::wm::focus(crate::wm::AppId::Settings); crate::wm::active_app() }
                 "calc" => { crate::wm::focus(crate::wm::AppId::Calc); crate::wm::active_app() }
+                "notes" => { crate::wm::focus(crate::wm::AppId::Notes); crate::wm::active_app() }
                 "next" | "" => crate::wm::cycle_next(),
                 other => {
-                    let _ = writeln!(serial, "  [APP] Usage: app <files|terminal|system|settings|next> (got '{}')", other);
+                    let _ = writeln!(serial, "  [APP] Usage: app <files|terminal|system|settings|calc|notes|next> (got '{}')", other);
                     crate::wm::active_app()
                 }
             };
