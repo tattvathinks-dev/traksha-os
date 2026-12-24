@@ -287,3 +287,117 @@ pub fn dw_i2c_bus_guard_self_test() -> bool {
         && DwI2cBus::new(0, 0xFFFF_8000_0000_0000).is_none()
         && DwI2cBus::new(0xFE01_0000, 0xFFFF_8000_0000_0000).is_some()
 }
+
+/// Intel LPSS private register offsets (present at BAR0 + 0x200 on Tiger Lake / Skylake+ I2C).
+pub const LPSS_PRIV_CLOCK_PARAMS: usize = 0x200;
+pub const LPSS_PRIV_RESETS: usize = 0x204;
+pub const LPSS_RESETS_FUNC_DEASSERT: u32 = 0x03;
+
+/// Common 7-bit I2C slave addresses used by laptop HID-over-I2C touchpads.
+pub const COMMON_TOUCHPAD_ADDRS: [u8; 5] = [0x15, 0x2C, 0x20, 0x38, 0x09];
+/// Common HID descriptor register addresses defined by ACPI _DSM on x86 laptops.
+pub const COMMON_HID_DESC_REGS: [u16; 2] = [0x0001, 0x0020];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveTouchpadInfo {
+    pub ctrl_count: usize,
+    pub present_ctrl_count: usize,
+    pub found: bool,
+    pub bus: u8,
+    pub slot: u8,
+    pub func: u8,
+    pub slave_addr: u8,
+    pub desc_reg: u16,
+    pub vendor_id: u16,
+    pub product_id: u16,
+    pub input_reg: u16,
+    pub command_reg: u16,
+}
+
+impl LiveTouchpadInfo {
+    pub const fn empty() -> Self {
+        Self {
+            ctrl_count: 0,
+            present_ctrl_count: 0,
+            found: false,
+            bus: 0,
+            slot: 0,
+            func: 0,
+            slave_addr: 0,
+            desc_reg: 0,
+            vendor_id: 0,
+            product_id: 0,
+            input_reg: 0,
+            command_reg: 0,
+        }
+    }
+}
+
+/// Safe helper to de-assert Intel LPSS I2C controller resets if register is mapped.
+pub fn lpss_ensure_active(bus: &mut DwI2cBus) -> bool {
+    if !bus.is_present() {
+        return false;
+    }
+    let rst = bus.read_reg(LPSS_PRIV_RESETS);
+    if rst != 0xFFFF_FFFF && (rst & LPSS_RESETS_FUNC_DEASSERT) != LPSS_RESETS_FUNC_DEASSERT {
+        bus.write_reg(LPSS_PRIV_RESETS, rst | LPSS_RESETS_FUNC_DEASSERT);
+    }
+    bus.is_present()
+}
+
+/// Probes all discovered PCI Intel LPSS / DesignWare I2C controllers for a live HID-over-I2C touchpad.
+/// Bounded by `DW_I2C_POLL_LIMIT`; safe on QEMU and non-LPSS hardware (returns `found: false`).
+pub fn probe_pci_touchpads(
+    pci_devs: &[crate::hal::x86_64::pci::PciDevice],
+    hhdm: u64,
+) -> LiveTouchpadInfo {
+    let mut info = LiveTouchpadInfo::empty();
+    for dev in pci_devs {
+        if !dev.is_i2c_hid_controller() {
+            continue;
+        }
+        info.ctrl_count += 1;
+        let bar = dev.read_bar64(0) & !0xF;
+        let mut bus = match DwI2cBus::new(bar, hhdm) {
+            Some(b) => b,
+            None => continue,
+        };
+        if !lpss_ensure_active(&mut bus) {
+            continue;
+        }
+        info.present_ctrl_count += 1;
+        if info.found {
+            continue;
+        }
+        for &addr in &COMMON_TOUCHPAD_ADDRS {
+            if !bus.set_target_addr(addr) {
+                continue;
+            }
+            for &dreg in &COMMON_HID_DESC_REGS {
+                let tx = dreg.to_le_bytes();
+                let mut rx = [0u8; 30];
+                if let Some(n) = bus.write_then_read_bounded(&tx, &mut rx) {
+                    if n == 30 {
+                        if let Some(desc) = parse_hid_descriptor(&rx) {
+                            info.found = true;
+                            info.bus = dev.bus;
+                            info.slot = dev.slot;
+                            info.func = dev.func;
+                            info.slave_addr = addr;
+                            info.desc_reg = dreg;
+                            info.vendor_id = desc.vendor_id;
+                            info.product_id = desc.product_id;
+                            info.input_reg = desc.input_reg;
+                            info.command_reg = desc.command_reg;
+                            break;
+                        }
+                    }
+                }
+            }
+            if info.found {
+                break;
+            }
+        }
+    }
+    info
+}
