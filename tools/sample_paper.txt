@@ -1,0 +1,17 @@
+Q1: Which CPU ring runs the Traksha OS kernel?
+A) Ring 3
+B) Ring 0
+C) Ring 2
+D) Ring 1
+
+Q2: Which opcode enforces strict NVMe read-only protection?
+A) 0x01 Write
+B) 0x02 Read-Only
+C) 0x00 Flush
+D) 0xFF Reset
+
+Q3: Which hash verifies exam receipt integrity?
+A) MD5
+B) SHA-256
+C) CRC32
+D) SHA-1

@@ -9,6 +9,7 @@ import datetime
 import hashlib
 import html
 import io
+import argparse
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -212,6 +213,15 @@ class ExamHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="Traksha OS Exam Vault Proctor Server")
+    ap.add_argument("--paper", help="Path to UTF-8 question paper file")
+    ap.add_argument("--port", type=int, default=PORT, help="Listen port (default: 8080)")
+    args = ap.parse_args()
+    if args.paper:
+        with open(args.paper, "r", encoding="utf-8") as pf:
+            LIVE_PAPER = pf.read()
+        EXPECTED_PAPER_HASH = hashlib.sha256(LIVE_PAPER.encode("utf-8")).hexdigest()[:16]
+    PORT = args.port
     load_existing_submissions()
-    print(f"[PROCTOR] Traksha OS Exam Server listening on http://{HOST}:{PORT}/admin (paper_sha256={EXPECTED_PAPER_HASH})", flush=True)
+    print(f"[PROCTOR] Traksha OS Exam Server listening on http://{HOST}:{PORT}/admin (paper_sha256={EXPECTED_PAPER_HASH}, bytes={len(LIVE_PAPER.encode('utf-8'))})", flush=True)
     HTTPServer((HOST, PORT), ExamHandler).serve_forever()

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 (pkill -f exam_server.py 2>/dev/null || true)
 rm -f tools/exam_submissions.jsonl /tmp/tsos_ci_srv.log /tmp/tsos_ci_qemu.log
-python3 -u tools/exam_server.py > /tmp/tsos_ci_srv.log 2>&1 &
+python3 -u tools/exam_server.py --paper tools/sample_paper.txt > /tmp/tsos_ci_srv.log 2>&1 &
 SRV_PID=$!
 trap 'kill $SRV_PID 2>/dev/null || true' EXIT
 sleep 1
@@ -17,3 +17,12 @@ grep -q "ACCEPTED_LIVE" /tmp/tsos_ci_qemu.log || { echo "FAIL: upload not accept
 curl -sf http://127.0.0.1:8080/admin | grep -q "VERIFIED" || { echo "FAIL: /admin missing VERIFIED badge"; exit 1; }
 curl -sf http://127.0.0.1:8080/export.csv | grep -q "CI-2026,200,PASS (1/1),${EXPECTED}" || { echo "FAIL: /export.csv mismatch"; exit 1; }
 echo "PASS: Exam Vault E2E CI (SHA-256=${EXPECTED}, ACCEPTED_LIVE, /admin VERIFIED, /export.csv OK)"
+
+curl -sf "http://127.0.0.1:8080/submit?id=BAD-HASH&ans=200&paper=deadbeef00000000&sha256=00&denies=0" > /dev/null
+curl -sf "http://127.0.0.1:8080/submit?id=TAMPER-1&ans=200&paper=${EXPECTED}&sha256=00&denies=2" > /dev/null
+curl -sf "http://127.0.0.1:8080/submit?id=CI-2026&ans=200&paper=${EXPECTED}&sha256=00&denies=0" > /dev/null
+CSV="$(curl -sf http://127.0.0.1:8080/export.csv)"
+echo "$CSV" | grep -q "BAD-HASH,.*HASH MISMATCH" || { echo "FAIL: missing HASH MISMATCH"; exit 1; }
+echo "$CSV" | grep -q "TAMPER-1,.*TAMPER (2)" || { echo "FAIL: missing TAMPER (2)"; exit 1; }
+echo "$CSV" | grep -q "CI-2026,.*DUPLICATE" || { echo "FAIL: missing DUPLICATE"; exit 1; }
+echo "PASS: Negative Security CI (HASH MISMATCH, TAMPER (2), DUPLICATE all caught)"
