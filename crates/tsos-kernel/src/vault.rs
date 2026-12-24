@@ -360,7 +360,6 @@ pub fn store_fetched_paper(raw: &[u8]) -> ([u8; 32], usize) {
     LIVE_PAPER_READY.store(true, Ordering::Release);
     (digest, n)
 }
-
 pub fn read_live_paper(out: &mut [u8]) -> Option<(usize, [u8; 32])> {
     if !LIVE_PAPER_READY.load(Ordering::Acquire) {
         return None;
