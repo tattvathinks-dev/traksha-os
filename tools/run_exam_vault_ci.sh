@@ -49,3 +49,12 @@ exp = hmac.new(b"tsos-proctor-default-secret", msg.encode(), hashlib.sha256).hex
 assert rec.get("sig") == exp, f"sig mismatch: {rec.get('sig')} != {exp}"
 print(f"PASS: HMAC-SHA256 Signed Receipt CI (sig={exp})")
 PYEOF
+
+python3 tools/verify_receipts.py tools/exam_submissions.jsonl
+cp -f tools/exam_submissions.jsonl /tmp/tsos_tampered.jsonl
+sed -i 's/"ans": "200"/"ans": "100"/' /tmp/tsos_tampered.jsonl
+if python3 tools/verify_receipts.py /tmp/tsos_tampered.jsonl > /dev/null 2>&1; then
+  echo "FAIL: verifier missed tampered audit log"; exit 1
+fi
+rm -f /tmp/tsos_tampered.jsonl
+echo "PASS: Offline Audit Verifier CI (clean PASS + 1-byte post-exam tamper CAUGHT)"
