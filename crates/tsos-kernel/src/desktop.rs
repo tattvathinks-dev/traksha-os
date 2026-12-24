@@ -222,7 +222,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v30.1.0";
+    let status_right = "x86_64  |  v31.0.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -273,12 +273,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     } else {
         360usize.min(h.saturating_sub(160))
     };
-    let win_x = (cw.saturating_sub(win_w)) / 2;
-    let win_y = if is_kiosk {
-        BAR_H + (h.saturating_sub(BAR_H + win_h)) / 2
-    } else {
-        ((h.saturating_sub(win_h)) / 2).saturating_sub(12)
-    };
+    let (win_x, win_y, _, _) = desktop_win_rect(cw, h);
 
     // Band buffer with margin for soft drop shadow
     let pad = 20usize;
@@ -1518,18 +1513,61 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
     true
 }
 
-/// Clickable Calculator keypad hit-testing (returns true if a Calc button was clicked).
+
+/// Single source of truth for the active desktop window geometry (wx, wy, ww, wh).
+pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
+    let is_kiosk = crate::vault::is_kiosk_active();
+    let win_w = if is_kiosk {
+        1040usize.min(cw.saturating_sub(48))
+    } else {
+        720usize.min(cw.saturating_sub(48))
+    };
+    let win_h = if is_kiosk {
+        510usize.min(h.saturating_sub(96))
+    } else {
+        360usize.min(h.saturating_sub(160))
+    };
+    let win_x = if is_kiosk {
+        (cw.saturating_sub(win_w)) / 2
+    } else {
+        match crate::wm::win_snap() {
+            0 => 24,
+            2 => cw.saturating_sub(win_w + 24),
+            _ => (cw.saturating_sub(win_w)) / 2,
+        }
+    };
+    let win_y = if is_kiosk {
+        36 + (h.saturating_sub(36 + win_h)) / 2
+    } else {
+        ((h.saturating_sub(win_h)) / 2).saturating_sub(12)
+    };
+    (win_x, win_y, win_w, win_h)
+}
+
+/// Clicking the window titlebar cycles snap position: Left -> Center -> Right.
+pub fn titlebar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
+    if crate::vault::is_kiosk_active() {
+        return false;
+    }
+    let (wx, wy, ww, _wh) = desktop_win_rect(scr_w, scr_h);
+    if cx >= wx && cx < wx + ww && cy >= wy && cy < wy + 34 {
+        let _ = crate::wm::cycle_win_snap();
+        return true;
+    }
+    false
+}
+
+/// Clickable Calculator keypad hit-testing (uses exact desktop_win_rect geometry).
 pub fn calc_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
     if crate::wm::active_app() != crate::wm::AppId::Calc {
         return false;
     }
-    let wr = crate::wm::window_for(crate::wm::AppId::Calc);
-    let win_w = (wr.width as usize).min(scr_w.saturating_sub(48));
-    let win_h = (wr.height as usize).min(scr_h.saturating_sub(148));
-    let wx = ((scr_w.saturating_sub(win_w)) / 2) as isize;
-    let wy = (36 + (scr_h.saturating_sub(148 + win_h)) / 2) as isize;
+    let (wx_u, wy_u, ww_u, _wh_u) = desktop_win_rect(scr_w, scr_h);
+    let wx = wx_u as isize;
+    let wy = wy_u as isize;
+    let win_w = ww_u as isize;
     let pad_x = wx + 24;
-    let disp_w = win_w as isize - 48;
+    let disp_w = win_w - 48;
     let btn_gap = 8isize;
     let btn_w = (disp_w - btn_gap * 3) / 4;
     let btn_h = 38isize;
@@ -1553,17 +1591,16 @@ pub fn calc_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
     false
 }
 
-/// Clickable Notes toolbar hit-testing (returns true if CLEAR pill was clicked).
+/// Clickable Notes toolbar hit-testing (uses exact desktop_win_rect geometry).
 pub fn notes_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
     if crate::wm::active_app() != crate::wm::AppId::Notes {
         return false;
     }
-    let wr = crate::wm::window_for(crate::wm::AppId::Notes);
-    let win_w = (wr.width as usize).min(scr_w.saturating_sub(48));
-    let win_h = (wr.height as usize).min(scr_h.saturating_sub(148));
-    let wx = ((scr_w.saturating_sub(win_w)) / 2) as isize;
-    let wy = (36 + (scr_h.saturating_sub(148 + win_h)) / 2) as isize;
-    let bx = wx + win_w as isize - 194;
+    let (wx_u, wy_u, ww_u, _wh_u) = desktop_win_rect(scr_w, scr_h);
+    let wx = wx_u as isize;
+    let wy = wy_u as isize;
+    let win_w = ww_u as isize;
+    let bx = wx + win_w - 194;
     let by = wy + 52;
     let px = cx as isize;
     let py = cy as isize;

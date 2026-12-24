@@ -58,6 +58,17 @@ pub struct WindowRect {
 static ACTIVE_APP: AtomicU8 = AtomicU8::new(AppId::System as u8);
 static FOCUS_SEQ: AtomicU8 = AtomicU8::new(1);
 static SWITCH_COUNT: AtomicU32 = AtomicU32::new(0);
+static WIN_SNAP: AtomicU8 = AtomicU8::new(1); // 0=Left, 1=Center, 2=Right
+
+pub fn win_snap() -> u8 {
+    WIN_SNAP.load(Ordering::Relaxed) % 3
+}
+
+pub fn cycle_win_snap() -> u8 {
+    let next = (win_snap() + 1) % 3;
+    WIN_SNAP.store(next, Ordering::Relaxed);
+    next
+}
 
 pub fn active_app() -> AppId {
     AppId::from_u8(ACTIVE_APP.load(Ordering::Relaxed))
