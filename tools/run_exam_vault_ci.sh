@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 (pkill -f exam_server.py 2>/dev/null || true)
 rm -f tools/exam_submissions.jsonl /tmp/tsos_ci_srv.log /tmp/tsos_ci_qemu.log
-python3 -u tools/exam_server.py --paper tools/sample_paper.txt > /tmp/tsos_ci_srv.log 2>&1 &
+python3 -u tools/exam_server.py --paper tools/sample_paper.txt --key tools/sample_key.txt > /tmp/tsos_ci_srv.log 2>&1 &
 SRV_PID=$!
 trap 'kill $SRV_PID 2>/dev/null || true' EXIT
 sleep 1
@@ -32,3 +32,10 @@ curl -sf "http://127.0.0.1:8080/submit?id=REPLAY-1&ans=200&paper=${EXPECTED}&sha
 CSV2="$(curl -sf http://127.0.0.1:8080/export.csv)"
 echo "$CSV2" | grep -q "REPLAY-1,.*REPLAY" || { echo "FAIL: missing REPLAY detection"; exit 1; }
 echo "PASS: Anti-Replay Security CI (replayed receipt SHA-256 flagged as REPLAY)"
+
+curl -sf "http://127.0.0.1:8080/submit?id=MULTI-3&ans=BBB&paper=${EXPECTED}&sha256=cccc3333dddd4444&denies=0" > /dev/null
+curl -sf "http://127.0.0.1:8080/submit?id=MULTI-2&ans=BAB&paper=${EXPECTED}&sha256=eeee5555ffff6666&denies=0" > /dev/null
+CSV3="$(curl -sf http://127.0.0.1:8080/export.csv)"
+echo "$CSV3" | grep -q "MULTI-3,BBB,3/3 (100%)" || { echo "FAIL: MULTI-3 scoring mismatch"; exit 1; }
+echo "$CSV3" | grep -q "MULTI-2,BAB,2/3 (67%)" || { echo "FAIL: MULTI-2 scoring mismatch"; exit 1; }
+echo "PASS: Multi-Question Key Scoring CI (BBB=3/3 100%, BAB=2/3 67%)"

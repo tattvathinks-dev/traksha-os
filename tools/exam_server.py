@@ -44,14 +44,47 @@ ANSWER_KEY = {"Q1": "B", "Q2": "B", "Q3": "B"}
 SUBMISSIONS = []
 
 
+def load_answer_key(path: str) -> dict:
+    key = {}
+    with open(path, "r", encoding="utf-8") as kf:
+        for line in kf:
+            ln = line.strip()
+            if not ln or ln.startswith("#") or "=" not in ln:
+                continue
+            q, a = ln.split("=", 1)
+            key[q.strip().upper()] = a.strip().upper()
+    return key
+
+
 def score_answer(ans_raw: str) -> str:
     s = (ans_raw or "").strip().upper()
-    if s in ("B", "2", "200", "BBB", "222"):
-        return "PASS (1/1)"
-    if len(s) == 3 and all(c in "ABCD" for c in s):
-        hits = sum(1 for k, v in zip(("Q1", "Q2", "Q3"), s) if ANSWER_KEY[k] == v)
-        return f"{hits}/3"
-    return f"RECORDED ({s or 'NONE'})"
+    if not s:
+        return "NONE"
+    # Current TSOS single-question numeric encoding (e.g., 200 -> Q1=B)
+    if s in ("B", "2", "200"):
+        q1 = ANSWER_KEY.get("Q1", "B")
+        return "PASS (1/1)" if q1 == "B" else "0/1 (0%)"
+    if s in ("A", "1", "100"):
+        return "PASS (1/1)" if ANSWER_KEY.get("Q1", "B") == "A" else "0/1 (0%)"
+    # Ordered multi-question string matching ANSWER_KEY (e.g., BBB, BAB, ABCD...)
+    keys = list(ANSWER_KEY.keys())
+    if keys and len(s) == len(keys) and all(c in "ABCD" for c in s):
+        hits = sum(1 for k, c in zip(keys, s) if ANSWER_KEY[k] == c)
+        pct = round((hits * 100) / len(keys))
+        return f"{hits}/{len(keys)} ({pct}%)"
+    # Key:Val pairs (e.g., Q1:B,Q2:A,Q3:B)
+    if ":" in s:
+        hits = 0
+        total = len(ANSWER_KEY)
+        for part in s.split(","):
+            if ":" in part:
+                q, a = part.split(":", 1)
+                if ANSWER_KEY.get(q.strip()) == a.strip():
+                    hits += 1
+        if total > 0:
+            pct = round((hits * 100) / total)
+            return f"{hits}/{total} ({pct}%)"
+    return f"RECORDED ({s})"
 
 
 def compute_integrity(record: dict, seen_ids: set, seen_receipts: set) -> tuple[str, str]:
@@ -199,7 +232,7 @@ class ExamHandler(BaseHTTPRequestHandler):
     <h1>Traksha OS (TSOS) — Exam Vault Proctor Console</h1>
     <a class="btn" href="/export.csv">Export CSV</a>
   </div>
-  <div class="sub">Developed by Tattvashila Labs | Expected Paper SHA-256: <code>{EXPECTED_PAPER_HASH}</code> | Total Submissions: {len(SUBMISSIONS)} | Auto-refresh: 3s</div>
+  <div class="sub">Developed by Tattvashila Labs | Expected Paper SHA-256: <code>{EXPECTED_PAPER_HASH}</code> | Key Loaded: {len(ANSWER_KEY)} Qs | Total Submissions: {len(SUBMISSIONS)} | Auto-refresh: 3s</div>
   <table>
     <thead><tr><th>Timestamp (UTC)</th><th>Candidate ID</th><th>Answer</th><th>Score</th><th>Integrity</th><th>Paper Hash</th><th>Receipt SHA-256</th><th>Denies</th></tr></thead>
     <tbody>{rows}</tbody>
@@ -226,12 +259,17 @@ class ExamHandler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Traksha OS Exam Vault Proctor Server")
     ap.add_argument("--paper", help="Path to UTF-8 question paper file")
+    ap.add_argument("--key", help="Path to Q1=B answer key file")
     ap.add_argument("--port", type=int, default=PORT, help="Listen port (default: 8080)")
     args = ap.parse_args()
     if args.paper:
         with open(args.paper, "r", encoding="utf-8") as pf:
             LIVE_PAPER = pf.read()
         EXPECTED_PAPER_HASH = hashlib.sha256(LIVE_PAPER.encode("utf-8")).hexdigest()[:16]
+    if args.key:
+        loaded_key = load_answer_key(args.key)
+        if loaded_key:
+            ANSWER_KEY = loaded_key
     PORT = args.port
     load_existing_submissions()
     print(f"[PROCTOR] Traksha OS Exam Server listening on http://{HOST}:{PORT}/admin (paper_sha256={EXPECTED_PAPER_HASH}, bytes={len(LIVE_PAPER.encode('utf-8'))})", flush=True)
