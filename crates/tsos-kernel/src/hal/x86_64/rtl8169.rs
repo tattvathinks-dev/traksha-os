@@ -230,3 +230,147 @@ pub fn rtl8169_abi_self_test() -> bool {
         && d.frame_len() == 1536
         && core::mem::size_of::<RtlDesc>() == 16
 }
+
+pub const RTL_RING_LEN: usize = 8;
+pub const RTL_BUF_SIZE: usize = 2048;
+pub const TX_POLL_NPQ: u8 = 1 << 6;
+pub const CFG_9346_UNLOCK: u8 = 0xC0;
+pub const CFG_9346_LOCK: u8 = 0x00;
+/// Accept broadcast (AB) | multicast (AM) | physical match (APM) with unlimited DMA burst.
+pub const RX_CFG_DEFAULT: u32 = (1 << 3) | (1 << 2) | (1 << 1) | (0b111 << 8);
+/// Standard Interframe Gap + unlimited TX DMA burst.
+pub const TX_CFG_DEFAULT: u32 = (0b11 << 24) | (0b111 << 8);
+
+#[repr(C, align(256))]
+struct RingBuf([RtlDesc; RTL_RING_LEN]);
+
+#[repr(C, align(256))]
+struct PktPool([[u8; RTL_BUF_SIZE]; RTL_RING_LEN]);
+
+static mut RX_RING: RingBuf = RingBuf([RtlDesc::empty(); RTL_RING_LEN]);
+static mut TX_RING: RingBuf = RingBuf([RtlDesc::empty(); RTL_RING_LEN]);
+static mut RX_BUFS: PktPool = PktPool([[0u8; RTL_BUF_SIZE]; RTL_RING_LEN]);
+static mut TX_BUFS: PktPool = PktPool([[0u8; RTL_BUF_SIZE]; RTL_RING_LEN]);
+
+/// Converts a kernel virtual address into a physical DMA address under Limine HHDM.
+/// Falls back cleanly returning `None` if `vaddr < hhdm`.
+#[inline]
+pub fn dma_phys(vaddr: usize, hhdm: u64) -> Option<u64> {
+    (vaddr as u64).checked_sub(hhdm)
+}
+
+impl Rtl8169 {
+    #[inline]
+    fn write_u32(&mut self, off: usize, val: u32) {
+        unsafe { ((self.base_virt + off) as *mut u32).write_volatile(val) }
+    }
+
+    /// Arms the 8+8 RX/TX DMA rings and enables packet RX/TX on the Realtek controller.
+    pub fn init_dma_rings(&mut self, hhdm: u64) -> bool {
+        let rx_ring_ptr = core::ptr::addr_of_mut!(RX_RING) as *mut RtlDesc;
+        let tx_ring_ptr = core::ptr::addr_of_mut!(TX_RING) as *mut RtlDesc;
+        let rx_pool_ptr = core::ptr::addr_of_mut!(RX_BUFS) as *mut [u8; RTL_BUF_SIZE];
+        let tx_pool_ptr = core::ptr::addr_of_mut!(TX_BUFS) as *mut [u8; RTL_BUF_SIZE];
+
+        let rx_phys = match dma_phys(rx_ring_ptr as usize, hhdm) {
+            Some(p) => p,
+            None => return false,
+        };
+        let tx_phys = match dma_phys(tx_ring_ptr as usize, hhdm) {
+            Some(p) => p,
+            None => return false,
+        };
+
+        unsafe {
+            for i in 0..RTL_RING_LEN {
+                let buf_p = match dma_phys(rx_pool_ptr.add(i) as usize, hhdm) {
+                    Some(p) => p,
+                    None => return false,
+                };
+                (*rx_ring_ptr.add(i)).set_rx(buf_p, RTL_BUF_SIZE as u16, i + 1 == RTL_RING_LEN);
+                let tx_buf_p = match dma_phys(tx_pool_ptr.add(i) as usize, hhdm) {
+                    Some(p) => p,
+                    None => return false,
+                };
+                let td = &mut *tx_ring_ptr.add(i);
+                td.addr_lo = tx_buf_p as u32;
+                td.addr_hi = (tx_buf_p >> 32) as u32;
+                td.opts2 = 0;
+                td.opts1 = if i + 1 == RTL_RING_LEN { DESC_EOR } else { 0 };
+            }
+        }
+
+        self.write_u8(REG_CFG_9346, CFG_9346_UNLOCK);
+        self.write_u16(REG_RX_MAX_SIZE, 1536);
+        self.write_u32(REG_RX_CFG, RX_CFG_DEFAULT);
+        self.write_u32(REG_TX_CFG, TX_CFG_DEFAULT);
+        self.write_u32(REG_RX_DESC_LO, rx_phys as u32);
+        self.write_u32(REG_RX_DESC_HI, (rx_phys >> 32) as u32);
+        self.write_u32(REG_TX_DESC_LO, tx_phys as u32);
+        self.write_u32(REG_TX_DESC_HI, (tx_phys >> 32) as u32);
+        self.write_u8(REG_CMD, CMD_RX_EN | CMD_TX_EN);
+        self.write_u8(REG_CFG_9346, CFG_9346_LOCK);
+        true
+    }
+
+    /// Transmits a raw Ethernet L2 frame using the next free TX DMA descriptor.
+    pub fn send_frame_dma(&mut self, eth_frame: &[u8], tx_idx: &mut usize) -> bool {
+        if eth_frame.is_empty() || eth_frame.len() > 1514 {
+            return false;
+        }
+        let i = *tx_idx % RTL_RING_LEN;
+        let tx_ring_ptr = core::ptr::addr_of_mut!(TX_RING) as *mut RtlDesc;
+        let tx_pool_ptr = core::ptr::addr_of_mut!(TX_BUFS) as *mut [u8; RTL_BUF_SIZE];
+        unsafe {
+            let td = &mut *tx_ring_ptr.add(i);
+            if td.is_owned_by_nic() {
+                return false;
+            }
+            let buf = &mut *tx_pool_ptr.add(i);
+            buf[..eth_frame.len()].copy_from_slice(eth_frame);
+            let eor = if i + 1 == RTL_RING_LEN { DESC_EOR } else { 0 };
+            td.opts1 = DESC_OWN | DESC_FS | DESC_LS | eor | (eth_frame.len() as u32 & DESC_LEN_MASK);
+        }
+        self.write_u8(REG_TX_POLL, TX_POLL_NPQ);
+        *tx_idx = (i + 1) % RTL_RING_LEN;
+        true
+    }
+
+    /// Polls one completed RX Ethernet L2 frame, stripping the 4-byte FCS CRC and re-arming the slot.
+    pub fn poll_frame_dma(&mut self, out: &mut [u8], rx_idx: &mut usize) -> Option<usize> {
+        let i = *rx_idx % RTL_RING_LEN;
+        let rx_ring_ptr = core::ptr::addr_of_mut!(RX_RING) as *mut RtlDesc;
+        let rx_pool_ptr = core::ptr::addr_of_mut!(RX_BUFS) as *mut [u8; RTL_BUF_SIZE];
+        unsafe {
+            let rd = &mut *rx_ring_ptr.add(i);
+            if rd.is_owned_by_nic() {
+                return None;
+            }
+            let raw_len = rd.frame_len();
+            let frame_len = raw_len.saturating_sub(4);
+            let copied = if frame_len >= 14 && frame_len <= out.len() && frame_len <= RTL_BUF_SIZE {
+                let buf = &*rx_pool_ptr.add(i);
+                out[..frame_len].copy_from_slice(&buf[..frame_len]);
+                Some(frame_len)
+            } else {
+                None
+            };
+            let eor = if i + 1 == RTL_RING_LEN { DESC_EOR } else { 0 };
+            rd.opts1 = DESC_OWN | eor | (RTL_BUF_SIZE as u32 & DESC_LEN_MASK);
+            *rx_idx = (i + 1) % RTL_RING_LEN;
+            copied
+        }
+    }
+}
+
+/// Self-test verifying Realtek DMA ring wrap (`EOR`), `OWN` handoff, and length bounds.
+pub fn rtl8169_ring_self_test() -> bool {
+    let mut ring = [RtlDesc::empty(); RTL_RING_LEN];
+    for i in 0..RTL_RING_LEN {
+        ring[i].set_rx(0x0020_0000 + (i as u64) * 2048, RTL_BUF_SIZE as u16, i + 1 == RTL_RING_LEN);
+    }
+    let eor_ok = (ring[0].opts1 & DESC_EOR) == 0 && (ring[RTL_RING_LEN - 1].opts1 & DESC_EOR) != 0;
+    let phys_ok = dma_phys(0xFFFF_8000_0010_0000, 0xFFFF_8000_0000_0000) == Some(0x0010_0000)
+        && dma_phys(0x1000, 0xFFFF_8000_0000_0000).is_none();
+    eor_ok && phys_ok && ring.iter().all(|d| d.is_owned_by_nic() && d.frame_len() == RTL_BUF_SIZE)
+}
