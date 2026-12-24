@@ -58,3 +58,41 @@ if python3 tools/verify_receipts.py /tmp/tsos_tampered.jsonl > /dev/null 2>&1; t
 fi
 rm -f /tmp/tsos_tampered.jsonl
 echo "PASS: Offline Audit Verifier CI (clean PASS + 1-byte post-exam tamper CAUGHT)"
+
+python3 - << 'PYEOF'
+import hashlib, sys, urllib.error, urllib.request
+sys.path.insert(0, "tools")
+import parametric_exam
+
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=5) as r:
+        return r.status, r.read().decode("utf-8"), dict(r.headers)
+
+s1, b1, h1 = fetch("http://127.0.0.1:8080/exam.txt?student=ST-001")
+s2, b2, h2 = fetch("http://127.0.0.1:8080/exam.txt?student=ST-002")
+assert s1 == 200 and s2 == 200
+assert b1 != b2, "ST-001 and ST-002 got identical papers!"
+assert "[ANS=" not in b1 and "[ANS=" not in b2, "Answer key leaked in paper!"
+sha1 = hashlib.sha256(b1.encode("utf-8")).hexdigest()[:16]
+sha2 = hashlib.sha256(b2.encode("utf-8")).hexdigest()[:16]
+assert h1.get("X-Paper-SHA256") == sha1, "X-Paper-SHA256 mismatch for ST-001"
+assert sha1 != sha2, "Parametric hashes collided!"
+
+# Invalid student ID rejected
+try:
+    fetch("http://127.0.0.1:8080/exam.txt?student=../bad")
+    raise AssertionError("Invalid student ID was not rejected!")
+except urllib.error.HTTPError as e:
+    assert e.code == 400, f"Expected 400, got {e.code}"
+
+# Valid ST-001 submission scored against ST-001 locked key
+k1 = parametric_exam.generate_paper("TSOS-2027-S1", "ST-001")["answer_key"]
+fetch(f"http://127.0.0.1:8080/submit?id=ST-001&ans={k1}&paper={sha1}&sha256=1111aaaa2222bbbb&denies=0")
+# Cross-student paper swap: ST-002 submits ST-001's paper hash
+fetch(f"http://127.0.0.1:8080/submit?id=ST-002&ans={k1}&paper={sha1}&sha256=3333cccc4444dddd&denies=0")
+
+_, csv_out, _ = fetch("http://127.0.0.1:8080/export.csv")
+assert f"ST-001,{k1},4/4 (100%),{sha1},1111aaaa2222bbbb,0,VERIFIED" in csv_out, f"ST-001 verify failed: {csv_out}"
+assert f"ST-002,{k1}," in csv_out and "HASH MISMATCH" in csv_out.split("ST-002,")[1].splitlines()[0], "Cross-student swap not caught!"
+print(f"PASS: Parametric Per-Student Exam CI (ST-001={sha1} 4/4 VERIFIED, ST-002={sha2} swap CAUGHT, invalid ID 400)")
+PYEOF

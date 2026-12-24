@@ -14,6 +14,11 @@ import io
 import argparse
 import json
 import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import parametric_exam
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -44,6 +49,31 @@ LIVE_PAPER = (
 EXPECTED_PAPER_HASH = hashlib.sha256(LIVE_PAPER.encode("utf-8")).hexdigest()[:16]
 ANSWER_KEY = {"Q1": "B", "Q2": "B", "Q3": "B"}
 SUBMISSIONS = []
+EXAM_SEED = "TSOS-2027-S1"
+STUDENT_PAPERS = {}
+STUDENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+
+
+def render_parametric_paper(paper_obj: dict) -> str:
+    blocks = []
+    for q in paper_obj["questions"]:
+        lines = [f"Q{q['qno']}: {q['prompt']}"]
+        for opt in ("A", "B", "C", "D"):
+            lines.append(f"{opt}) {q['options'][opt]}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + "\n"
+
+
+def get_or_create_student_paper(student_id: str) -> tuple[bytes, str]:
+    p = parametric_exam.generate_paper(EXAM_SEED, student_id)
+    body = render_parametric_paper(p).encode("utf-8")
+    body_sha16 = hashlib.sha256(body).hexdigest()[:16]
+    STUDENT_PAPERS[student_id] = {
+        "paper_hash": body_sha16,
+        "canonical_sha256": p["paper_sha256"],
+        "answer_key": {f"Q{q['qno']}": q["correct"] for q in p["questions"]},
+    }
+    return body, body_sha16
 SIGNING_SECRET = "tsos-proctor-default-secret"
 
 
@@ -64,30 +94,28 @@ def load_answer_key(path: str) -> dict:
     return key
 
 
-def score_answer(ans_raw: str) -> str:
+def score_answer(ans_raw: str, key: dict = None) -> str:
+    active_key = key if key is not None else ANSWER_KEY
     s = (ans_raw or "").strip().upper()
     if not s:
         return "NONE"
-    # Current TSOS single-question numeric encoding (e.g., 200 -> Q1=B)
     if s in ("B", "2", "200"):
-        q1 = ANSWER_KEY.get("Q1", "B")
+        q1 = active_key.get("Q1", "B")
         return "PASS (1/1)" if q1 == "B" else "0/1 (0%)"
     if s in ("A", "1", "100"):
-        return "PASS (1/1)" if ANSWER_KEY.get("Q1", "B") == "A" else "0/1 (0%)"
-    # Ordered multi-question string matching ANSWER_KEY (e.g., BBB, BAB, ABCD...)
-    keys = list(ANSWER_KEY.keys())
+        return "PASS (1/1)" if active_key.get("Q1", "B") == "A" else "0/1 (0%)"
+    keys = list(active_key.keys())
     if keys and len(s) == len(keys) and all(c in "ABCD" for c in s):
-        hits = sum(1 for k, c in zip(keys, s) if ANSWER_KEY[k] == c)
+        hits = sum(1 for k, c in zip(keys, s) if active_key[k] == c)
         pct = round((hits * 100) / len(keys))
         return f"{hits}/{len(keys)} ({pct}%)"
-    # Key:Val pairs (e.g., Q1:B,Q2:A,Q3:B)
     if ":" in s:
         hits = 0
-        total = len(ANSWER_KEY)
+        total = len(active_key)
         for part in s.split(","):
             if ":" in part:
                 q, a = part.split(":", 1)
-                if ANSWER_KEY.get(q.strip()) == a.strip():
+                if active_key.get(q.strip()) == a.strip():
                     hits += 1
         if total > 0:
             pct = round((hits * 100) / total)
@@ -99,7 +127,8 @@ def compute_integrity(record: dict, seen_ids: set, seen_receipts: set) -> tuple[
     paper = str(record.get("paper", ""))[:16]
     denies = int(str(record.get("denies", "0")) or "0")
     cid = str(record.get("id", "UNKNOWN"))
-    if paper != EXPECTED_PAPER_HASH:
+    expected_hash = STUDENT_PAPERS[cid]["paper_hash"] if cid in STUDENT_PAPERS else EXPECTED_PAPER_HASH
+    if paper != expected_hash:
         return ("HASH MISMATCH", "#dc2626")
     if denies > 0:
         return (f"TAMPER ({denies})", "#d97706")
@@ -146,11 +175,13 @@ class ExamHandler(BaseHTTPRequestHandler):
 
     def _handle_submit(self, params: dict):
         ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        cid = params.get("id", ["UNKNOWN"])[0]
+        locked_key = STUDENT_PAPERS[cid]["answer_key"] if cid in STUDENT_PAPERS else None
         record = {
             "ts": ts,
-            "id": params.get("id", ["UNKNOWN"])[0],
+            "id": cid,
             "ans": params.get("ans", [""])[0],
-            "score": score_answer(params.get("ans", [""])[0]),
+            "score": score_answer(params.get("ans", [""])[0], locked_key),
             "paper": params.get("paper", [""])[0],
             "sha256": params.get("sha256", [""])[0],
             "denies": params.get("denies", ["0"])[0],
@@ -163,6 +194,16 @@ class ExamHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path.startswith("/exam.txt") or parsed.path.startswith("/paper"):
+            qs = parse_qs(parsed.query)
+            sid = qs.get("student", [""])[0].strip()
+            if sid:
+                if not STUDENT_ID_RE.fullmatch(sid):
+                    self._send(400, b"INVALID_STUDENT_ID\n")
+                    return
+                body, body_sha16 = get_or_create_student_paper(sid)
+                print(f"[EXAM-PAPER] student={sid} served {len(body)} B body_sha256={body_sha16}", flush=True)
+                self._send(200, body, extra_headers={"X-Paper-SHA256": body_sha16, "X-Student-ID": sid})
+                return
             body = LIVE_PAPER.encode("utf-8")
             print(f"[EXAM-PAPER] served {len(body)} B body_sha256={EXPECTED_PAPER_HASH}", flush=True)
             self._send(200, body)
@@ -273,6 +314,7 @@ if __name__ == "__main__":
     ap.add_argument("--secret", default=SIGNING_SECRET, help="HMAC-SHA256 signing secret")
     ap.add_argument("--tls-cert", help="Optional PEM certificate for HTTPS")
     ap.add_argument("--tls-key", help="Optional PEM private key for HTTPS")
+    ap.add_argument("--seed", default=EXAM_SEED, help="Master seed for parametric per-student exams")
     args = ap.parse_args()
     if args.paper:
         with open(args.paper, "r", encoding="utf-8") as pf:
@@ -283,6 +325,7 @@ if __name__ == "__main__":
         if loaded_key:
             ANSWER_KEY = loaded_key
     PORT = args.port
+    EXAM_SEED = args.seed
     load_existing_submissions()
     SIGNING_SECRET = args.secret
     httpd = HTTPServer((HOST, PORT), ExamHandler)
