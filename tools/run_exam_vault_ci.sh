@@ -26,3 +26,9 @@ echo "$CSV" | grep -q "BAD-HASH,.*HASH MISMATCH" || { echo "FAIL: missing HASH M
 echo "$CSV" | grep -q "TAMPER-1,.*TAMPER (2)" || { echo "FAIL: missing TAMPER (2)"; exit 1; }
 echo "$CSV" | grep -q "CI-2026,.*DUPLICATE" || { echo "FAIL: missing DUPLICATE"; exit 1; }
 echo "PASS: Negative Security CI (HASH MISMATCH, TAMPER (2), DUPLICATE all caught)"
+
+curl -sf "http://127.0.0.1:8080/submit?id=ORIG-R&ans=200&paper=${EXPECTED}&sha256=aaaa1111bbbb2222&denies=0" > /dev/null
+curl -sf "http://127.0.0.1:8080/submit?id=REPLAY-1&ans=200&paper=${EXPECTED}&sha256=aaaa1111bbbb2222&denies=0" > /dev/null
+CSV2="$(curl -sf http://127.0.0.1:8080/export.csv)"
+echo "$CSV2" | grep -q "REPLAY-1,.*REPLAY" || { echo "FAIL: missing REPLAY detection"; exit 1; }
+echo "PASS: Anti-Replay Security CI (replayed receipt SHA-256 flagged as REPLAY)"

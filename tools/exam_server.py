@@ -54,7 +54,7 @@ def score_answer(ans_raw: str) -> str:
     return f"RECORDED ({s or 'NONE'})"
 
 
-def compute_integrity(record: dict, seen_ids: set) -> tuple[str, str]:
+def compute_integrity(record: dict, seen_ids: set, seen_receipts: set) -> tuple[str, str]:
     paper = str(record.get("paper", ""))[:16]
     denies = int(str(record.get("denies", "0")) or "0")
     cid = str(record.get("id", "UNKNOWN"))
@@ -62,8 +62,11 @@ def compute_integrity(record: dict, seen_ids: set) -> tuple[str, str]:
         return ("HASH MISMATCH", "#dc2626")
     if denies > 0:
         return (f"TAMPER ({denies})", "#d97706")
+    rcpt = str(record.get("sha256", "")).strip()
     if cid in seen_ids:
         return ("DUPLICATE", "#7c3aed")
+    if rcpt and rcpt != "00" and rcpt in seen_receipts:
+        return ("REPLAY", "#be123c")
     return ("VERIFIED", "#059669")
 
 
@@ -130,9 +133,13 @@ class ExamHandler(BaseHTTPRequestHandler):
             w = csv.writer(out)
             w.writerow(["ts", "id", "ans", "score", "paper_hash", "receipt_sha256", "denies", "integrity"])
             seen = set()
+            seen_rcpts = set()
             for s in SUBMISSIONS:
-                badge, _ = compute_integrity(s, seen)
+                badge, _ = compute_integrity(s, seen, seen_rcpts)
                 seen.add(str(s.get("id", "UNKNOWN")))
+                r_val = str(s.get("sha256", "")).strip()
+                if r_val and r_val != "00":
+                    seen_rcpts.add(r_val)
                 w.writerow([s.get("ts", ""), s.get("id", ""), s.get("ans", ""), s.get("score", ""),
                             s.get("paper", ""), s.get("sha256", ""), s.get("denies", "0"), badge])
             self._send(
@@ -144,10 +151,14 @@ class ExamHandler(BaseHTTPRequestHandler):
             return
         if parsed.path in ("/admin", "/"):
             seen = set()
+            seen_rcpts = set()
             computed = []
             for s in SUBMISSIONS:
-                badge, color = compute_integrity(s, seen)
+                badge, color = compute_integrity(s, seen, seen_rcpts)
                 seen.add(str(s.get("id", "UNKNOWN")))
+                r_val = str(s.get("sha256", "")).strip()
+                if r_val and r_val != "00":
+                    seen_rcpts.add(r_val)
                 computed.append((s, badge, color))
             rows = ""
             for s, badge, color in reversed(computed[-100:]):
