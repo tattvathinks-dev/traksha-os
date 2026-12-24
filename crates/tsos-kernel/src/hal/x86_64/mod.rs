@@ -17,3 +17,5 @@ pub mod audio;
 
 pub mod acpi;
 pub mod i2c_hid;
+
+pub mod rtl8169;
