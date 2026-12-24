@@ -190,7 +190,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     fill_circle_aa(&mut bar, 20, 17, 6, 0xF5_9E_0B, 255);
     font::draw_text(&mut bar, 34, 8, "Traksha OS", 0xF8_FA_FC);
     if crate::vault::is_kiosk_active() {
-        font::draw_text(&mut bar, 148, 8, "Sealed Exam Mode", 0xFB_BF_24);
+        font::draw_text(&mut bar, 148, 8, "Exam Mode", 0x34_D3_99);
     } else {
         let menu_items = ["Files", "Terminal", "System", "Settings", "Calc", "Notes"];
         let menu_active = crate::wm::active_app().index();
@@ -222,7 +222,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v31.0.0";
+    let status_right = "x86_64  |  v32.0.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -231,6 +231,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     fill_round_rect_aa(&mut bar, clk_x - 10, 5, clkw + 20, 24, 7, 0x1E_29_3B, 210);
     font::draw_text(&mut bar, clk_x, 8, clk_str, 0xF8_FA_FC);
 
+    if !crate::vault::is_kiosk_active() {
     let rx_bar = clk_x - rw - 28;
     font::draw_text(&mut bar, rx_bar, 8, status_right, 0xCB_D5_E1);
 
@@ -258,6 +259,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let ro_x = v_x - ro_w - 28;
     fill_round_rect_aa(&mut bar, ro_x - 8, 6, ro_w + 16, 22, 7, if ro_on { 0x06_4E_3B } else { 0x7F_1D_1D }, 210);
     font::draw_text(&mut bar, ro_x, 8, ro_txt, if ro_on { 0x34_D3_99 } else { 0xFC_A5_A5 });
+    }
     bar.dirty.include(0, 0, cw, BAR_H);
     bar.present_dirty(fb, w, h, stride);
 
