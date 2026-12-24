@@ -78,19 +78,25 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 
     let bit_len = (data.len() as u64) * 8;
     let total_len = (data.len() + 9).div_ceil(64) * 64;
-    let mut buf = [0u8; 256];
-    let copy_len = core::cmp::min(data.len(), 240);
-    let eff_total = if total_len <= 256 { total_len } else { 256 };
-    buf[..copy_len].copy_from_slice(&data[..copy_len]);
-    buf[copy_len] = 0x80;
-    buf[eff_total - 8..eff_total].copy_from_slice(&bit_len.to_be_bytes());
+    let len_bytes = bit_len.to_be_bytes();
 
     let mut off = 0usize;
-    while off < eff_total {
+    while off < total_len {
+        let mut block = [0u8; 64];
+        for (i, slot) in block.iter_mut().enumerate() {
+            let idx = off + i;
+            if idx < data.len() {
+                *slot = data[idx];
+            } else if idx == data.len() {
+                *slot = 0x80;
+            } else if idx >= total_len - 8 {
+                *slot = len_bytes[idx - (total_len - 8)];
+            }
+        }
         let mut w = [0u32; 64];
         for (i, slot) in w.iter_mut().take(16).enumerate() {
-            let j = off + i * 4;
-            *slot = u32::from_be_bytes([buf[j], buf[j + 1], buf[j + 2], buf[j + 3]]);
+            let j = i * 4;
+            *slot = u32::from_be_bytes([block[j], block[j + 1], block[j + 2], block[j + 3]]);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
