@@ -87,8 +87,10 @@ fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8, last_
             }
         } else if now_dt.minute != *last_rtc_min {
             *last_rtc_min = now_dt.minute;
-            if let Some(f) = fb.as_deref_mut() {
-                let _ = f.redraw_desktop();
+            if !crate::vault::is_kiosk_active() {
+                if let Some(f) = fb.as_deref_mut() {
+                    let _ = f.redraw_desktop();
+                }
             }
         }
         core::hint::spin_loop();

@@ -275,12 +275,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     // 3. Focused Active Foreground Window
     let is_kiosk = crate::vault::is_kiosk_active();
     let win_w = if is_kiosk {
-        1040usize.min(cw.saturating_sub(48))
+        cw.saturating_sub(32)
     } else {
         720usize.min(cw.saturating_sub(48))
     };
     let win_h = if is_kiosk {
-        510usize.min(h.saturating_sub(96))
+        h.saturating_sub(56)
     } else {
         360usize.min(h.saturating_sub(160))
     };
@@ -455,7 +455,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, left_x + 40, body_y + 54, "Session sealed with SHA-256 receipt", 0xA7_F3_D0);
                 let rl_s = "RECEIPT LOCKED";
                 let rl_w = font::measure_text(rl_s) as isize;
-                fill_round_rect_aa(&mut srf, left_x + left_w - rl_w - 52, body_y + 40, rl_w + 22, 24, 6, 0x05_96_69, 245);
+                fill_round_rect_aa(&mut srf, left_x + left_w - rl_w - 52, body_y + 40, rl_w + 22, 24, 6, 0x06_5F_46, 250);
                 font::draw_text(&mut srf, left_x + left_w - rl_w - 41, body_y + 43, rl_s, 0xF8_FA_FC);
 
                 let ry0 = body_y + 110;
@@ -535,9 +535,10 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             fill_round_rect_aa(&mut srf, side_x, body_y, side_w, 1, 0, 0x33_41_55, 190);
             font::draw_text(&mut srf, side_x + 18, body_y + 18, "QUESTION PALETTE", 0x94_A3_B8);
 
-            let tile_w = ((side_w - 36 - 16) / 3).max(40);
+            let tile_gap = 6isize;
+            let tile_w = ((side_w - 36 - tile_gap * (q_total.saturating_sub(1) as isize)) / (q_total.max(1) as isize)).max(32);
             for qi in 0..q_total {
-                let qx = side_x + 18 + (qi as isize) * (tile_w + 8);
+                let qx = side_x + 18 + (qi as isize) * (tile_w + tile_gap);
                 let q_bg = if qi == ex.q_idx {
                     0x02_84_C7
                 } else if ex.review[qi] {
@@ -547,7 +548,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 } else {
                     0x1E_29_3B
                 };
-                let q_lbl = match qi { 0 => "Q1", 1 => "Q2", _ => "Q3" };
+                let q_lbl = match qi { 0 => "Q1", 1 => "Q2", 2 => "Q3", _ => "Q4" };
                 fill_round_rect_aa(&mut srf, qx, body_y + 48, tile_w, 38, 7, q_bg, 240);
                 let qlw = font::measure_text(q_lbl) as isize;
                 font::draw_text(&mut srf, qx + (tile_w - qlw) / 2, body_y + 58, q_lbl, 0xF8_FA_FC);
