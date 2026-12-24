@@ -173,9 +173,11 @@ static EXAM_Q_INDEX: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8
 static EXAM_ANS_0: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 static EXAM_ANS_1: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 static EXAM_ANS_2: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static EXAM_ANS_3: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 static EXAM_REV_0: AtomicBool = AtomicBool::new(false);
 static EXAM_REV_1: AtomicBool = AtomicBool::new(false);
 static EXAM_REV_2: AtomicBool = AtomicBool::new(false);
+static EXAM_REV_3: AtomicBool = AtomicBool::new(false);
 /// Stores `(end_seconds_of_day % 86400) + 1`, where `0` means unset.
 static EXAM_END_SOD_P1: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 pub const EXAM_DURATION_SECS: u32 = 180;
@@ -185,11 +187,11 @@ pub struct ExamSnapshot {
     pub active: bool,
     pub submitted: bool,
     pub q_idx: usize,
-    pub answers: [u8; 3],
-    pub review: [bool; 3],
+    pub answers: [u8; 4],
+    pub review: [bool; 4],
 }
 
-pub const EXAM_QUESTIONS: [(&str, [&str; 4]); 3] = [
+pub const EXAM_QUESTIONS: [(&str, [&str; 4]); 4] = [
     (
         "Q1. What is the time complexity of binary search?",
         ["A) O(n)", "B) O(log n)", "C) O(n log n)", "D) O(1)"],
@@ -201,6 +203,10 @@ pub const EXAM_QUESTIONS: [(&str, [&str; 4]); 3] = [
     (
         "Q3. Which SHA-256 output size is standard?",
         ["A) 128 bits", "B) 160 bits", "C) 256 bits", "D) 512 bits"],
+    ),
+    (
+        "Q4. Which AEAD cipher secures TSOS TLS 1.3 records?",
+        ["A) RC4", "B) ChaCha20-Poly1305", "C) DES-CBC", "D) MD5-HMAC"],
     ),
 ];
 
@@ -250,7 +256,8 @@ pub fn toggle_review() -> bool {
     let slot = match (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % EXAM_QUESTIONS.len() {
         0 => &EXAM_REV_0,
         1 => &EXAM_REV_1,
-        _ => &EXAM_REV_2,
+        2 => &EXAM_REV_2,
+        _ => &EXAM_REV_3,
     };
     let prev = slot.load(Ordering::Acquire);
     slot.store(!prev, Ordering::Release);
@@ -270,11 +277,13 @@ pub fn exam_snapshot() -> ExamSnapshot {
             EXAM_ANS_0.load(Ordering::Relaxed),
             EXAM_ANS_1.load(Ordering::Relaxed),
             EXAM_ANS_2.load(Ordering::Relaxed),
+            EXAM_ANS_3.load(Ordering::Relaxed),
         ],
         review: [
             EXAM_REV_0.load(Ordering::Relaxed),
             EXAM_REV_1.load(Ordering::Relaxed),
             EXAM_REV_2.load(Ordering::Relaxed),
+            EXAM_REV_3.load(Ordering::Relaxed),
         ],
     }
 }
@@ -290,7 +299,8 @@ pub fn select_answer(choice: u8) -> bool {
     match (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % EXAM_QUESTIONS.len() {
         0 => EXAM_ANS_0.store(choice, Ordering::Release),
         1 => EXAM_ANS_1.store(choice, Ordering::Release),
-        _ => EXAM_ANS_2.store(choice, Ordering::Release),
+        2 => EXAM_ANS_2.store(choice, Ordering::Release),
+        _ => EXAM_ANS_3.store(choice, Ordering::Release),
     }
     true
 }
@@ -321,8 +331,8 @@ pub fn submit_exam(version: &str) -> [u8; 32] {
         payload[pos + 2..pos + 6].copy_from_slice(&st.allowed_ip);
         payload[pos + 6..pos + 10].copy_from_slice(&st.denies.to_be_bytes());
         payload[pos + 10..pos + 18].copy_from_slice(&st.lock_ts_sec.to_be_bytes());
-        payload[pos + 18..pos + 21].copy_from_slice(&ex.answers);
-        pos += 21;
+        payload[pos + 18..pos + 22].copy_from_slice(&ex.answers);
+        pos += 22;
     }
     sha256(&payload[..pos])
 }

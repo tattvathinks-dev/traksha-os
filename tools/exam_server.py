@@ -99,11 +99,17 @@ def score_answer(ans_raw: str, key: dict = None) -> str:
     s = (ans_raw or "").strip().upper()
     if not s:
         return "NONE"
-    if s in ("B", "2", "200"):
+    if s in ("B", "2", "200", "2000"):
         q1 = active_key.get("Q1", "B")
         return "PASS (1/1)" if q1 == "B" else "0/1 (0%)"
-    if s in ("A", "1", "100"):
+    if s in ("A", "1", "100", "1000"):
         return "PASS (1/1)" if active_key.get("Q1", "B") == "A" else "0/1 (0%)"
+    if active_key and len(s) == len(active_key) and all(c in "01234" for c in s):
+        cmap = {"1": "A", "2": "B", "3": "C", "4": "D"}
+        keys = list(active_key.keys())
+        hits = sum(1 for k, c in zip(keys, s) if cmap.get(c) == active_key[k])
+        pct = round((hits * 100) / len(keys))
+        return f"{hits}/{len(keys)} ({pct}%)"
     keys = list(active_key.keys())
     if keys and len(s) == len(keys) and all(c in "ABCD" for c in s):
         hits = sum(1 for k, c in zip(keys, s) if active_key[k] == c)

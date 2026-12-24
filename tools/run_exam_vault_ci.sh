@@ -17,7 +17,7 @@ CI_SCORE="$(python3 -c 'import sys; sys.path.insert(0,"tools"); import parametri
 grep -q "BODY_SHA256=${CI_EXPECTED}" /tmp/tsos_ci_qemu.log || { echo "FAIL: kernel BODY_SHA256 mismatch (expected ${CI_EXPECTED})"; cat /tmp/tsos_ci_qemu.log; exit 1; }
 grep -q "ACCEPTED_LIVE" /tmp/tsos_ci_qemu.log || { echo "FAIL: upload not accepted"; cat /tmp/tsos_ci_qemu.log; exit 1; }
 curl -sf http://127.0.0.1:8080/admin | grep -q "VERIFIED" || { echo "FAIL: /admin missing VERIFIED badge"; exit 1; }
-curl -sf http://127.0.0.1:8080/export.csv | grep -q "CI-2026,200,${CI_SCORE},${CI_EXPECTED}" || { echo "FAIL: /export.csv mismatch"; curl -sf http://127.0.0.1:8080/export.csv; exit 1; }
+curl -sf http://127.0.0.1:8080/export.csv | grep -q "CI-2026,2000,${CI_SCORE},${CI_EXPECTED}" || { echo "FAIL: /export.csv mismatch"; curl -sf http://127.0.0.1:8080/export.csv; exit 1; }
 echo "PASS: Exam Vault E2E CI (Parametric CI-2026 SHA-256=${CI_EXPECTED}, ACCEPTED_LIVE, /admin VERIFIED, /export.csv OK)"
 
 curl -sf "http://127.0.0.1:8080/submit?id=BAD-HASH&ans=200&paper=deadbeef00000000&sha256=00&denies=0" > /dev/null
