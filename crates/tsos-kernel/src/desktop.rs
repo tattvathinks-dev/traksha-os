@@ -489,12 +489,32 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     (q_text, opts, false)
                 };
 
-                let mut qhdr = [b' '; 16];
-                qhdr[..9].copy_from_slice(b"QUESTION ");
-                qhdr[9] = b'0' + (ex.q_idx as u8 + 1);
-                qhdr[10..14].copy_from_slice(b" OF ");
-                qhdr[14] = b'0' + (q_total as u8);
-                let qhdr_s = core::str::from_utf8(&qhdr[..15]).unwrap_or("QUESTION");
+                let write_u = |mut v: usize, dst: &mut [u8], pos: &mut usize| {
+                    let mut tmp = [0u8; 10];
+                    let mut n = 0usize;
+                    if v == 0 {
+                        tmp[0] = b'0';
+                        n = 1;
+                    } else {
+                        while v > 0 && n < tmp.len() {
+                            tmp[n] = b'0' + (v % 10) as u8;
+                            v /= 10;
+                            n += 1;
+                        }
+                    }
+                    while n > 0 && *pos < dst.len() {
+                        n -= 1;
+                        dst[*pos] = tmp[n];
+                        *pos += 1;
+                    }
+                };
+                let mut qhdr = [0u8; 28];
+                let mut hp = 0usize;
+                for &b in b"QUESTION " { qhdr[hp] = b; hp += 1; }
+                write_u(ex.q_idx + 1, &mut qhdr, &mut hp);
+                for &b in b" OF " { qhdr[hp] = b; hp += 1; }
+                write_u(q_total, &mut qhdr, &mut hp);
+                let qhdr_s = core::str::from_utf8(&qhdr[..hp]).unwrap_or("QUESTION");
                 font::draw_text(&mut srf, left_x + 24, body_y + 18, qhdr_s, 0x38_BD_F8);
                 let src_lbl = if is_live_q { "LIVE PAPER" } else { "DEMO PAPER" };
                 let src_col = if is_live_q { 0x34_D3_99 } else { 0x64_74_8B };
@@ -535,10 +555,47 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             fill_round_rect_aa(&mut srf, side_x, body_y, side_w, 1, 0, 0x33_41_55, 190);
             font::draw_text(&mut srf, side_x + 18, body_y + 18, "QUESTION PALETTE", 0x94_A3_B8);
 
-            let tile_gap = 6isize;
-            let tile_w = ((side_w - 36 - tile_gap * (q_total.saturating_sub(1) as isize)) / (q_total.max(1) as isize)).max(32);
-            for qi in 0..q_total {
-                let qx = side_x + 18 + (qi as isize) * (tile_w + tile_gap);
+            let fmt_dec = |mut v: usize, dst: &mut [u8], pos: &mut usize| {
+                let mut tmp = [0u8; 10];
+                let mut n = 0usize;
+                if v == 0 {
+                    tmp[0] = b'0';
+                    n = 1;
+                } else {
+                    while v > 0 && n < tmp.len() {
+                        tmp[n] = b'0' + (v % 10) as u8;
+                        v /= 10;
+                        n += 1;
+                    }
+                }
+                while n > 0 && *pos < dst.len() {
+                    n -= 1;
+                    dst[*pos] = tmp[n];
+                    *pos += 1;
+                }
+            };
+            let cta_y = body_y + body_h - 54;
+            let pal_cols = 5usize;
+            let pal_rows_max = 8usize;
+            let pal_per_page = pal_cols * pal_rows_max;
+            let total_pages = q_total.max(1).div_ceil(pal_per_page);
+            let cur_page = (ex.q_idx / pal_per_page).min(total_pages.saturating_sub(1));
+            let page_start = cur_page * pal_per_page;
+            let page_end = (page_start + pal_per_page).min(q_total);
+            let page_count = page_end.saturating_sub(page_start);
+            let use_cols = if q_total <= 4 { q_total.max(1) } else { pal_cols };
+            let grid_rows = page_count.max(1).div_ceil(use_cols);
+            let tile_gap = 5isize;
+            let row_gap = 5isize;
+            let tile_h = if q_total <= 9 { 36isize } else { 28isize };
+            let tile_w = ((side_w - 36 - tile_gap * (use_cols.saturating_sub(1) as isize)) / (use_cols as isize)).max(30);
+
+            for local_i in 0..page_count {
+                let qi = page_start + local_i;
+                let col = local_i % use_cols;
+                let row = local_i / use_cols;
+                let qx = side_x + 18 + (col as isize) * (tile_w + tile_gap);
+                let qy = body_y + 46 + (row as isize) * (tile_h + row_gap);
                 let q_bg = if qi == ex.q_idx {
                     0x02_84_C7
                 } else if ex.review[qi] {
@@ -548,39 +605,67 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 } else {
                     0x1E_29_3B
                 };
-                let q_lbl = match qi { 0 => "Q1", 1 => "Q2", 2 => "Q3", _ => "Q4" };
-                fill_round_rect_aa(&mut srf, qx, body_y + 48, tile_w, 38, 7, q_bg, 240);
+                let mut lbuf = [0u8; 6];
+                let mut lp = 0usize;
+                if q_total <= 9 {
+                    lbuf[lp] = b'Q';
+                    lp += 1;
+                }
+                fmt_dec(qi + 1, &mut lbuf, &mut lp);
+                let q_lbl = core::str::from_utf8(&lbuf[..lp]).unwrap_or("?");
+                fill_round_rect_aa(&mut srf, qx, qy, tile_w, tile_h, 6, q_bg, 240);
                 let qlw = font::measure_text(q_lbl) as isize;
-                font::draw_text(&mut srf, qx + (tile_w - qlw) / 2, body_y + 58, q_lbl, 0xF8_FA_FC);
+                font::draw_text(&mut srf, qx + (tile_w - qlw) / 2, qy + (tile_h - 14) / 2, q_lbl, 0xF8_FA_FC);
             }
 
-            let pby = body_y + 108;
+            let mut after_grid_y = body_y + 46 + (grid_rows as isize) * (tile_h + row_gap) + 4;
+            if total_pages > 1 {
+                let mut pg_buf = [0u8; 28];
+                let mut gp = 0usize;
+                for &b in b"PG " { pg_buf[gp] = b; gp += 1; }
+                fmt_dec(cur_page + 1, &mut pg_buf, &mut gp);
+                pg_buf[gp] = b'/'; gp += 1;
+                fmt_dec(total_pages, &mut pg_buf, &mut gp);
+                for &b in b"  (" { pg_buf[gp] = b; gp += 1; }
+                fmt_dec(page_start + 1, &mut pg_buf, &mut gp);
+                pg_buf[gp] = b'-'; gp += 1;
+                fmt_dec(page_end, &mut pg_buf, &mut gp);
+                pg_buf[gp] = b')'; gp += 1;
+                let pg_s = core::str::from_utf8(&pg_buf[..gp]).unwrap_or("PG");
+                font::draw_text(&mut srf, side_x + 18, after_grid_y, pg_s, 0x94_A3_B8);
+                after_grid_y += 22;
+            }
+
+            let pby = after_grid_y + 8;
             let pb_w = side_w - 36;
             let pb_fill = (pb_w * (answered as isize)) / (q_total.max(1) as isize);
             fill_round_rect_aa(&mut srf, side_x + 18, pby, pb_w, 10, 5, 0x1E_29_3B, 235);
             if pb_fill > 0 {
                 fill_round_rect_aa(&mut srf, side_x + 18, pby, pb_fill.max(10), 10, 5, 0x34_D3_99, 245);
             }
-            let mut pbuf2 = [b' '; 14];
-            pbuf2[0] = b'0' + (answered as u8);
-            pbuf2[1] = b' ';
-            pbuf2[2] = b'/';
-            pbuf2[3] = b' ';
-            pbuf2[4] = b'0' + (q_total as u8);
-            pbuf2[5..14].copy_from_slice(b" ANSWERED");
-            font::draw_text(&mut srf, side_x + 18, pby + 18, core::str::from_utf8(&pbuf2).unwrap_or("0 / 3 ANSWERED"), 0xCB_D5_E1);
+            let mut pbuf2 = [0u8; 28];
+            let mut pp = 0usize;
+            fmt_dec(answered, &mut pbuf2, &mut pp);
+            for &b in b" / " { pbuf2[pp] = b; pp += 1; }
+            fmt_dec(q_total, &mut pbuf2, &mut pp);
+            for &b in b" ANSWERED" { pbuf2[pp] = b; pp += 1; }
+            font::draw_text(&mut srf, side_x + 18, pby + 18, core::str::from_utf8(&pbuf2[..pp]).unwrap_or("0 / 0 ANSWERED"), 0xCB_D5_E1);
 
-            let leg_y = body_y + 166;
-            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 4, 10, 10, 5, 0x05_96_69, 240);
-            font::draw_text(&mut srf, side_x + 36, leg_y, "Answered", 0x94_A3_B8);
-            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 28, 10, 10, 5, 0x02_84_C7, 240);
-            font::draw_text(&mut srf, side_x + 36, leg_y + 24, "Current", 0x94_A3_B8);
-            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 52, 10, 10, 5, 0xD9_77_06, 240);
-            font::draw_text(&mut srf, side_x + 36, leg_y + 48, "Review (R)", 0x94_A3_B8);
-            fill_round_rect_aa(&mut srf, side_x + 18, leg_y + 76, 10, 10, 5, 0x1E_29_3B, 240);
-            font::draw_text(&mut srf, side_x + 36, leg_y + 72, "Not Visited", 0x94_A3_B8);
+            let leg_y = pby + 48;
+            let leg_items = [
+                (0x05_96_69u32, "Answered"),
+                (0x02_84_C7u32, "Current"),
+                (0xD9_77_06u32, "Review (R)"),
+                (0x1E_29_3Bu32, "Not Visited"),
+            ];
+            for (li, (col, lbl)) in leg_items.iter().enumerate() {
+                let ly_row = leg_y + (li as isize) * 24;
+                if ly_row + 18 < cta_y {
+                    fill_round_rect_aa(&mut srf, side_x + 18, ly_row + 4, 10, 10, 5, *col, 240);
+                    font::draw_text(&mut srf, side_x + 36, ly_row, lbl, 0x94_A3_B8);
+                }
+            }
 
-            let cta_y = body_y + body_h - 54;
             let sub_bg = if ex.submitted { 0x06_4E_3B } else { 0x05_96_69 };
             let sub_fg = if ex.submitted { 0x34_D3_99 } else { 0xF8_FA_FC };
             let sub_lbl = if ex.submitted { "RECEIPT LOCKED" } else { "SUBMIT EXAM" };
