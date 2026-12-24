@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod crypto;
+
 pub const OS_NAME: &str = "Traksha OS";
 pub const KERNEL_CODENAME: &str = "TSOS";
 pub const DEVELOPER: &str = "Tattvashila Labs";
