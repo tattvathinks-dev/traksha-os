@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+(pkill -f exam_server.py 2>/dev/null || true)
+rm -f tools/exam_submissions.jsonl /tmp/tsos_ci_srv.log /tmp/tsos_ci_qemu.log
+python3 -u tools/exam_server.py > /tmp/tsos_ci_srv.log 2>&1 &
+SRV_PID=$!
+trap 'kill $SRV_PID 2>/dev/null || true' EXIT
+sleep 1
+
+(sleep 3; printf 'exam id CI-2026\r\n'; sleep 1; printf 'exam lock 10.0.2.2\r\n'; sleep 1; printf 'exam fetch\r\n'; sleep 1; printf 'exam ans B\r\n'; sleep 1; printf 'exam upload\r\n'; sleep 2) | \
+  timeout 20 qemu-system-x86_64 -m 512M -cdrom tsos.iso -display none -serial stdio -monitor none > /tmp/tsos_ci_qemu.log 2>&1 || true
+
+EXPECTED="8f99675dfa5e6411"
+grep -q "BODY_SHA256=${EXPECTED}" /tmp/tsos_ci_qemu.log || { echo "FAIL: kernel BODY_SHA256 mismatch"; cat /tmp/tsos_ci_qemu.log; exit 1; }
+grep -q "ACCEPTED_LIVE" /tmp/tsos_ci_qemu.log || { echo "FAIL: upload not accepted"; cat /tmp/tsos_ci_qemu.log; exit 1; }
+curl -sf http://127.0.0.1:8080/admin | grep -q "VERIFIED" || { echo "FAIL: /admin missing VERIFIED badge"; exit 1; }
+curl -sf http://127.0.0.1:8080/export.csv | grep -q "CI-2026,200,PASS (1/1),${EXPECTED}" || { echo "FAIL: /export.csv mismatch"; exit 1; }
+echo "PASS: Exam Vault E2E CI (SHA-256=${EXPECTED}, ACCEPTED_LIVE, /admin VERIFIED, /export.csv OK)"

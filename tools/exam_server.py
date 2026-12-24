@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-Traksha OS (TSOS) — Exam Vault Proctor Server v25.0.0
+Traksha OS (TSOS) — Exam Vault Proctor Server (v25.1.0 Compatible)
 Developed by Tattvashila Labs
-Zero external dependencies. Serves /paper, /submit, and /admin.
+Zero external dependencies. Serves /exam.txt, /paper, /submit, /admin, and /export.csv.
 """
+import csv
 import datetime
 import hashlib
 import html
+import io
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -36,6 +38,7 @@ LIVE_PAPER = (
     "D) SHA-1\n"
 )
 
+EXPECTED_PAPER_HASH = hashlib.sha256(LIVE_PAPER.encode("utf-8")).hexdigest()[:16]
 ANSWER_KEY = {"Q1": "B", "Q2": "B", "Q3": "B"}
 SUBMISSIONS = []
 
@@ -48,6 +51,19 @@ def score_answer(ans_raw: str) -> str:
         hits = sum(1 for k, v in zip(("Q1", "Q2", "Q3"), s) if ANSWER_KEY[k] == v)
         return f"{hits}/3"
     return f"RECORDED ({s or 'NONE'})"
+
+
+def compute_integrity(record: dict, seen_ids: set) -> tuple[str, str]:
+    paper = str(record.get("paper", ""))[:16]
+    denies = int(str(record.get("denies", "0")) or "0")
+    cid = str(record.get("id", "UNKNOWN"))
+    if paper != EXPECTED_PAPER_HASH:
+        return ("HASH MISMATCH", "#dc2626")
+    if denies > 0:
+        return (f"TAMPER ({denies})", "#d97706")
+    if cid in seen_ids:
+        return ("DUPLICATE", "#7c3aed")
+    return ("VERIFIED", "#059669")
 
 
 def load_existing_submissions():
@@ -72,10 +88,13 @@ def append_submission(record: dict):
 class ExamHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
-    def _send(self, code: int, body: bytes, content_type: str = "text/plain; charset=utf-8"):
+    def _send(self, code: int, body: bytes, content_type: str = "text/plain; charset=utf-8", extra_headers=None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
@@ -99,29 +118,52 @@ class ExamHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path.startswith("/exam.txt") or parsed.path.startswith("/paper"):
             body = LIVE_PAPER.encode("utf-8")
-            p_hash = hashlib.sha256(body).hexdigest()[:16]
-            print(f"[EXAM-PAPER] served {len(body)} B body_sha256={p_hash}", flush=True)
+            print(f"[EXAM-PAPER] served {len(body)} B body_sha256={EXPECTED_PAPER_HASH}", flush=True)
             self._send(200, body)
             return
         if parsed.path.startswith("/submit"):
             self._handle_submit(parse_qs(parsed.query))
             return
+        if parsed.path == "/export.csv":
+            out = io.StringIO()
+            w = csv.writer(out)
+            w.writerow(["ts", "id", "ans", "score", "paper_hash", "receipt_sha256", "denies", "integrity"])
+            seen = set()
+            for s in SUBMISSIONS:
+                badge, _ = compute_integrity(s, seen)
+                seen.add(str(s.get("id", "UNKNOWN")))
+                w.writerow([s.get("ts", ""), s.get("id", ""), s.get("ans", ""), s.get("score", ""),
+                            s.get("paper", ""), s.get("sha256", ""), s.get("denies", "0"), badge])
+            self._send(
+                200,
+                out.getvalue().encode("utf-8"),
+                "text/csv; charset=utf-8",
+                {"Content-Disposition": 'attachment; filename="traksha_exam_results.csv"'},
+            )
+            return
         if parsed.path in ("/admin", "/"):
+            seen = set()
+            computed = []
+            for s in SUBMISSIONS:
+                badge, color = compute_integrity(s, seen)
+                seen.add(str(s.get("id", "UNKNOWN")))
+                computed.append((s, badge, color))
             rows = ""
-            for s in reversed(SUBMISSIONS[-100:]):
+            for s, badge, color in reversed(computed[-100:]):
                 rows += (
                     "<tr>"
                     f"<td>{html.escape(str(s.get('ts', '')))}</td>"
                     f"<td><b>{html.escape(str(s.get('id', '')))}</b></td>"
                     f"<td>{html.escape(str(s.get('ans', '')))}</td>"
                     f"<td>{html.escape(str(s.get('score', '')))}</td>"
+                    f"<td><span class='badge' style='background:{color}'>{html.escape(badge)}</span></td>"
                     f"<td><code>{html.escape(str(s.get('paper', ''))[:16])}</code></td>"
                     f"<td><code>{html.escape(str(s.get('sha256', ''))[:16])}</code></td>"
                     f"<td>{html.escape(str(s.get('denies', '0')))}</td>"
                     "</tr>"
                 )
             if not rows:
-                rows = "<tr><td colspan='7'>No submissions yet.</td></tr>"
+                rows = "<tr><td colspan='8'>No submissions yet.</td></tr>"
             page = f"""<!doctype html>
 <html lang="en">
 <head>
@@ -129,19 +171,25 @@ class ExamHandler(BaseHTTPRequestHandler):
 <title>Traksha OS — Proctor Admin Console</title>
 <style>
   body {{ font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 24px; }}
-  h1 {{ font-size: 20px; margin-bottom: 4px; }}
+  .hdr {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }}
+  h1 {{ font-size: 20px; margin: 0; }}
+  .btn {{ background: #0284c7; color: #fff; text-decoration: none; padding: 8px 14px; border-radius: 6px; font-size: 13px; }}
   .sub {{ color: #94a3b8; font-size: 13px; margin-bottom: 18px; }}
   table {{ width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 8px; overflow: hidden; }}
   th, td {{ padding: 10px 12px; border-bottom: 1px solid #334155; text-align: left; font-size: 13px; }}
   th {{ background: #0b1220; color: #38bdf8; }}
+  .badge {{ padding: 2px 8px; border-radius: 999px; color: #fff; font-size: 11px; font-weight: 600; }}
   code {{ color: #a7f3d0; }}
 </style>
 </head>
 <body>
-  <h1>Traksha OS (TSOS) — Exam Vault Proctor Console</h1>
-  <div class="sub">Developed by Tattvashila Labs | v25.0.0 | Total Submissions: {len(SUBMISSIONS)} | Auto-refresh: 3s</div>
+  <div class="hdr">
+    <h1>Traksha OS (TSOS) — Exam Vault Proctor Console</h1>
+    <a class="btn" href="/export.csv">Export CSV</a>
+  </div>
+  <div class="sub">Developed by Tattvashila Labs | Expected Paper SHA-256: <code>{EXPECTED_PAPER_HASH}</code> | Total Submissions: {len(SUBMISSIONS)} | Auto-refresh: 3s</div>
   <table>
-    <thead><tr><th>Timestamp (UTC)</th><th>Candidate ID</th><th>Answer</th><th>Score</th><th>Paper Hash</th><th>Receipt SHA-256</th><th>Denies</th></tr></thead>
+    <thead><tr><th>Timestamp (UTC)</th><th>Candidate ID</th><th>Answer</th><th>Score</th><th>Integrity</th><th>Paper Hash</th><th>Receipt SHA-256</th><th>Denies</th></tr></thead>
     <tbody>{rows}</tbody>
   </table>
 </body>
@@ -165,5 +213,5 @@ class ExamHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     load_existing_submissions()
-    print(f"[PROCTOR] Traksha OS Exam Server v25.0.0 listening on http://{HOST}:{PORT}/admin", flush=True)
+    print(f"[PROCTOR] Traksha OS Exam Server listening on http://{HOST}:{PORT}/admin (paper_sha256={EXPECTED_PAPER_HASH})", flush=True)
     HTTPServer((HOST, PORT), ExamHandler).serve_forever()
