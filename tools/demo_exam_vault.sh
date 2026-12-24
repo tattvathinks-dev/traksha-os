@@ -7,7 +7,7 @@ SRV_PID=$!
 trap 'kill $SRV_PID 2>/dev/null || true' EXIT
 sleep 1
 echo "========================================================"
-echo "Traksha OS (TSOS) v32.0.0 — Exam Vault Live Demo"
+echo "Traksha OS (TSOS) v32.1.0 — Exam Vault Live Demo"
 echo "Proctor Console : http://localhost:8080/admin"
 echo "CSV Export      : http://localhost:8080/export.csv"
 echo "Inside OS       : exam id TSOS-2026 | exam lock 10.0.2.2"

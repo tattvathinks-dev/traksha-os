@@ -133,6 +133,15 @@ fn draw_cursor(surf: &mut Surface<'_>, x: isize, y: isize) {
 /// Render the clean modern OS Desktop Surface into a linear 32-bpp framebuffer in bands.
 static KIOSK_SKIP_BACKDROP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 static APP_SKIP_BACKDROP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static SUBMIT_ARMED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+pub fn is_submit_armed() -> bool {
+    SUBMIT_ARMED.load(AOrd::Relaxed)
+}
+
+pub fn set_submit_armed(v: bool) {
+    SUBMIT_ARMED.store(v, AOrd::Relaxed);
+}
 
 /// Flicker-free Kiosk repaint: skips clearing the 1920x1080 backdrop when Kiosk is already visible.
 pub unsafe fn render_kiosk_fast(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &DashboardState) {
@@ -222,7 +231,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v32.0.0";
+    let status_right = "x86_64  |  v32.1.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -584,7 +593,14 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             } else {
                 "[1-4/A-D] Ans  |  [R] Review  |  [P/N/Tab] Prev/Next  |  [S/Enter] Submit"
             };
-            font::draw_text(&mut srf, lx + 24, ly + wh - 29, ftr_txt, if ex.submitted { 0x6E_E7_B7 } else { 0x94_A3_B8 });
+            let (ftr_disp, ftr_col) = if ex.submitted {
+                (ftr_txt, 0x6E_E7_B7)
+            } else if is_submit_armed() {
+                ("CONFIRM: Press [S/Enter] again to SUBMIT  |  Any other key to Cancel", 0xFB_BF_24)
+            } else {
+                (ftr_txt, 0x94_A3_B8)
+            };
+            font::draw_text(&mut srf, lx + 24, ly + wh - 29, ftr_disp, ftr_col);
         } else { match active {
             crate::wm::AppId::System => {
                 font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
@@ -1418,12 +1434,12 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
     if ex.submitted {
         return false;
     }
-    let ww = KIOSK_HDR_WW.load(AOrd::Relaxed);
+    let (wx_u, wy_u, ww, _wh_u) = desktop_win_rect(w, h);
     if ww < 400 || ww > MAX_W {
         return false;
     }
-    let lx = KIOSK_HDR_LX.load(AOrd::Relaxed) as isize;
-    let ly = KIOSK_HDR_LY.load(AOrd::Relaxed) as isize;
+    let lx = wx_u as isize;
+    let ly = wy_u as isize;
     let strip_y = (ly + 53).max(0) as usize;
     let strip_h = 24usize;
     if strip_y + strip_h > h || (lx as usize) + ww > w {
