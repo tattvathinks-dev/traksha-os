@@ -344,6 +344,15 @@ impl FbConsole {
         true
     }
 
+    pub fn redraw_app_fast(&mut self) -> bool {
+        if !LAST_DASH_VALID.load(core::sync::atomic::Ordering::Acquire) {
+            return false;
+        }
+                let snap = unsafe { LAST_DASH };
+        unsafe { crate::desktop::render_app_fast(self.base as *mut u32, self.width, self.height, self.pitch, &snap) };
+        true
+    }
+
     pub fn render_dashboard(&mut self, s: &DashboardState) {
         unsafe { LAST_DASH = *s; }
         LAST_DASH_VALID.store(true, core::sync::atomic::Ordering::Release);

@@ -132,6 +132,7 @@ fn draw_cursor(surf: &mut Surface<'_>, x: isize, y: isize) {
 
 /// Render the clean modern OS Desktop Surface into a linear 32-bpp framebuffer in bands.
 static KIOSK_SKIP_BACKDROP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static APP_SKIP_BACKDROP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// Flicker-free Kiosk repaint: skips clearing the 1920x1080 backdrop when Kiosk is already visible.
 pub unsafe fn render_kiosk_fast(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &DashboardState) {
@@ -140,12 +141,19 @@ pub unsafe fn render_kiosk_fast(fb: *mut u32, w: usize, h: usize, pitch_bytes: u
     KIOSK_SKIP_BACKDROP.store(false, AOrd::Release);
 }
 
+/// Reusable zero-flicker redraw for interactive apps (Calc, Notes, future apps).
+pub unsafe fn render_app_fast(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &DashboardState) {
+    APP_SKIP_BACKDROP.store(true, AOrd::Release);
+    render(fb, w, h, pitch_bytes, s);
+    APP_SKIP_BACKDROP.store(false, AOrd::Release);
+}
+
 pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &DashboardState) {
     let stride = pitch_bytes / 4;
     let cw = w.min(MAX_W);
 
     // 1. Calm twilight vertical gradient backdrop (skipped during flicker-free Kiosk redraw)
-    let skip_bg = KIOSK_SKIP_BACKDROP.load(AOrd::Acquire) && crate::vault::is_kiosk_active();
+    let skip_bg = (KIOSK_SKIP_BACKDROP.load(AOrd::Acquire) && crate::vault::is_kiosk_active()) || APP_SKIP_BACKDROP.load(AOrd::Acquire);
     if !skip_bg {
     for y in 0..h {
         let t = y as u32;
@@ -770,7 +778,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx, ly + 56, "Calculator", 0xF8_FA_FC);
                 let pad_x = lx + 24;
                 let disp_w = win_w as isize - 48;
-                fill_round_rect_aa(&mut srf, pad_x, ly + 84, disp_w, 52, 8, 0x02_06_17, 235);
+                fill_round_rect_aa(&mut srf, pad_x, ly + 84, disp_w, 52, 8, 0x02_06_17, 255);
                 fill_round_rect_aa(&mut srf, pad_x, ly + 84, disp_w, 1, 0, 0x33_41_55, 220);
                 let mut dbuf = [0u8; 24];
                 let dtxt = crate::calc::format_display(&mut dbuf);
@@ -820,7 +828,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let ed_y = ly + 84;
                 let ed_w = win_w as isize - 48;
                 let ed_h = win_h as isize - 122;
-                fill_round_rect_aa(&mut srf, ed_x, ed_y, ed_w, ed_h, 8, 0x02_06_17, 235);
+                fill_round_rect_aa(&mut srf, ed_x, ed_y, ed_w, ed_h, 8, 0x02_06_17, 255);
                 fill_round_rect_aa(&mut srf, ed_x, ed_y, 38, ed_h, 8, 0x0F_17_2A, 220);
 
                 let mut tbuf = [0u8; crate::notes::MAX_NOTES_BYTES];

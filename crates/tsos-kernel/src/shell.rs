@@ -49,12 +49,13 @@ fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8, last_
             crate::wm::move_cursor(tp.dx as isize, tp.dy as isize, scr_w, scr_h);
             if clicked {
                 let (cx, cy) = crate::wm::cursor_pos();
+                let mut fast_only = false;
                 if !crate::vault::is_kiosk_active() || !crate::desktop::kiosk_click_at(scr_w, scr_h, cx, cy) {
-                    if !crate::desktop::calc_click_at(scr_w, scr_h, cx, cy) { let _ = crate::wm::click_at_cursor(scr_w, scr_h); }
+                    if crate::desktop::calc_click_at(scr_w, scr_h, cx, cy) { fast_only = true; } else { let _ = crate::wm::click_at_cursor(scr_w, scr_h); }
                 }
-            }
-            if let Some(f) = fb.as_deref_mut() {
-                let _ = f.redraw_desktop();
+                if let Some(f) = fb.as_deref_mut() {
+                    if fast_only { let _ = f.redraw_app_fast(); } else { let _ = f.redraw_desktop(); }
+                }
             }
         }
         let now_dt = rtc::now_utc();
@@ -144,14 +145,14 @@ pub fn run_shell(
             let in_calc = crate::wm::active_app() == crate::wm::AppId::Calc;
             if !from_serial && in_calc && crate::calc::handle_key(b) {
                 if let Some(f) = fb.as_deref_mut() {
-                    let _ = f.redraw_desktop();
+                    let _ = f.redraw_app_fast();
                 }
                 continue;
             }
             let in_notes = crate::wm::active_app() == crate::wm::AppId::Notes;
             if !from_serial && in_notes && crate::notes::handle_key(b) {
                 if let Some(f) = fb.as_deref_mut() {
-                    let _ = f.redraw_desktop();
+                    let _ = f.redraw_app_fast();
                 }
                 continue;
             }
