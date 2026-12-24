@@ -678,8 +678,14 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx + 394, ly + 201, fc_str, 0xCB_D5_E1);
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 236, win_w as isize - 48, 28, 6, 0x06_4E_3B, 140);
-                font::draw_text(&mut srf, tx + 6, ly + 241, "PC Hard Drive Protected  |  Read-Only Safe Mode", 0x6E_E7_B7);
-                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Press 5 for Exam Vault  |  1-4 Switch Views", 0x64_74_8B);
+                let mut nbuf = [0u8; 16];
+                let nch = write_u32_buf(crate::notes::char_count(), &mut nbuf);
+                let nst = if crate::notes::is_saved() { "notes.txt SAVED" } else { "notes.txt EDIT" };
+                font::draw_text(&mut srf, tx + 6, ly + 241, "PC Hard Drive Protected  |  ", 0x6E_E7_B7);
+                font::draw_text(&mut srf, tx + 248, ly + 241, nst, 0xFB_BF_24);
+                font::draw_text(&mut srf, tx + 382, ly + 241, nch, 0xE2_E8_F0);
+                font::draw_text(&mut srf, tx + 412, ly + 241, "B", 0x94_A3_B8);
+                font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "5 Exam  |  6 Calc  |  7 Notes  |  1-4 Switch Views", 0x64_74_8B);
             }
             crate::wm::AppId::Terminal => {
                 if sy == 0 {
@@ -883,7 +889,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         sy += sh;
     }
 
-    // 4. Floating Bottom Dock (4 clean app icons: Files, Terminal, System, Settings)
+    // 4. Floating Bottom Dock (6 real interactive apps matching wm.rs::dock_hit_test)
     if !is_kiosk {
     let dock_w = 340usize.min(cw.saturating_sub(32));
     let dock_h = 72usize;
@@ -901,21 +907,28 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let mut dk = Surface::new(dw, dock_h, &mut dock_buf[..dw * dock_h]);
     fill_round_rect_aa(&mut dk, 0, 0, dw as isize, dock_h as isize, 18, 0x0F_17_2A, 195);
     fill_round_rect_aa(&mut dk, 18, 1, dw as isize - 36, 1, 0, 0xFF_FF_FF, 30);
-    let labels = ["Files", "Terminal", "System", "Settings"];
-    let colors = [0x38_BD_F8u32, 0x34_D3_99u32, 0xF5_9E_0Bu32, 0x94_A3_B8u32];
-    let step = dw / 4;
-    for i in 0..4 {
-        let ix = (i * step + (step - 30) / 2) as isize;
-        let is_act = i == crate::wm::active_app().index();
-        crate::wm::init_cursor_if_unset(cw / 2 + 140, h / 2 + 25, cw, h);
+    let labels = ["Files", "Term", "Sys", "Set", "Calc", "Notes"];
+    let colors = [
+        0x38_BD_F8u32,
+        0x34_D3_99u32,
+        0xF5_9E_0Bu32,
+        0x94_A3_B8u32,
+        0xA7_8B_FAu32,
+        0xFB_71_85u32,
+    ];
+    let step = (dw / crate::wm::APP_COUNT).max(1);
+    crate::wm::init_cursor_if_unset(cw / 2 + 140, h / 2 + 25, cw, h);
     let (hx, hy) = crate::wm::cursor_pos();
+    for i in 0..crate::wm::APP_COUNT {
+        let ix = (i * step + (step.saturating_sub(30)) / 2) as isize;
+        let is_act = i == crate::wm::active_app().index();
         let is_hov = crate::wm::dock_hit_test(hx, hy, cw, h).map(|a| a.index()) == Some(i);
         if is_act {
             fill_round_rect_aa(&mut dk, ix - 4, 6, 38, 38, 11, colors[i], 68);
         } else if is_hov {
             fill_round_rect_aa(&mut dk, ix - 3, 7, 36, 36, 10, 0xFF_FF_FF, 38);
         }
-        fill_round_rect_aa(&mut dk, ix, 10, 30, 30, 8, colors[i], if is_act { 242 } else { 140 });
+        fill_round_rect_aa(&mut dk, ix, 10, 30, 30, 8, colors[i], if is_act { 242 } else { 145 });
         match i {
             // Files: crisp Folder glyph
             0 => {
@@ -937,16 +950,32 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut dk, ix + 19, 17, 4, 15, 1, 0x0F_17_2A, 240);
             }
             // Settings: dual slider toggles
-            _ => {
+            3 => {
                 fill_round_rect_aa(&mut dk, ix + 6, 20, 18, 2, 1, 0x0F_17_2A, 215);
                 fill_circle_aa(&mut dk, ix + 19, 21, 3, 0xF8_FA_FC, 255);
                 fill_round_rect_aa(&mut dk, ix + 6, 28, 18, 2, 1, 0x0F_17_2A, 215);
                 fill_circle_aa(&mut dk, ix + 11, 29, 3, 0xF8_FA_FC, 255);
             }
+            // Calc: mini OLED display + 2x2 keypad dots
+            4 => {
+                fill_round_rect_aa(&mut dk, ix + 6, 14, 18, 22, 3, 0x0F_17_2A, 225);
+                fill_round_rect_aa(&mut dk, ix + 8, 17, 14, 5, 1, 0xE0_E7_FF, 220);
+                fill_round_rect_aa(&mut dk, ix + 9, 25, 4, 3, 1, 0xC4_B5_FD, 240);
+                fill_round_rect_aa(&mut dk, ix + 17, 25, 4, 3, 1, 0xFB_BF_24, 240);
+                fill_round_rect_aa(&mut dk, ix + 9, 30, 4, 3, 1, 0xC4_B5_FD, 240);
+                fill_round_rect_aa(&mut dk, ix + 17, 30, 4, 3, 1, 0x34_D3_99, 240);
+            }
+            // Notes: clean document sheet with ruled lines
+            _ => {
+                fill_round_rect_aa(&mut dk, ix + 7, 14, 16, 22, 3, 0x0F_17_2A, 220);
+                fill_round_rect_aa(&mut dk, ix + 10, 19, 10, 2, 1, 0xFE_CD_D3, 240);
+                fill_round_rect_aa(&mut dk, ix + 10, 24, 10, 2, 1, 0xFE_CD_D3, 215);
+                fill_round_rect_aa(&mut dk, ix + 10, 29, 7, 2, 1, 0xFB_71_85, 240);
+            }
         }
         let lw = font::measure_text(labels[i]) as isize;
         font::draw_text(&mut dk, (i * step) as isize + (step as isize - lw) / 2, 42, labels[i], 0xCB_D5_E1);
-        if i == crate::wm::active_app().index() {
+        if is_act {
             fill_circle_aa(&mut dk, (i * step + step / 2) as isize, 66, 2, 0xF5_9E_0B, 255);
         }
     }
