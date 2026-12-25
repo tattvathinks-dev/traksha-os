@@ -1,0 +1,111 @@
+{
+  "exam_id": "TSOS-DEMO-2027",
+  "exam_name": "National Science Aptitude CBT (Original Sample)",
+  "unlock_utc": "2027-05-02T08:30:00Z",
+  "duration_secs": 10800,
+  "marking": {"correct": 4, "wrong": -1, "unattempted": 0},
+  "questions": [
+    {
+      "id": "PHY-01",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "A particle starts from rest with uniform acceleration 4 m/s^2. What distance does it cover during the 3rd second?",
+      "options": {"A": "10 m", "B": "12 m", "C": "18 m", "D": "6 m"},
+      "correct": "A"
+    },
+    {
+      "id": "PHY-02",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "Assertion (A): In an isolated system, total linear momentum remains conserved even during an inelastic collision.\nReason (R): Internal forces between colliding bodies cancel in action-reaction pairs.",
+      "options": {
+        "A": "Both A and R are true and R is the correct explanation of A",
+        "B": "Both A and R are true but R is not the correct explanation of A",
+        "C": "A is true but R is false",
+        "D": "A is false but R is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "CHM-01",
+      "section": "Chemistry",
+      "archetype": "Direct Numerical",
+      "shuffle_options": true,
+      "prompt": "What is the pH of a 0.001 M aqueous solution of a strong monoprotic acid at 298 K?",
+      "options": {"A": "1", "B": "2", "C": "3", "D": "4"},
+      "correct": "C"
+    },
+    {
+      "id": "CHM-02",
+      "section": "Chemistry",
+      "archetype": "Statement I-II",
+      "shuffle_options": false,
+      "prompt": "Statement I: Increasing temperature generally decreases the solubility of a gas in a liquid.\nStatement II: Dissolution of most gases in liquids is an exothermic process.",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "CHM-03",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "Match List-I (Species) with List-II (Shape):\n(a) BF3  (i) Linear\n(b) CO2  (ii) Trigonal planar\n(c) CH4  (iii) Bent\n(d) SO2  (iv) Tetrahedral",
+      "options": {
+        "A": "(a)-(ii), (b)-(i), (c)-(iv), (d)-(iii)",
+        "B": "(a)-(i), (b)-(ii), (c)-(iii), (d)-(iv)",
+        "C": "(a)-(ii), (b)-(iv), (c)-(i), (d)-(iii)",
+        "D": "(a)-(iv), (b)-(i), (c)-(ii), (d)-(iii)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "BIO-01",
+      "section": "Biology",
+      "archetype": "Statement I-II",
+      "shuffle_options": false,
+      "prompt": "Statement I: Mitochondria contain their own circular DNA and 70S ribosomes.\nStatement II: Mitochondria are completely independent of nuclear gene products.",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "C"
+    },
+    {
+      "id": "BIO-02",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "Assertion (A): Xylem transport of water is largely unidirectional from roots to leaves.\nReason (R): Transpiration pull creates negative pressure in the leaf mesophyll.",
+      "options": {
+        "A": "Both A and R are true and R is the correct explanation of A",
+        "B": "Both A and R are true but R is not the correct explanation of A",
+        "C": "A is true but R is false",
+        "D": "A is false but R is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "BIO-03",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "Match List-I (Organelle) with List-II (Primary Role):\n(a) Golgi apparatus  (i) Lipid synthesis\n(b) Lysosome  (ii) Protein packaging\n(c) Smooth ER  (iii) Intracellular digestion\n(d) Ribosome  (iv) Polypeptide synthesis",
+      "options": {
+        "A": "(a)-(ii), (b)-(iii), (c)-(i), (d)-(iv)",
+        "B": "(a)-(iii), (b)-(ii), (c)-(iv), (d)-(i)",
+        "C": "(a)-(ii), (b)-(i), (c)-(iii), (d)-(iv)",
+        "D": "(a)-(iv), (b)-(iii), (c)-(ii), (d)-(i)"
+      },
+      "correct": "A"
+    }
+  ]
+}
