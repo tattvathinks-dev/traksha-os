@@ -2047,6 +2047,145 @@ unsafe fn send_tcp_seg(
 /// # Safety
 /// `enable_rx_tx_dma()` must have succeeded and `mmio_base` must be mapped BAR0.
 #[allow(clippy::too_many_arguments)]
+/// Performs a live TCP + RFC 8446 TLS 1.3 ClientHello/ServerHello handshake
+/// with X25519 ECDHE key agreement directly over Intel e1000 DMA rings.
+/// Returns `Ok((selected_version, cipher_suite))` on success.
+pub unsafe fn tls13_probe_live(
+    mmio_base: usize,
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    src_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    dst_port: u16,
+    sni_host: &str,
+    client_random: &[u8; 32],
+    client_eph_secret: &[u8; 32],
+    mem: &mut crate::memory::AdaptiveMemoryManager,
+    hhdm: u64,
+) -> Result<(u16, u16), &'static str> {
+    let rx_ring_phys = E1000_RX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    let tx_ring_phys = E1000_TX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    if rx_ring_phys == 0 || tx_ring_phys == 0 {
+        return Err("e1000 rings not initialized");
+    }
+    let rx_descs = (rx_ring_phys + hhdm) as *mut E1000RxDesc;
+    let tx_phys = mem.alloc_frame().ok_or("OOM allocating TX frame")?;
+    static E1000_TLS_PORT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(49800);
+    let src_port: u16 = E1000_TLS_PORT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let mut seq: u32 = 0x3000_0001;
+    let mut tx_slot = 0u64;
+    let mut next_tx = || -> u64 {
+        let addr = tx_phys + (tx_slot % 4) * 1024;
+        tx_slot = tx_slot.wrapping_add(1);
+        addr
+    };
+
+    // 1) SYN
+    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, 0, 0x02, &[]);
+    let mut srv_ack: Option<u32> = None;
+    for _ in 0..80_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 { continue; }
+            let len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            if len >= 54 && len <= 2048 {
+                let rx = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, len);
+                if u16::from_be_bytes([rx[12], rx[13]]) == 0x0800 && rx[23] == 6 {
+                    let ihl = ((rx[14] & 0x0F) as usize) * 4;
+                    let toff = 14 + ihl;
+                    if len >= toff + 20 {
+                        let r_sport = u16::from_be_bytes([rx[toff], rx[toff + 1]]);
+                        let r_dport = u16::from_be_bytes([rx[toff + 2], rx[toff + 3]]);
+                        if r_sport == dst_port && r_dport == src_port && (rx[toff + 13] & 0x12) == 0x12 {
+                            let sseq = u32::from_be_bytes([rx[toff + 4], rx[toff + 5], rx[toff + 6], rx[toff + 7]]);
+                            srv_ack = Some(sseq.wrapping_add(1));
+                        }
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+            if srv_ack.is_some() { break; }
+        }
+        if srv_ack.is_some() { break; }
+        core::hint::spin_loop();
+    }
+    let mut ack = srv_ack.ok_or("TCP SYN-ACK timeout")?;
+    seq = seq.wrapping_add(1);
+    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+
+    // 2) Send TLS 1.3 ClientHello (SNI + X25519)
+    let client_pub = tsos_identity::x25519::x25519_public(client_eph_secret);
+    let mut ch_buf = [0u8; 512];
+    let ch_len = tsos_identity::tls13_handshake::encode_client_hello(client_random, &client_pub, sni_host, &mut ch_buf)
+        .ok_or("ClientHello encode failed")?;
+    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x18, &ch_buf[..ch_len]);
+    seq = seq.wrapping_add(ch_len as u32);
+
+    // 3) Receive ServerHello record & derive X25519 KeySchedule
+    let mut sh_buf = [0u8; 1024];
+    let mut sh_len = 0usize;
+    for _ in 0..80_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 { continue; }
+            let len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            let mut done: Option<Result<(u16, u16), &'static str>> = None;
+            if len >= 54 && len <= 2048 {
+                let rx = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, len);
+                if u16::from_be_bytes([rx[12], rx[13]]) == 0x0800 && rx[23] == 6 {
+                    let ihl = ((rx[14] & 0x0F) as usize) * 4;
+                    let ip_len = u16::from_be_bytes([rx[16], rx[17]]) as usize;
+                    let toff = 14 + ihl;
+                    if len >= toff + 20 {
+                        let r_sport = u16::from_be_bytes([rx[toff], rx[toff + 1]]);
+                        let r_dport = u16::from_be_bytes([rx[toff + 2], rx[toff + 3]]);
+                        if r_sport == dst_port && r_dport == src_port {
+                            let hdr_len = ((rx[toff + 12] >> 4) as usize) * 4;
+                            let poff = toff + hdr_len;
+                            let fend = (14 + ip_len).min(len);
+                            if poff < fend {
+                                let chunk = &rx[poff..fend];
+                                let cn = chunk.len().min(sh_buf.len() - sh_len);
+                                sh_buf[sh_len..sh_len + cn].copy_from_slice(&chunk[..cn]);
+                                sh_len += cn;
+                                ack = ack.wrapping_add(chunk.len() as u32);
+                                send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+                                if sh_len >= 5 && sh_buf[0] == 0x16 {
+                                    let rec_len = u16::from_be_bytes([sh_buf[3], sh_buf[4]]) as usize;
+                                    if sh_len >= 5 + rec_len {
+                                        let res = match tsos_identity::tls13_handshake::parse_server_hello(&sh_buf[5..5 + rec_len]) {
+                                            Some(sh) => {
+                                                let shared = tsos_identity::x25519::x25519(client_eph_secret, &sh.server_x25519_pub);
+                                                let _ks = tsos_identity::tls13::KeySchedule::from_ecdhe(&shared);
+                                                Ok((sh.selected_version, sh.cipher_suite))
+                                            }
+                                            None => Err("invalid ServerHello"),
+                                        };
+                                        send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x11, &[]);
+                                        done = Some(res);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+            if let Some(res) = done {
+                return res;
+            }
+        }
+        core::hint::spin_loop();
+    }
+    Err("TLS13 ServerHello timeout")
+}
+
 pub unsafe fn http_get_live(
     mmio_base: usize,
     src_mac: [u8; 6],

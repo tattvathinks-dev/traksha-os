@@ -822,8 +822,41 @@ pub fn run_shell(
                             let _ = writeln!(serial, "DNS failed: {}", e);
                         }
                     }
+                } else if let Some(st) = crate::hal::x86_64::e1000::live_state() {
+                    let domain = if arg.is_empty() { "example.com" } else { arg };
+                    let _ = writeln!(serial, "[TSOS-TLS13] Resolving '{}' (e1000)...", domain);
+                    match unsafe { crate::hal::x86_64::e1000::dns_query_live(st.mmio_base, st.mac, st.gw_mac, st.ip, st.dns, domain, 0x5457, mem, profile.hhdm_offset) } {
+                        Some(ip) => {
+                            if !crate::vault::allow_ip(ip) {
+                                let _ = writeln!(serial, "[VAULT-DENY] Blocked TLS13 probe to {}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]);
+                                continue;
+                            }
+                            let tk = crate::hal::x86_64::timer::ticks();
+                            let mut c_rand = [0xA5u8; 32];
+                            let mut c_sec = [0x5Au8; 32];
+                            let tb = tk.to_le_bytes();
+                            c_rand[..8].copy_from_slice(&tb);
+                            c_sec[..8].copy_from_slice(&tb);
+                            let _ = writeln!(serial, "[TSOS-TLS13] e1000 handshake {}.{}.{}.{}:443 (SNI={})...", ip[0], ip[1], ip[2], ip[3], domain);
+                            match unsafe { crate::hal::x86_64::e1000::tls13_probe_live(st.mmio_base, st.mac, st.gw_mac, st.ip, ip, 443, domain, &c_rand, &c_sec, mem, profile.hhdm_offset) } {
+                                Ok((ver, suite)) => {
+                                    let _ = writeln!(serial, "[TSOS-TLS13] OK ver=0x{:04x} suite=0x{:04x} (e1000 X25519 KeySchedule ready)", ver, suite);
+                                    if let Some(ref mut f) = fb {
+                                        let _ = writeln!(f, "TLS13 OK ver=0x{:04x} suite=0x{:04x}", ver, suite);
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = writeln!(serial, "[TSOS-TLS13] ERR: {}", e);
+                                    if let Some(ref mut f) = fb { let _ = writeln!(f, "TLS13 ERR: {}", e); }
+                                }
+                            }
+                        }
+                        None => {
+                            let _ = writeln!(serial, "[TSOS-TLS13] DNS timeout for '{}'", domain);
+                        }
+                    }
                 } else {
-                    let _ = writeln!(serial, "[TSOS-TLS13] NetDevice required (e1000 raw TLS13 adapter pending).");
+                    let _ = writeln!(serial, "[TSOS-TLS13] No active NIC detected.");
                 }
             }
             "http" => {
