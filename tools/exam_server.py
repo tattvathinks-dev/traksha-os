@@ -19,6 +19,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import parametric_exam
+import tsos_paper_seal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -52,6 +53,9 @@ SUBMISSIONS = []
 EXAM_SEED = "TSOS-2027-S1"
 STUDENT_PAPERS = {}
 STUDENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+SEALED_PKG_PATH = None
+SEAL_MASTER_KEY = None
+SEALED_ANSWER_MAP = {}
 
 
 def render_parametric_paper(paper_obj: dict) -> str:
@@ -65,6 +69,24 @@ def render_parametric_paper(paper_obj: dict) -> str:
 
 
 def get_or_create_student_paper(student_id: str) -> tuple[bytes, str]:
+    if SEALED_PKG_PATH and SEAL_MASTER_KEY is not None:
+        now_utc = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        pool = tsos_paper_seal.open_pkg(SEALED_PKG_PATH, SEAL_MASTER_KEY, now_utc)
+        p = tsos_paper_seal.generate_student_paper(pool, SEAL_MASTER_KEY, student_id)
+        body = render_parametric_paper(p).encode("utf-8")
+        body_sha16 = hashlib.sha256(body).hexdigest()[:16]
+        ans_key = {}
+        for q in p["questions"]:
+            orig_correct = SEALED_ANSWER_MAP.get(q["canonical_id"], "")
+            inv_map = {orig: disp for disp, orig in q["option_map"].items()}
+            ans_key[f"Q{q['qno']}"] = inv_map.get(orig_correct, "")
+        STUDENT_PAPERS[student_id] = {
+            "paper_hash": body_sha16,
+            "canonical_sha256": p["paper_sha256"],
+            "seed_sha16": p["seed_sha16"],
+            "answer_key": ans_key,
+        }
+        return body, body_sha16
     p = parametric_exam.generate_paper(EXAM_SEED, student_id)
     body = render_parametric_paper(p).encode("utf-8")
     body_sha16 = hashlib.sha256(body).hexdigest()[:16]
@@ -206,9 +228,17 @@ class ExamHandler(BaseHTTPRequestHandler):
                 if not STUDENT_ID_RE.fullmatch(sid):
                     self._send(400, b"INVALID_STUDENT_ID\n")
                     return
-                body, body_sha16 = get_or_create_student_paper(sid)
+                try:
+                    body, body_sha16 = get_or_create_student_paper(sid)
+                except PermissionError as exc:
+                    print(f"[EXAM-LOCKED] student={sid} {exc}", flush=True)
+                    self._send(403, f"TIME_LOCK_ACTIVE: {exc}\n".encode("utf-8"))
+                    return
                 print(f"[EXAM-PAPER] student={sid} served {len(body)} B body_sha256={body_sha16}", flush=True)
                 self._send(200, body, extra_headers={"X-Paper-SHA256": body_sha16, "X-Student-ID": sid})
+                return
+            if SEALED_PKG_PATH:
+                self._send(400, b"STUDENT_ID_REQUIRED_FOR_SEALED_MODE\n")
                 return
             body = LIVE_PAPER.encode("utf-8")
             print(f"[EXAM-PAPER] served {len(body)} B body_sha256={EXPECTED_PAPER_HASH}", flush=True)
@@ -321,6 +351,9 @@ if __name__ == "__main__":
     ap.add_argument("--tls-cert", help="Optional PEM certificate for HTTPS")
     ap.add_argument("--tls-key", help="Optional PEM private key for HTTPS")
     ap.add_argument("--seed", default=EXAM_SEED, help="Master seed for parametric per-student exams")
+    ap.add_argument("--sealed-pkg", help="Path to time-locked .tsospkg master pool")
+    ap.add_argument("--seal-key-hex", help="64-hex master key for .tsospkg")
+    ap.add_argument("--answer-key-json", help="Path to server-only *.answer_key.json")
     args = ap.parse_args()
     if args.paper:
         with open(args.paper, "r", encoding="utf-8") as pf:
@@ -332,6 +365,14 @@ if __name__ == "__main__":
             ANSWER_KEY = loaded_key
     PORT = args.port
     EXAM_SEED = args.seed
+    if args.sealed_pkg:
+        if not args.seal_key_hex:
+            raise SystemExit("--seal-key-hex is required with --sealed-pkg")
+        SEALED_PKG_PATH = args.sealed_pkg
+        SEAL_MASTER_KEY = bytes.fromhex(args.seal_key_hex)
+        if args.answer_key_json:
+            with open(args.answer_key_json, "r", encoding="utf-8") as akf:
+                SEALED_ANSWER_MAP = json.load(akf).get("answers", {})
     load_existing_submissions()
     SIGNING_SECRET = args.secret
     httpd = HTTPServer((HOST, PORT), ExamHandler)
