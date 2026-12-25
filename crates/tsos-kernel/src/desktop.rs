@@ -399,18 +399,23 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
             // Left: Brand identity + Lock state pill
             let brand_dot_col = if ex.submitted { 0x34_D3_99 } else { 0x10_B9_81 };
-            fill_circle_aa(&mut srf, lx + 28, ly + 30, 5, brand_dot_col, 255);
-            font::draw_text(&mut srf, lx + 42, ly + 22, "TRAKSHA OS", 0xF8_FA_FC);
-            font::draw_text(&mut srf, lx + 142, ly + 22, "|", 0x47_55_69);
-            font::draw_text(&mut srf, lx + 158, ly + 22, "EXAM VAULT", 0x94_A3_B8);
+            fill_circle_aa(&mut srf, lx + 26, ly + 30, 5, brand_dot_col, 255);
+            let b_w = font::measure_text("TRAKSHA OS") as isize;
+            font::draw_text(&mut srf, lx + 40, ly + 22, "TRAKSHA OS", 0xF8_FA_FC);
+            let sep_x = lx + 40 + b_w + 14;
+            font::draw_text(&mut srf, sep_x, ly + 22, "|", 0x47_55_69);
+            let ev_x = sep_x + 18;
+            let ev_w = font::measure_text("EXAM VAULT") as isize;
+            font::draw_text(&mut srf, ev_x, ly + 22, "EXAM VAULT", 0x94_A3_B8);
 
             let st_txt = if ex.submitted { "SUBMITTED & LOCKED" } else { "RO=ON  LOCKED" };
             let st_bg = if ex.submitted { 0x06_5F_46 } else { 0x1E_29_3B };
             let st_fg = if ex.submitted { 0xA7_F3_D0 } else { 0xFB_BF_24 };
             let st_w = font::measure_text(st_txt) as isize;
-            if ww >= 820 {
-                fill_round_rect_aa(&mut srf, lx + 266, ly + 17, st_w + 20, 26, 6, st_bg, 255);
-                font::draw_text(&mut srf, lx + 276, ly + 22, st_txt, st_fg);
+            let st_x = ev_x + ev_w + 18;
+            if ww >= 860 {
+                fill_round_rect_aa(&mut srf, st_x, ly + 17, st_w + 22, 26, 6, st_bg, 255);
+                font::draw_text(&mut srf, st_x + 11, ly + 22, st_txt, st_fg);
             }
 
             // Right: IST Clock + Countdown + Candidate ID
@@ -458,11 +463,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             font::draw_text(&mut srf, tmr_x + 10, ly + 22, tmr_txt, tmr_fg);
 
             let id_w = font::measure_text(cid_s) as isize;
-            let id_pill_x = tmr_x - id_w - 50;
-            if id_pill_x > lx + 420 {
-                fill_round_rect_aa(&mut srf, id_pill_x, ly + 17, id_w + 40, 26, 6, 0x1E_29_3B, 255);
+            let id_pill_w = id_w + 48;
+            let id_pill_x = tmr_x - id_pill_w - 10;
+            if id_pill_x > lx + 440 {
+                fill_round_rect_aa(&mut srf, id_pill_x, ly + 17, id_pill_w, 26, 6, 0x1E_29_3B, 255);
                 font::draw_text(&mut srf, id_pill_x + 10, ly + 22, "ID:", 0x94_A3_B8);
-                font::draw_text(&mut srf, id_pill_x + 32, ly + 22, cid_s, 0xF8_FA_FC);
+                font::draw_text(&mut srf, id_pill_x + 38, ly + 22, cid_s, 0xF8_FA_FC);
             }
 
             // Aggregate stats
@@ -1661,53 +1667,55 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
     if ex.submitted {
         return false;
     }
-    let (wx_u, wy_u, ww, _wh_u) = desktop_win_rect(w, h);
-    if ww < 400 || ww > MAX_W {
+    let cw = w.min(MAX_W);
+    let ww = cw;
+    if ww < 400 || h < 60 {
         return false;
     }
-    let lx = wx_u as isize;
-    let ly = wy_u as isize;
-    let strip_y = (ly + 53).max(0) as usize;
-    let strip_h = 24usize;
-    if strip_y + strip_h > h || (lx as usize) + ww > w {
-        return false;
-    }
-    let row_x = (lx + 24).max(0) as usize;
-    let row_w = ww.saturating_sub(48).min(w.saturating_sub(row_x));
-    if row_w == 0 || row_w > MAX_W {
-        return false;
-    }
-    let strip_len = row_w * strip_h;
+    let strip_y = 17usize;
+    let strip_h = 26usize;
+    let strip_len = ww * strip_h;
     let stride = pitch / 4;
     let buf = &mut *core::ptr::addr_of_mut!(BAND_BUF);
     for px in buf[..strip_len].iter_mut() {
         *px = 0x0F_17_2A;
     }
-    let mut srf = Surface::new(row_w, strip_h, &mut buf[..strip_len]);
-    let rx_off = row_x as isize;
+    let mut srf = Surface::new(ww, strip_h, &mut buf[..strip_len]);
 
-    let hdr_txt = "EXAM VAULT  |  LOCKED (RO=ON)";
-    font::draw_text(&mut srf, lx + 38 - rx_off, 3, hdr_txt, 0xFB_BF_24);
+    // Left: Brand + lock pill (exact match to v33.0.0 command header)
+    fill_circle_aa(&mut srf, 26, 13, 5, 0x10_B9_81, 255);
+    let b_w = font::measure_text("TRAKSHA OS") as isize;
+    font::draw_text(&mut srf, 40, 5, "TRAKSHA OS", 0xF8_FA_FC);
+    let sep_x = 40 + b_w + 14;
+    font::draw_text(&mut srf, sep_x, 5, "|", 0x47_55_69);
+    let ev_x = sep_x + 18;
+    let ev_w = font::measure_text("EXAM VAULT") as isize;
+    font::draw_text(&mut srf, ev_x, 5, "EXAM VAULT", 0x94_A3_B8);
+    let st_txt = "RO=ON  LOCKED";
+    let st_w = font::measure_text(st_txt) as isize;
+    let st_x = ev_x + ev_w + 18;
+    if ww >= 860 {
+        fill_round_rect_aa(&mut srf, st_x, 0, st_w + 22, 26, 6, 0x1E_29_3B, 255);
+        font::draw_text(&mut srf, st_x + 11, 5, st_txt, 0xFB_BF_24);
+    }
 
+    // Right: IST Clock + Countdown + Candidate ID
     let kdt = crate::hal::x86_64::rtc::now_utc();
     let ktot_m = (kdt.hour as u16) * 60 + (kdt.minute as u16) + 330;
     let kist_h = ((ktot_m / 60) % 24) as u8;
     let kist_m = (ktot_m % 60) as u8;
     let mut kclk = [b' '; 12];
     kclk[0] = b'I'; kclk[1] = b'S'; kclk[2] = b'T'; kclk[3] = b' ';
-    kclk[4] = b'0' + ((kist_h / 10) % 10);
-    kclk[5] = b'0' + (kist_h % 10);
+    kclk[4] = b'0' + ((kist_h / 10) % 10); kclk[5] = b'0' + (kist_h % 10);
     kclk[6] = b':';
-    kclk[7] = b'0' + ((kist_m / 10) % 10);
-    kclk[8] = b'0' + (kist_m % 10);
+    kclk[7] = b'0' + ((kist_m / 10) % 10); kclk[8] = b'0' + (kist_m % 10);
     kclk[9] = b':';
-    kclk[10] = b'0' + ((kdt.second / 10) % 10);
-    kclk[11] = b'0' + (kdt.second % 10);
+    kclk[10] = b'0' + ((kdt.second / 10) % 10); kclk[11] = b'0' + (kdt.second % 10);
     let kclk_s = core::str::from_utf8(&kclk).unwrap_or("IST 00:00:00");
     let kclk_w = font::measure_text(kclk_s) as isize;
-    let clk_pill_x = lx + (ww as isize) - kclk_w - 54;
-    fill_round_rect_aa(&mut srf, clk_pill_x - rx_off, 0, kclk_w + 20, 24, 6, 0x1E_29_3B, 235);
-    font::draw_text(&mut srf, clk_pill_x + 10 - rx_off, 3, kclk_s, 0x38_BD_F8);
+    let clk_pill_x = (ww as isize) - kclk_w - 40;
+    fill_round_rect_aa(&mut srf, clk_pill_x, 0, kclk_w + 20, 26, 6, 0x1E_29_3B, 255);
+    font::draw_text(&mut srf, clk_pill_x + 10, 5, kclk_s, 0x38_BD_F8);
 
     let now_sod = (kdt.hour as u32) * 3600 + (kdt.minute as u32) * 60 + (kdt.second as u32);
     let rem_s = crate::vault::remaining_secs(now_sod);
@@ -1722,16 +1730,16 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
     tmr_buf[5..10].copy_from_slice(b" LEFT");
     let tmr_txt = core::str::from_utf8(&tmr_buf).unwrap_or("00:00 LEFT");
     let (tmr_bg, tmr_fg) = if rem_s <= 15 {
-        (0x7F_1D_1D, 0xFC_A5_A5)
+        (0xB9_1C_1C, 0xFE_F2_F2)
     } else if rem_s <= 60 {
-        (0x78_35_0F, 0xFB_BF_24)
+        (0xB4_53_09, 0xFF_FB_EB)
     } else {
-        (0x06_4E_3B, 0x34_D3_99)
+        (0x05_96_69, 0xF8_FA_FC)
     };
     let tmr_w = font::measure_text(tmr_txt) as isize;
     let tmr_x = clk_pill_x - tmr_w - 30;
-    fill_round_rect_aa(&mut srf, tmr_x - rx_off, 0, tmr_w + 20, 24, 6, tmr_bg, 235);
-    font::draw_text(&mut srf, tmr_x + 10 - rx_off, 3, tmr_txt, tmr_fg);
+    fill_round_rect_aa(&mut srf, tmr_x, 0, tmr_w + 20, 26, 6, tmr_bg, 255);
+    font::draw_text(&mut srf, tmr_x + 10, 5, tmr_txt, tmr_fg);
 
     let mut cid_buf = [0u8; crate::vault::CAND_ID_CAP];
     let cid_len = crate::vault::get_candidate_id(&mut cid_buf);
@@ -1741,23 +1749,23 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
         "CAND-01"
     };
     let id_w = font::measure_text(cid_s) as isize;
-    let id_pill_x = tmr_x - id_w - 52;
-    if id_pill_x > lx + 280 {
-        fill_round_rect_aa(&mut srf, id_pill_x - rx_off, 0, id_w + 42, 24, 6, 0x1E_29_3B, 220);
-        font::draw_text(&mut srf, id_pill_x + 10 - rx_off, 3, "ID", 0x94_A3_B8);
-        font::draw_text(&mut srf, id_pill_x + 32 - rx_off, 3, cid_s, 0xE2_E8_F0);
+    let id_pill_w = id_w + 48;
+    let id_pill_x = tmr_x - id_pill_w - 10;
+    if id_pill_x > 440 {
+        fill_round_rect_aa(&mut srf, id_pill_x, 0, id_pill_w, 26, 6, 0x1E_29_3B, 255);
+        font::draw_text(&mut srf, id_pill_x + 10, 5, "ID:", 0x94_A3_B8);
+        font::draw_text(&mut srf, id_pill_x + 38, 5, cid_s, 0xF8_FA_FC);
     }
 
-    for row in 0..strip_h {
-        let row_dst = fb_base.add((strip_y + row) * stride + row_x);
-        let row_src = row * row_w;
-        for px in 0..row_w {
+    for py in 0..strip_h {
+        let row_dst = fb_base.add((strip_y + py) * stride);
+        let row_src = py * ww;
+        for px in 0..ww {
             row_dst.add(px).write_volatile(buf[row_src + px]);
         }
     }
     true
 }
-
 
 /// Single source of truth for the active desktop window geometry (wx, wy, ww, wh).
 pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
