@@ -785,6 +785,47 @@ pub fn run_shell(
                     if let Some(ref mut f) = fb { let _ = writeln!(f, "NET: NO ADAPTER"); }
                 }
             }
+            "tlsprobe" => {
+                if profile.boot_mode == BootMode::Embedded {
+                    let _ = writeln!(serial, "[TSOS-TLS13] Disabled in Embedded Mode.");
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "TLS13: DISABLED (EMBEDDED)"); }
+                } else if let Some(ref mut dev) = nic {
+                    let host = if arg.is_empty() { "example.com" } else { arg };
+                    let _ = writeln!(serial, "[TSOS-TLS13] Resolving '{}'...", host);
+                    match net::dns_resolve(dev, host) {
+                        Ok((ip, _)) => {
+                            if !crate::vault::allow_ip(ip) {
+                                let _ = writeln!(serial, "[VAULT-DENY] Blocked TLS13 probe to {}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]);
+                                continue;
+                            }
+                            let tk = crate::hal::x86_64::timer::ticks();
+                            let mut c_rand = [0xA5u8; 32];
+                            let mut c_sec = [0x5Au8; 32];
+                            let tb = tk.to_le_bytes();
+                            c_rand[..8].copy_from_slice(&tb);
+                            c_sec[..8].copy_from_slice(&tb);
+                            let _ = writeln!(serial, "[TSOS-TLS13] Handshake {}.{}.{}.{}:443 (SNI={})...", ip[0], ip[1], ip[2], ip[3], host);
+                            match net::tls13_connect_handshake(dev, host, ip, 443, &c_rand, &c_sec) {
+                                Ok(hs) => {
+                                    let _ = writeln!(serial, "[TSOS-TLS13] OK ver=0x{:04x} suite=0x{:04x} (X25519 KeySchedule ready)", hs.server_version, hs.server_cipher_suite);
+                                    if let Some(ref mut f) = fb {
+                                        let _ = writeln!(f, "TLS13 OK ver=0x{:04x} suite=0x{:04x}", hs.server_version, hs.server_cipher_suite);
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = writeln!(serial, "[TSOS-TLS13] ERR: {}", e);
+                                    if let Some(ref mut f) = fb { let _ = writeln!(f, "TLS13 ERR: {}", e); }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            let _ = writeln!(serial, "DNS failed: {}", e);
+                        }
+                    }
+                } else {
+                    let _ = writeln!(serial, "[TSOS-TLS13] NetDevice required (e1000 raw TLS13 adapter pending).");
+                }
+            }
             "http" => {
                 if profile.boot_mode == BootMode::Embedded {
                     let _ = writeln!(serial, "[TSOS-NET]  Disabled in Embedded Mode.");
