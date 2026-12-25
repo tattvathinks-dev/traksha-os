@@ -465,6 +465,138 @@ pub fn http_get(
 }
 
 /// Returns `true` if `mask` is a contiguous IPv4 netmask (e.g. `255.255.255.0`).
+#[allow(dead_code)]
+pub struct Tls13HandshakeState {
+    pub gw_mac: [u8; 6],
+    pub dst_ip: [u8; 4],
+    pub src_port: u16,
+    pub dst_port: u16,
+    pub seq: u32,
+    pub ack: u32,
+    pub key_schedule: tsos_identity::tls13::KeySchedule,
+    pub server_cipher_suite: u16,
+    pub server_version: u16,
+}
+
+/// Performs a live TCP 3-way handshake + RFC 8446 TLS 1.3 ClientHello/ServerHello
+/// with X25519 ECDHE key agreement over `NetDevice` (`e1000`).
+#[allow(dead_code)]
+pub fn tls13_connect_handshake(
+    nic: &mut impl NetDevice,
+    sni_host: &str,
+    dst_ip: [u8; 4],
+    dst_port: u16,
+    client_random: &[u8; 32],
+    client_eph_secret: &[u8; 32],
+) -> Result<Tls13HandshakeState, &'static str> {
+    let gw_mac = arp_resolve(nic, DEFAULT_GW_IP)?;
+    let src_port: u16 = 49300 + ((timer::ticks() & 0xFF) as u16);
+    let mut seq: u32 = 0x2000_0001 + (timer::ticks() as u32);
+
+    // 1. TCP SYN
+    if !send_tcp_packet(nic, gw_mac, dst_ip, src_port, dst_port, seq, 0, 0x02, &[]) {
+        return Err("TLS13: TX failed for TCP SYN");
+    }
+
+    // 2. Wait for SYN-ACK
+    let mut rx_buf = [0u8; 1518];
+    let t0 = timer::ticks();
+    let mut server_ack: Option<u32> = None;
+    while timer::ticks().saturating_sub(t0) < 400 {
+        if let Some(len) = nic.poll_frame(&mut rx_buf) {
+            if len >= 54
+                && &rx_buf[12..14] == &[0x08, 0x00]
+                && rx_buf[23] == 6
+                && rx_buf[26..30] == dst_ip
+                && u16::from_be_bytes([rx_buf[36], rx_buf[37]]) == src_port
+                && (rx_buf[47] & 0x12) == 0x12
+            {
+                let s_seq = u32::from_be_bytes([rx_buf[38], rx_buf[39], rx_buf[40], rx_buf[41]]);
+                server_ack = Some(s_seq.wrapping_add(1));
+                break;
+            }
+        }
+        unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
+    }
+    let mut ack = server_ack.ok_or("TLS13: TCP SYN-ACK timeout")?;
+    seq = seq.wrapping_add(1);
+    let _ = send_tcp_packet(nic, gw_mac, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+
+    // 3. Encode & transmit TLS 1.3 ClientHello (X25519 + SNI)
+    let client_pub = tsos_identity::x25519::x25519_public(client_eph_secret);
+    let mut ch_buf = [0u8; 512];
+    let ch_len = tsos_identity::tls13_handshake::encode_client_hello(
+        client_random,
+        &client_pub,
+        sni_host,
+        &mut ch_buf,
+    )
+    .ok_or("TLS13: ClientHello encode failed")?;
+    if !send_tcp_packet(nic, gw_mac, dst_ip, src_port, dst_port, seq, ack, 0x18, &ch_buf[..ch_len]) {
+        return Err("TLS13: TX failed for ClientHello");
+    }
+    seq = seq.wrapping_add(ch_len as u32);
+
+    // 4. Receive ServerHello record & derive X25519 ECDHE KeySchedule
+    let t1 = timer::ticks();
+    let mut sh_buf = [0u8; 1024];
+    let mut sh_len = 0usize;
+    while timer::ticks().saturating_sub(t1) < 500 && sh_len < sh_buf.len() {
+        if let Some(len) = nic.poll_frame(&mut rx_buf) {
+            if len >= 54
+                && &rx_buf[12..14] == &[0x08, 0x00]
+                && rx_buf[23] == 6
+                && rx_buf[26..30] == dst_ip
+                && u16::from_be_bytes([rx_buf[36], rx_buf[37]]) == src_port
+            {
+                let ihl = ((rx_buf[14] & 0x0F) as usize) * 4;
+                let ip_len = u16::from_be_bytes([rx_buf[16], rx_buf[17]]) as usize;
+                let tcp_off = 14 + ihl;
+                if tcp_off + 13 < len {
+                    let hdr_len = ((rx_buf[tcp_off + 12] >> 4) as usize) * 4;
+                    let pay_off = tcp_off + hdr_len;
+                    let frame_end = (14 + ip_len).min(len);
+                    if pay_off < frame_end {
+                        let chunk = &rx_buf[pay_off..frame_end];
+                        let copy_n = chunk.len().min(sh_buf.len() - sh_len);
+                        sh_buf[sh_len..sh_len + copy_n].copy_from_slice(&chunk[..copy_n]);
+                        sh_len += copy_n;
+                        ack = ack.wrapping_add(chunk.len() as u32);
+                        let _ = send_tcp_packet(nic, gw_mac, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+                        if sh_len >= 5 && sh_buf[0] == 0x16 {
+                            let rec_len = u16::from_be_bytes([sh_buf[3], sh_buf[4]]) as usize;
+                            if sh_len >= 5 + rec_len {
+                                let sh = tsos_identity::tls13_handshake::parse_server_hello(
+                                    &sh_buf[5..5 + rec_len],
+                                )
+                                .ok_or("TLS13: invalid ServerHello")?;
+                                let shared = tsos_identity::x25519::x25519(
+                                    client_eph_secret,
+                                    &sh.server_x25519_pub,
+                                );
+                                let ks = tsos_identity::tls13::KeySchedule::from_ecdhe(&shared);
+                                return Ok(Tls13HandshakeState {
+                                    gw_mac,
+                                    dst_ip,
+                                    src_port,
+                                    dst_port,
+                                    seq,
+                                    ack,
+                                    key_schedule: ks,
+                                    server_cipher_suite: sh.cipher_suite,
+                                    server_version: sh.selected_version,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        unsafe { core::arch::asm!("hlt", options(nomem, nostack)) }
+    }
+    Err("TLS13: ServerHello timeout")
+}
+
 pub fn is_valid_subnet_mask(mask: [u8; 4]) -> bool {
     let m = u32::from_be_bytes(mask);
     if m == 0 {

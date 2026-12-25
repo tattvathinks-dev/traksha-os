@@ -219,6 +219,7 @@ pub struct ExamSnapshot {
     pub submitted: bool,
     pub q_idx: usize,
     pub answers: [u8; 4],
+    #[allow(dead_code)]
     pub review: [bool; 4],
 }
 
