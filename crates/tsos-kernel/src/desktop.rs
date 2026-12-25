@@ -418,6 +418,17 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, st_x + 11, ly + 22, st_txt, st_fg);
             }
 
+            // Center: Exam Paper Name (when horizontal space permits)
+            let exam_title = if crate::vault::has_live_paper() {
+                "LIVE EXAM PAPER"
+            } else {
+                "DEMO CBT ASSESSMENT"
+            };
+            let et_w = font::measure_text(exam_title) as isize;
+            if ww >= 1180 {
+                font::draw_text(&mut srf, lx + (ww - et_w) / 2, ly + 22, exam_title, 0xE2_E8_F0);
+            }
+
             // Right: IST Clock + Countdown + Candidate ID
             let kdt = crate::hal::x86_64::rtc::now_utc();
             let ktot_m = (kdt.hour as u16) * 60 + (kdt.minute as u16) + 330;
@@ -481,12 +492,40 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             }
             let left_cnt = q_total.saturating_sub(answered);
 
+            // 34px Exam Details Context Strip across top of Left Question Canvas
+            let ctx_h = 34isize;
+            fill_round_rect_aa(&mut srf, lx, body_y, canvas_w, ctx_h, 0, 0xFF_FF_FF, 255);
+            fill_round_rect_aa(&mut srf, lx, body_y + ctx_h - 1, canvas_w, 1, 0, 0xE2_E8_F0, 255);
+            let ctx_left = if crate::vault::has_live_paper() {
+                "EXAM: LIVE PAPER  |  SERVER VERIFIED"
+            } else {
+                "EXAM: DEMO CBT ASSESSMENT  |  CS & SECURITY"
+            };
+            font::draw_text(&mut srf, lx + 28, body_y + 10, ctx_left, 0x0F_17_2A);
+            let mut ctx_rbuf = [0u8; 40];
+            let mut crp = 0usize;
+            for &b in b"TOTAL: " { ctx_rbuf[crp] = b; crp += 1; }
+            fmt_dec(q_total, &mut ctx_rbuf, &mut crp);
+            for &b in b" Q  |  TIME: " { ctx_rbuf[crp] = b; crp += 1; }
+            let dm = crate::vault::EXAM_DURATION_SECS / 60;
+            let ds = crate::vault::EXAM_DURATION_SECS % 60;
+            ctx_rbuf[crp] = b'0' + ((dm / 10) % 10) as u8; crp += 1;
+            ctx_rbuf[crp] = b'0' + (dm % 10) as u8; crp += 1;
+            ctx_rbuf[crp] = b':'; crp += 1;
+            ctx_rbuf[crp] = b'0' + ((ds / 10) % 10) as u8; crp += 1;
+            ctx_rbuf[crp] = b'0' + (ds % 10) as u8; crp += 1;
+            let ctx_rs = core::str::from_utf8(&ctx_rbuf[..crp]).unwrap_or("TOTAL: 0 Q");
+            let ctx_rw = font::measure_text(ctx_rs) as isize;
+            if canvas_w >= 680 {
+                font::draw_text(&mut srf, lx + canvas_w - ctx_rw - 28, body_y + 10, ctx_rs, 0x47_55_69);
+            }
+
             // Centered readable Question Card geometry (max 960px wide inside canvas)
             let card_max_w = 960isize;
             let card_w = (canvas_w - 72).clamp(280, card_max_w);
             let card_x = lx + (canvas_w - card_w) / 2;
-            let card_y = body_y + 32;
-            let card_h = (act_y - card_y - 28).clamp(260, 520);
+            let card_y = body_y + ctx_h + 24;
+            let card_h = (act_y - card_y - 24).clamp(260, 520);
 
             if ex.submitted {
                 // Official White Certificate Receipt Card
@@ -1504,7 +1543,7 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
     // 1. Left Question Card A-D Options
     let card_w = (canvas_w - 72).clamp(280, 960);
     let card_x = (canvas_w - card_w) / 2;
-    let card_y = body_y + 32;
+    let card_y = body_y + 34 + 24;
     let opt_h = 56isize;
     let opt_gap = 14isize;
     if rx >= card_x + 28 && rx < card_x + card_w - 28 {
@@ -1605,7 +1644,7 @@ pub fn kiosk_hit_test_self_test() -> bool {
     let q1_x = side_x + 20 + (tile_w + 6) + 12;
     let q1_y = pal_hdr_y + 28 + 14;
     let ans2_x = card_x + 120;
-    let ans2_y = 60 + 32 + 114 + 70 + 20;
+    let ans2_y = 60 + 34 + 24 + 114 + 70 + 20;
     let prev_x = 60;
     let next_x = canvas_w - 100;
     let sub_x = side_x + 150;
@@ -1697,6 +1736,17 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
     if ww >= 860 {
         fill_round_rect_aa(&mut srf, st_x, 0, st_w + 22, 26, 6, 0x1E_29_3B, 255);
         font::draw_text(&mut srf, st_x + 11, 5, st_txt, 0xFB_BF_24);
+    }
+
+    // Center: Exam Paper Name (keep visible across 1s ticks)
+    let exam_title = if crate::vault::has_live_paper() {
+        "LIVE EXAM PAPER"
+    } else {
+        "DEMO CBT ASSESSMENT"
+    };
+    let et_w = font::measure_text(exam_title) as isize;
+    if ww >= 1180 {
+        font::draw_text(&mut srf, ((ww as isize) - et_w) / 2, 5, exam_title, 0xE2_E8_F0);
     }
 
     // Right: IST Clock + Countdown + Candidate ID

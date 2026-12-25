@@ -345,6 +345,10 @@ static LIVE_PAPER_LEN: core::sync::atomic::AtomicUsize = core::sync::atomic::Ato
 static LIVE_PAPER_HASH: [core::sync::atomic::AtomicU8; 32] = [ZERO_BYTE; 32];
 static LIVE_PAPER_READY: AtomicBool = AtomicBool::new(false);
 
+pub fn has_live_paper() -> bool {
+    LIVE_PAPER_READY.load(Ordering::Acquire)
+}
+
 fn strip_http_headers(raw: &[u8]) -> &[u8] {
     if raw.len() >= 4 {
         let mut i = 0;
