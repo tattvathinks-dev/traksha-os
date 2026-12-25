@@ -275,19 +275,19 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     // 3. Focused Active Foreground Window
     let is_kiosk = crate::vault::is_kiosk_active();
     let win_w = if is_kiosk {
-        cw.saturating_sub(32)
+        cw
     } else {
         720usize.min(cw.saturating_sub(48))
     };
     let win_h = if is_kiosk {
-        h.saturating_sub(56)
+        h
     } else {
         360usize.min(h.saturating_sub(160))
     };
     let (win_x, win_y, _, _) = desktop_win_rect(cw, h);
 
     // Band buffer with margin for soft drop shadow
-    let pad = 20usize;
+    let pad = if is_kiosk { 0usize } else { 20usize };
     let bw = (win_w + pad * 2).min(cw);
     let bh = (win_h + pad * 2).min(h);
     let bx = win_x.saturating_sub(pad);
@@ -315,26 +315,28 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         let mut srf = Surface::new(sw, sh, &mut strip_buf[..sw * sh]);
         let ly = (pad as isize) - (sy as isize);
         let lx = pad as isize;
-        // Soft drop shadow
-        fill_round_rect_aa(&mut srf, lx + 2, ly + 8, win_w as isize, full_win_h as isize, 14, 0x02_06_17, 90);
-        // Outer subtle border + translucent frosted dark body
-        fill_round_rect_aa(&mut srf, lx - 1, ly - 1, win_w as isize + 2, full_win_h as isize + 2, 13, 0x94_A3_B8, 60);
-        fill_round_rect_aa(&mut srf, lx, ly, win_w as isize, full_win_h as isize, 12, 0x11_18_27, 232);
-        // Title bar hairline
-        srf.fill_rect_alpha(lx.max(0) as usize, (ly + 40).max(0) as usize, if ly + 40 >= 0 && ly + 40 < sh as isize { win_w } else { 0 }, 1, 0x94_A3_B8, 35);
-        // 3 calm window controls
-        fill_circle_aa(&mut srf, lx + 22, ly + 20, 5, 0xEF_44_44, 210);
-        fill_circle_aa(&mut srf, lx + 40, ly + 20, 5, 0xF5_9E_0B, 210);
-        fill_circle_aa(&mut srf, lx + 58, ly + 20, 5, 0x22_C5_5E, 210);
         let active = crate::wm::active_app();
-        // Window glass chrome: top rim + titlebar divider + footer divider
-        fill_round_rect_aa(&mut srf, lx + 16, ly + 1, win_w as isize - 32, 1, 0, 0xFF_FF_FF, 38);
-        fill_round_rect_aa(&mut srf, lx + 1, ly + 38, win_w as isize - 2, 1, 0, 0xFF_FF_FF, 18);
-        fill_round_rect_aa(&mut srf, lx + 1, ly + win_h as isize - 38, win_w as isize - 2, 1, 0, 0xFF_FF_FF, 14);
-        // Title
-        let title_str = if is_kiosk { "Exam Vault Kiosk" } else { active.title() };
-        let t_w = font::measure_text(title_str) as isize;
-        font::draw_text(&mut srf, lx + (win_w as isize - t_w) / 2, ly + 11, title_str, 0xE2_E8_F0);
+        if !is_kiosk {
+            // Soft drop shadow
+            fill_round_rect_aa(&mut srf, lx + 2, ly + 8, win_w as isize, full_win_h as isize, 14, 0x02_06_17, 90);
+            // Outer subtle border + translucent frosted dark body
+            fill_round_rect_aa(&mut srf, lx - 1, ly - 1, win_w as isize + 2, full_win_h as isize + 2, 13, 0x94_A3_B8, 60);
+            fill_round_rect_aa(&mut srf, lx, ly, win_w as isize, full_win_h as isize, 12, 0x11_18_27, 232);
+            // Title bar hairline
+            srf.fill_rect_alpha(lx.max(0) as usize, (ly + 40).max(0) as usize, if ly + 40 >= 0 && ly + 40 < sh as isize { win_w } else { 0 }, 1, 0x94_A3_B8, 35);
+            // 3 calm window controls
+            fill_circle_aa(&mut srf, lx + 22, ly + 20, 5, 0xEF_44_44, 210);
+            fill_circle_aa(&mut srf, lx + 40, ly + 20, 5, 0xF5_9E_0B, 210);
+            fill_circle_aa(&mut srf, lx + 58, ly + 20, 5, 0x22_C5_5E, 210);
+            // Window glass chrome: top rim + titlebar divider + footer divider
+            fill_round_rect_aa(&mut srf, lx + 16, ly + 1, win_w as isize - 32, 1, 0, 0xFF_FF_FF, 38);
+            fill_round_rect_aa(&mut srf, lx + 1, ly + 38, win_w as isize - 2, 1, 0, 0xFF_FF_FF, 18);
+            fill_round_rect_aa(&mut srf, lx + 1, ly + win_h as isize - 38, win_w as isize - 2, 1, 0, 0xFF_FF_FF, 14);
+            // Title
+            let title_str = active.title();
+            let t_w = font::measure_text(title_str) as isize;
+            font::draw_text(&mut srf, lx + (win_w as isize - t_w) / 2, ly + 11, title_str, 0xE2_E8_F0);
+        }
         let tx = lx + 32;
         let rx = lx + 196;
         let bar_x = lx + 360;
@@ -356,204 +358,6 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             KIOSK_HDR_LX.store(lx.max(0) as usize, AOrd::Relaxed);
             KIOSK_HDR_LY.store(ly.max(0) as usize, AOrd::Relaxed);
             KIOSK_HDR_WW.store(win_w, AOrd::Relaxed);
-            // 1. Modern full-width header bar (Status pill + Candidate ID + live IST clock)
-            let hdr_bg = if ex.submitted { 0x06_4E_3B } else { 0x0F_17_2A };
-            let hdr_col = if ex.submitted { 0x34_D3_99 } else { 0xFB_BF_24 };
-            let hdr_txt = if ex.submitted {
-                "EXAM VAULT  |  SUBMITTED & LOCKED"
-            } else {
-                "EXAM VAULT  |  LOCKED (RO=ON)"
-            };
-            fill_round_rect_aa(&mut srf, lx + 22, ly + 46, ww - 44, 38, 8, hdr_bg, 240);
-            fill_round_rect_aa(&mut srf, lx + 22, ly + 83, ww - 44, 1, 0, hdr_col, 95);
-            font::draw_text(&mut srf, lx + 38, ly + 56, hdr_txt, hdr_col);
-
-            let kdt = crate::hal::x86_64::rtc::now_utc();
-            let ktot_m = (kdt.hour as u16) * 60 + (kdt.minute as u16) + 330; // IST = UTC +05:30
-            let kist_h = ((ktot_m / 60) % 24) as u8;
-            let kist_m = (ktot_m % 60) as u8;
-            let mut kclk = [b' '; 12];
-            kclk[0] = b'I';
-            kclk[1] = b'S';
-            kclk[2] = b'T';
-            kclk[3] = b' ';
-            kclk[4] = b'0' + ((kist_h / 10) % 10);
-            kclk[5] = b'0' + (kist_h % 10);
-            kclk[6] = b':';
-            kclk[7] = b'0' + ((kist_m / 10) % 10);
-            kclk[8] = b'0' + (kist_m % 10);
-            kclk[9] = b':';
-            kclk[10] = b'0' + ((kdt.second / 10) % 10);
-            kclk[11] = b'0' + (kdt.second % 10);
-            let kclk_s = core::str::from_utf8(&kclk).unwrap_or("IST 00:00:00");
-            let kclk_w = font::measure_text(kclk_s) as isize;
-            let clk_pill_x = lx + ww - kclk_w - 54;
-            fill_round_rect_aa(&mut srf, clk_pill_x, ly + 53, kclk_w + 20, 24, 6, 0x1E_29_3B, 235);
-            font::draw_text(&mut srf, clk_pill_x + 10, ly + 56, kclk_s, 0x38_BD_F8);
-
-            let now_sod = (kdt.hour as u32) * 3600 + (kdt.minute as u32) * 60 + (kdt.second as u32);
-            let rem_s = crate::vault::remaining_secs(now_sod);
-            let rm = rem_s / 60;
-            let rs = rem_s % 60;
-            let mut tmr_buf = [b' '; 10];
-            tmr_buf[0] = b'0' + ((rm / 10) % 10) as u8;
-            tmr_buf[1] = b'0' + (rm % 10) as u8;
-            tmr_buf[2] = b':';
-            tmr_buf[3] = b'0' + ((rs / 10) % 10) as u8;
-            tmr_buf[4] = b'0' + (rs % 10) as u8;
-            tmr_buf[5..10].copy_from_slice(b" LEFT");
-            let tmr_txt = if ex.submitted { "TIME LOCK" } else { core::str::from_utf8(&tmr_buf).unwrap_or("00:00 LEFT") };
-            let (tmr_bg, tmr_fg) = if ex.submitted {
-                (0x06_4E_3B, 0x34_D3_99)
-            } else if rem_s <= 15 {
-                (0x7F_1D_1D, 0xFC_A5_A5)
-            } else if rem_s <= 60 {
-                (0x78_35_0F, 0xFB_BF_24)
-            } else {
-                (0x06_4E_3B, 0x34_D3_99)
-            };
-            let tmr_w = font::measure_text(tmr_txt) as isize;
-            let tmr_x = clk_pill_x - tmr_w - 30;
-            fill_round_rect_aa(&mut srf, tmr_x, ly + 53, tmr_w + 20, 24, 6, tmr_bg, 235);
-            font::draw_text(&mut srf, tmr_x + 10, ly + 56, tmr_txt, tmr_fg);
-
-            let id_w = font::measure_text(cid_s) as isize;
-            let id_pill_x = tmr_x - id_w - 52;
-            if id_pill_x > lx + 280 {
-                fill_round_rect_aa(&mut srf, id_pill_x, ly + 53, id_w + 42, 24, 6, 0x1E_29_3B, 220);
-                font::draw_text(&mut srf, id_pill_x + 10, ly + 56, "ID:", 0x94_A3_B8);
-                font::draw_text(&mut srf, id_pill_x + 34, ly + 56, cid_s, 0xE2_E8_F0);
-            }
-
-            // Compute 2-column geometry
-            let body_y = ly + 98;
-            let body_h = (wh - 150).max(200);
-            let side_w = if ww >= 760 { 256isize } else { 196isize };
-            let gap = 16isize;
-            let left_x = lx + 22;
-            let left_w = (ww - 44 - side_w - gap).max(260);
-            let side_x = left_x + left_w + gap;
-
-            let q_total = crate::vault::EXAM_QUESTIONS.len();
-            let mut answered = 0usize;
-            for qi in 0..q_total {
-                if ex.answers[qi] != 0 { answered += 1; }
-            }
-
-            // 2. Left Column: Receipt Card OR Question + Large A-D Option Cards
-            fill_round_rect_aa(&mut srf, left_x, body_y, left_w, body_h, 12, 0x0F_17_2A, 225);
-            fill_round_rect_aa(&mut srf, left_x, body_y, left_w, 1, 0, 0x33_41_55, 190);
-            if ex.submitted {
-                let r_dig = crate::vault::session_receipt(tsos_identity::VERSION);
-                let mut r_hex = [b'0'; 64];
-                crate::vault::format_hex(&r_dig, &mut r_hex);
-                let r_32 = core::str::from_utf8(&r_hex[..32]).unwrap_or("00000000000000000000000000000000");
-
-                fill_round_rect_aa(&mut srf, left_x + 20, body_y + 20, left_w - 40, 64, 10, 0x06_4E_3B, 240);
-                fill_round_rect_aa(&mut srf, left_x + 20, body_y + 20, 6, 64, 3, 0x10_B9_81, 255);
-                font::draw_text(&mut srf, left_x + 40, body_y + 32, "EXAM SUBMITTED", 0xF8_FA_FC);
-                font::draw_text(&mut srf, left_x + 40, body_y + 54, "Session sealed with SHA-256 receipt", 0xA7_F3_D0);
-                let rl_s = "RECEIPT LOCKED";
-                let rl_w = font::measure_text(rl_s) as isize;
-                fill_round_rect_aa(&mut srf, left_x + left_w - rl_w - 52, body_y + 40, rl_w + 22, 24, 6, 0x06_5F_46, 250);
-                font::draw_text(&mut srf, left_x + left_w - rl_w - 41, body_y + 43, rl_s, 0xF8_FA_FC);
-
-                let ry0 = body_y + 110;
-                font::draw_text(&mut srf, left_x + 28, ry0, "CANDIDATE ID", 0x94_A3_B8);
-                font::draw_text(&mut srf, left_x + 190, ry0, cid_s, 0xF8_FA_FC);
-                font::draw_text(&mut srf, left_x + 28, ry0 + 36, "ANSWERED", 0x94_A3_B8);
-                let mut ans_s = [b'0'; 3];
-                ans_s[0] = b'0' + (answered as u8);
-                ans_s[1] = b'/';
-                ans_s[2] = b'0' + (q_total as u8);
-                font::draw_text(&mut srf, left_x + 190, ry0 + 36, core::str::from_utf8(&ans_s).unwrap_or("0/3"), 0x34_D3_99);
-                font::draw_text(&mut srf, left_x + 28, ry0 + 72, "TIMESTAMP", 0x94_A3_B8);
-                font::draw_text(&mut srf, left_x + 190, ry0 + 72, kclk_s, 0xE2_E8_F0);
-                font::draw_text(&mut srf, left_x + 28, ry0 + 108, "STORAGE GUARD", 0x94_A3_B8);
-                font::draw_text(&mut srf, left_x + 190, ry0 + 108, "READ-ONLY (RO=ON)", 0x34_D3_99);
-
-                fill_round_rect_aa(&mut srf, left_x + 20, ry0 + 144, left_w - 40, 48, 8, 0x02_06_17, 235);
-                font::draw_text(&mut srf, left_x + 34, ry0 + 150, "SHA-256 RECEIPT HASH", 0x64_74_8B);
-                font::draw_text(&mut srf, left_x + 34, ry0 + 170, r_32, 0x38_BD_F8);
-            } else {
-                let mut live_qbuf = [0u8; 256];
-                let live_parsed = crate::vault::parse_live_question_ranges(ex.q_idx, &mut live_qbuf);
-                let (eff_q, eff_opts, is_live_q) = if let Some((qr, or)) = live_parsed {
-                    let q_s = core::str::from_utf8(&live_qbuf[qr.0..qr.1]).unwrap_or(q_text);
-                    let o0 = core::str::from_utf8(&live_qbuf[or[0].0..or[0].1]).unwrap_or(opts[0]);
-                    let o1 = core::str::from_utf8(&live_qbuf[or[1].0..or[1].1]).unwrap_or(opts[1]);
-                    let o2 = core::str::from_utf8(&live_qbuf[or[2].0..or[2].1]).unwrap_or(opts[2]);
-                    let o3 = core::str::from_utf8(&live_qbuf[or[3].0..or[3].1]).unwrap_or(opts[3]);
-                    (q_s, [o0, o1, o2, o3], true)
-                } else {
-                    (q_text, opts, false)
-                };
-
-                let write_u = |mut v: usize, dst: &mut [u8], pos: &mut usize| {
-                    let mut tmp = [0u8; 10];
-                    let mut n = 0usize;
-                    if v == 0 {
-                        tmp[0] = b'0';
-                        n = 1;
-                    } else {
-                        while v > 0 && n < tmp.len() {
-                            tmp[n] = b'0' + (v % 10) as u8;
-                            v /= 10;
-                            n += 1;
-                        }
-                    }
-                    while n > 0 && *pos < dst.len() {
-                        n -= 1;
-                        dst[*pos] = tmp[n];
-                        *pos += 1;
-                    }
-                };
-                let mut qhdr = [0u8; 28];
-                let mut hp = 0usize;
-                for &b in b"QUESTION " { qhdr[hp] = b; hp += 1; }
-                write_u(ex.q_idx + 1, &mut qhdr, &mut hp);
-                for &b in b" OF " { qhdr[hp] = b; hp += 1; }
-                write_u(q_total, &mut qhdr, &mut hp);
-                let qhdr_s = core::str::from_utf8(&qhdr[..hp]).unwrap_or("QUESTION");
-                font::draw_text(&mut srf, left_x + 24, body_y + 18, qhdr_s, 0x38_BD_F8);
-                let src_lbl = if is_live_q { "LIVE PAPER" } else { "DEMO PAPER" };
-                let src_col = if is_live_q { 0x34_D3_99 } else { 0x64_74_8B };
-                let src_w = font::measure_text(src_lbl) as isize;
-                font::draw_text(&mut srf, left_x + left_w - src_w - 28, body_y + 18, src_lbl, src_col);
-                font::draw_text(&mut srf, left_x + 24, body_y + 46, eff_q, 0xF8_FA_FC);
-
-                let opt_h = 46isize;
-                let opt_gap = 12isize;
-                for (i, opt) in eff_opts.iter().enumerate() {
-                    let oy = body_y + 84 + (i as isize) * (opt_h + opt_gap);
-                    let chosen = sel == (i as u8 + 1);
-                    let bg = if chosen { 0x06_5F_46 } else { 0x1E_29_3B };
-                    let bdr = if chosen { 0x34_D3_99 } else { 0x33_41_55 };
-                    let fg = if chosen { 0xF8_FA_FC } else { 0xE2_E8_F0 };
-                    let badge_bg = if chosen { 0x10_B9_81 } else { 0x0F_17_2A };
-                    fill_round_rect_aa(&mut srf, left_x + 20, oy, left_w - 40, opt_h, 9, bdr, 180);
-                    fill_round_rect_aa(&mut srf, left_x + 21, oy + 1, left_w - 42, opt_h - 2, 8, bg, 240);
-                    fill_round_rect_aa(&mut srf, left_x + 32, oy + 9, 28, 28, 14, badge_bg, 245);
-                    let let_s = match i { 0 => "A", 1 => "B", 2 => "C", _ => "D" };
-                    font::draw_text(&mut srf, left_x + 42, oy + 14, let_s, 0xF8_FA_FC);
-                    let opt_clean = if opt.len() > 3 && opt.as_bytes()[1] == b')' && opt.as_bytes()[2] == b' ' {
-                        &opt[3..]
-                    } else {
-                        opt
-                    };
-                    font::draw_text(&mut srf, left_x + 74, oy + 14, opt_clean, fg);
-                    if chosen {
-                        let tag = "SELECTED";
-                        let tw = font::measure_text(tag) as isize;
-                        font::draw_text(&mut srf, left_x + left_w - tw - 36, oy + 14, tag, 0x34_D3_99);
-                    }
-                }
-            }
-
-            // 3. Right Sidebar: Question Palette + Progress + Legend + Submit button
-            fill_round_rect_aa(&mut srf, side_x, body_y, side_w, body_h, 12, 0x0F_17_2A, 225);
-            fill_round_rect_aa(&mut srf, side_x, body_y, side_w, 1, 0, 0x33_41_55, 190);
-            font::draw_text(&mut srf, side_x + 18, body_y + 18, "QUESTION PALETTE", 0x94_A3_B8);
 
             let fmt_dec = |mut v: usize, dst: &mut [u8], pos: &mut usize| {
                 let mut tmp = [0u8; 10];
@@ -574,7 +378,317 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     *pos += 1;
                 }
             };
-            let cta_y = body_y + body_h - 54;
+
+            let hdr_h = 60isize;
+            let side_w = if ww >= 960 { 300isize } else { 248isize };
+            let canvas_w = (ww - side_w).max(320);
+            let side_x = lx + canvas_w;
+            let body_y = ly + hdr_h;
+            let body_h = (wh - hdr_h).max(200);
+            let act_h = 64isize;
+            let act_y = ly + wh - act_h;
+
+            // Background planes: calm Light-Paper question canvas + Cool Slate sidebar
+            fill_round_rect_aa(&mut srf, lx, body_y, canvas_w, body_h, 0, 0xF8_FA_FC, 255);
+            fill_round_rect_aa(&mut srf, side_x, body_y, side_w, body_h, 0, 0xF1_F5_F9, 255);
+            fill_round_rect_aa(&mut srf, side_x, body_y, 1, body_h, 0, 0xCB_D5_E1, 255);
+
+            // 1. Deep Navy Command Header (edge-to-edge 60px)
+            fill_round_rect_aa(&mut srf, lx, ly, ww, hdr_h, 0, 0x0F_17_2A, 255);
+            fill_round_rect_aa(&mut srf, lx, ly + hdr_h - 1, ww, 1, 0, 0x1E_29_3B, 255);
+
+            // Left: Brand identity + Lock state pill
+            let brand_dot_col = if ex.submitted { 0x34_D3_99 } else { 0x10_B9_81 };
+            fill_circle_aa(&mut srf, lx + 28, ly + 30, 5, brand_dot_col, 255);
+            font::draw_text(&mut srf, lx + 42, ly + 22, "TRAKSHA OS", 0xF8_FA_FC);
+            font::draw_text(&mut srf, lx + 142, ly + 22, "|", 0x47_55_69);
+            font::draw_text(&mut srf, lx + 158, ly + 22, "EXAM VAULT", 0x94_A3_B8);
+
+            let st_txt = if ex.submitted { "SUBMITTED & LOCKED" } else { "RO=ON  LOCKED" };
+            let st_bg = if ex.submitted { 0x06_5F_46 } else { 0x1E_29_3B };
+            let st_fg = if ex.submitted { 0xA7_F3_D0 } else { 0xFB_BF_24 };
+            let st_w = font::measure_text(st_txt) as isize;
+            if ww >= 820 {
+                fill_round_rect_aa(&mut srf, lx + 266, ly + 17, st_w + 20, 26, 6, st_bg, 255);
+                font::draw_text(&mut srf, lx + 276, ly + 22, st_txt, st_fg);
+            }
+
+            // Right: IST Clock + Countdown + Candidate ID
+            let kdt = crate::hal::x86_64::rtc::now_utc();
+            let ktot_m = (kdt.hour as u16) * 60 + (kdt.minute as u16) + 330;
+            let kist_h = ((ktot_m / 60) % 24) as u8;
+            let kist_m = (ktot_m % 60) as u8;
+            let mut kclk = [b' '; 12];
+            kclk[0] = b'I'; kclk[1] = b'S'; kclk[2] = b'T'; kclk[3] = b' ';
+            kclk[4] = b'0' + ((kist_h / 10) % 10); kclk[5] = b'0' + (kist_h % 10);
+            kclk[6] = b':';
+            kclk[7] = b'0' + ((kist_m / 10) % 10); kclk[8] = b'0' + (kist_m % 10);
+            kclk[9] = b':';
+            kclk[10] = b'0' + ((kdt.second / 10) % 10); kclk[11] = b'0' + (kdt.second % 10);
+            let kclk_s = core::str::from_utf8(&kclk).unwrap_or("IST 00:00:00");
+            let kclk_w = font::measure_text(kclk_s) as isize;
+            let clk_pill_x = lx + ww - kclk_w - 40;
+            fill_round_rect_aa(&mut srf, clk_pill_x, ly + 17, kclk_w + 20, 26, 6, 0x1E_29_3B, 255);
+            font::draw_text(&mut srf, clk_pill_x + 10, ly + 22, kclk_s, 0x38_BD_F8);
+
+            let now_sod = (kdt.hour as u32) * 3600 + (kdt.minute as u32) * 60 + (kdt.second as u32);
+            let rem_s = crate::vault::remaining_secs(now_sod);
+            let rm = rem_s / 60;
+            let rs = rem_s % 60;
+            let mut tmr_buf = [b' '; 10];
+            tmr_buf[0] = b'0' + ((rm / 10) % 10) as u8;
+            tmr_buf[1] = b'0' + (rm % 10) as u8;
+            tmr_buf[2] = b':';
+            tmr_buf[3] = b'0' + ((rs / 10) % 10) as u8;
+            tmr_buf[4] = b'0' + (rs % 10) as u8;
+            tmr_buf[5..10].copy_from_slice(b" LEFT");
+            let tmr_txt = if ex.submitted { "TIME LOCK" } else { core::str::from_utf8(&tmr_buf).unwrap_or("00:00 LEFT") };
+            let (tmr_bg, tmr_fg) = if ex.submitted {
+                (0x06_5F_46, 0xEC_FD_F5)
+            } else if rem_s <= 15 {
+                (0xB9_1C_1C, 0xFE_F2_F2)
+            } else if rem_s <= 60 {
+                (0xB4_53_09, 0xFF_FB_EB)
+            } else {
+                (0x05_96_69, 0xF8_FA_FC)
+            };
+            let tmr_w = font::measure_text(tmr_txt) as isize;
+            let tmr_x = clk_pill_x - tmr_w - 30;
+            fill_round_rect_aa(&mut srf, tmr_x, ly + 17, tmr_w + 20, 26, 6, tmr_bg, 255);
+            font::draw_text(&mut srf, tmr_x + 10, ly + 22, tmr_txt, tmr_fg);
+
+            let id_w = font::measure_text(cid_s) as isize;
+            let id_pill_x = tmr_x - id_w - 50;
+            if id_pill_x > lx + 420 {
+                fill_round_rect_aa(&mut srf, id_pill_x, ly + 17, id_w + 40, 26, 6, 0x1E_29_3B, 255);
+                font::draw_text(&mut srf, id_pill_x + 10, ly + 22, "ID:", 0x94_A3_B8);
+                font::draw_text(&mut srf, id_pill_x + 32, ly + 22, cid_s, 0xF8_FA_FC);
+            }
+
+            // Aggregate stats
+            let q_total = crate::vault::EXAM_QUESTIONS.len();
+            let mut answered = 0usize;
+            let mut rev_cnt = 0usize;
+            for qi in 0..q_total {
+                if ex.answers[qi] != 0 { answered += 1; }
+                if ex.review[qi] { rev_cnt += 1; }
+            }
+            let left_cnt = q_total.saturating_sub(answered);
+
+            // Centered readable Question Card geometry (max 960px wide inside canvas)
+            let card_max_w = 960isize;
+            let card_w = (canvas_w - 72).clamp(280, card_max_w);
+            let card_x = lx + (canvas_w - card_w) / 2;
+            let card_y = body_y + 32;
+            let card_h = (act_y - card_y - 28).clamp(260, 520);
+
+            if ex.submitted {
+                // Official White Certificate Receipt Card
+                fill_round_rect_aa(&mut srf, card_x - 1, card_y - 1, card_w + 2, card_h + 2, 11, 0xE2_E8_F0, 255);
+                fill_round_rect_aa(&mut srf, card_x, card_y, card_w, card_h, 10, 0xFF_FF_FF, 255);
+
+                fill_round_rect_aa(&mut srf, card_x, card_y, card_w, 72, 10, 0x06_5F_46, 255);
+                fill_round_rect_aa(&mut srf, card_x, card_y + 52, card_w, 20, 0, 0x06_5F_46, 255);
+                font::draw_text(&mut srf, card_x + 28, card_y + 18, "EXAM SUBMITTED & SEALED", 0xF8_FA_FC);
+                font::draw_text(&mut srf, card_x + 28, card_y + 42, "Cryptographic SHA-256 receipt verified", 0xA7_F3_D0);
+                let rl_s = "LOCKED";
+                let rl_w = font::measure_text(rl_s) as isize;
+                fill_round_rect_aa(&mut srf, card_x + card_w - rl_w - 48, card_y + 24, rl_w + 22, 24, 6, 0x06_4E_3B, 255);
+                font::draw_text(&mut srf, card_x + card_w - rl_w - 37, card_y + 28, rl_s, 0x6E_E7_B7);
+
+                let ry0 = card_y + 100;
+                let mut ans_buf = [0u8; 16];
+                let mut ap = 0usize;
+                fmt_dec(answered, &mut ans_buf, &mut ap);
+                for &b in b" / " { ans_buf[ap] = b; ap += 1; }
+                fmt_dec(q_total, &mut ans_buf, &mut ap);
+                let ans_s = core::str::from_utf8(&ans_buf[..ap]).unwrap_or("0 / 0");
+
+                let rows = [
+                    ("CANDIDATE ID", cid_s, 0x0F_17_2A),
+                    ("QUESTIONS ANSWERED", ans_s, 0x05_96_69),
+                    ("TIMESTAMP (IST)", kclk_s, 0x0F_17_2A),
+                    ("STORAGE GUARD", "READ-ONLY (RO=ON)", 0x05_96_69),
+                ];
+                for (ri, (k, v, vc)) in rows.iter().enumerate() {
+                    let ry = ry0 + (ri as isize) * 38;
+                    font::draw_text(&mut srf, card_x + 28, ry, k, 0x64_74_8B);
+                    font::draw_text(&mut srf, card_x + 220, ry, v, *vc);
+                    fill_round_rect_aa(&mut srf, card_x + 28, ry + 26, card_w - 56, 1, 0, 0xE2_E8_F0, 255);
+                }
+
+                let r_dig = crate::vault::session_receipt(tsos_identity::VERSION);
+                let mut r_hex = [b'0'; 64];
+                crate::vault::format_hex(&r_dig, &mut r_hex);
+                let r_32 = core::str::from_utf8(&r_hex[..32]).unwrap_or("00000000000000000000000000000000");
+                let hbox_y = ry0 + 168;
+                fill_round_rect_aa(&mut srf, card_x + 28, hbox_y, card_w - 56, 56, 8, 0x0F_17_2A, 255);
+                font::draw_text(&mut srf, card_x + 44, hbox_y + 10, "SHA-256 RECEIPT HASH", 0x94_A3_B8);
+                font::draw_text(&mut srf, card_x + 44, hbox_y + 30, r_32, 0x38_BD_F8);
+            } else {
+                let mut live_qbuf = [0u8; 256];
+                let live_parsed = crate::vault::parse_live_question_ranges(ex.q_idx, &mut live_qbuf);
+                let (eff_q, eff_opts, is_live_q) = if let Some((qr, or)) = live_parsed {
+                    let q_s = core::str::from_utf8(&live_qbuf[qr.0..qr.1]).unwrap_or(q_text);
+                    let o0 = core::str::from_utf8(&live_qbuf[or[0].0..or[0].1]).unwrap_or(opts[0]);
+                    let o1 = core::str::from_utf8(&live_qbuf[or[1].0..or[1].1]).unwrap_or(opts[1]);
+                    let o2 = core::str::from_utf8(&live_qbuf[or[2].0..or[2].1]).unwrap_or(opts[2]);
+                    let o3 = core::str::from_utf8(&live_qbuf[or[3].0..or[3].1]).unwrap_or(opts[3]);
+                    (q_s, [o0, o1, o2, o3], true)
+                } else {
+                    (q_text, opts, false)
+                };
+
+                // White elevated Question Card with crisp 1px border
+                fill_round_rect_aa(&mut srf, card_x - 1, card_y - 1, card_w + 2, card_h + 2, 11, 0xE2_E8_F0, 255);
+                fill_round_rect_aa(&mut srf, card_x, card_y, card_w, card_h, 10, 0xFF_FF_FF, 255);
+
+                // Card top metadata strip
+                fill_round_rect_aa(&mut srf, card_x, card_y, card_w, 44, 10, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, card_x, card_y + 30, card_w, 14, 0, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, card_x, card_y + 44, card_w, 1, 0, 0xE2_E8_F0, 255);
+
+                let mut qhdr = [0u8; 28];
+                let mut hp = 0usize;
+                for &b in b"QUESTION " { qhdr[hp] = b; hp += 1; }
+                fmt_dec(ex.q_idx + 1, &mut qhdr, &mut hp);
+                for &b in b" OF " { qhdr[hp] = b; hp += 1; }
+                fmt_dec(q_total, &mut qhdr, &mut hp);
+                let qhdr_s = core::str::from_utf8(&qhdr[..hp]).unwrap_or("QUESTION");
+                font::draw_text(&mut srf, card_x + 28, card_y + 14, qhdr_s, 0x03_69_A1);
+
+                let src_lbl = if is_live_q { "LIVE PAPER" } else { "SINGLE CHOICE  |  DEMO" };
+                let src_col = if is_live_q { 0x05_96_69 } else { 0x64_74_8B };
+                let src_w = font::measure_text(src_lbl) as isize;
+                font::draw_text(&mut srf, card_x + card_w - src_w - 28, card_y + 14, src_lbl, src_col);
+
+                // Question Stem (deep ink on pure white)
+                font::draw_text(&mut srf, card_x + 28, card_y + 68, eff_q, 0x0F_17_2A);
+                font::draw_text(&mut srf, card_x + 29, card_y + 68, eff_q, 0x0F_17_2A);
+
+                // Crisp A-D Option Cards (56px tall, 14px gap)
+                let opt_h = 56isize;
+                let opt_gap = 14isize;
+                for (i, opt) in eff_opts.iter().enumerate() {
+                    let oy = card_y + 114 + (i as isize) * (opt_h + opt_gap);
+                    let chosen = sel == (i as u8 + 1);
+                    let bg = if chosen { 0xEC_FD_F5 } else { 0xFF_FF_FF };
+                    let bdr = if chosen { 0x05_96_69 } else { 0xCB_D5_E1 };
+                    let fg = if chosen { 0x06_4E_3B } else { 0x1E_29_3B };
+                    let badge_bg = if chosen { 0x05_96_69 } else { 0xF1_F5_F9 };
+                    let badge_fg = if chosen { 0xFF_FF_FF } else { 0x33_41_55 };
+                    fill_round_rect_aa(&mut srf, card_x + 28, oy, card_w - 56, opt_h, 8, bdr, 255);
+                    fill_round_rect_aa(&mut srf, card_x + 29, oy + 1, card_w - 58, opt_h - 2, 7, bg, 255);
+                    if chosen {
+                        fill_round_rect_aa(&mut srf, card_x + 28, oy, 5, opt_h, 4, 0x05_96_69, 255);
+                    }
+                    fill_round_rect_aa(&mut srf, card_x + 44, oy + 13, 30, 30, 15, badge_bg, 255);
+                    let let_s = match i { 0 => "A", 1 => "B", 2 => "C", _ => "D" };
+                    font::draw_text(&mut srf, card_x + 55, oy + 20, let_s, badge_fg);
+                    let opt_clean = if opt.len() > 3 && opt.as_bytes()[1] == b')' && opt.as_bytes()[2] == b' ' {
+                        &opt[3..]
+                    } else {
+                        opt
+                    };
+                    font::draw_text(&mut srf, card_x + 88, oy + 20, opt_clean, fg);
+                    if chosen {
+                        let tag = "SELECTED";
+                        let tw = font::measure_text(tag) as isize;
+                        font::draw_text(&mut srf, card_x + card_w - tw - 44, oy + 20, tag, 0x06_5F_46);
+                    }
+                }
+            }
+
+            // Docked CBT Action Bar at bottom of Left Canvas
+            fill_round_rect_aa(&mut srf, lx, act_y, canvas_w, act_h, 0, 0xFF_FF_FF, 255);
+            fill_round_rect_aa(&mut srf, lx, act_y, canvas_w, 1, 0, 0xE2_E8_F0, 255);
+
+            // Previous Button
+            let prev_w = 124isize;
+            fill_round_rect_aa(&mut srf, lx + 28, act_y + 13, prev_w, 38, 7, 0xCB_D5_E1, 255);
+            fill_round_rect_aa(&mut srf, lx + 29, act_y + 14, prev_w - 2, 36, 6, 0xF8_FA_FC, 255);
+            font::draw_text(&mut srf, lx + 48, act_y + 24, "< Previous", 0x0F_17_2A);
+
+            // Mark for Review Button (status indicator)
+            let is_rev = ex.review[ex.q_idx];
+            let rev_bdr = if is_rev { 0xD9_77_06 } else { 0xCB_D5_E1 };
+            let rev_bg = if is_rev { 0xFE_F3_C7 } else { 0xFF_FF_FF };
+            let rev_fg = if is_rev { 0x92_40_0E } else { 0x47_55_69 };
+            let rev_lbl = if is_rev { "Reviewed (R)" } else { "Mark Review (R)" };
+            let rev_w = 152isize;
+            fill_round_rect_aa(&mut srf, lx + 164, act_y + 13, rev_w, 38, 7, rev_bdr, 255);
+            fill_round_rect_aa(&mut srf, lx + 165, act_y + 14, rev_w - 2, 36, 6, rev_bg, 255);
+            let rlw = font::measure_text(rev_lbl) as isize;
+            font::draw_text(&mut srf, lx + 164 + (rev_w - rlw) / 2, act_y + 24, rev_lbl, rev_fg);
+
+            // Center subtle shortcut / confirm hint
+            let hint_txt = if ex.submitted {
+                "Session locked — reboot to start new exam"
+            } else if is_submit_armed() {
+                "CONFIRM: Press [S/Enter] again to SUBMIT"
+            } else {
+                "[1-4/A-D] Ans  |  [P/N] Nav  |  [S] Submit"
+            };
+            let hint_col = if is_submit_armed() { 0xB4_53_09 } else if ex.submitted { 0x05_96_69 } else { 0x64_74_8B };
+            let hw = font::measure_text(hint_txt) as isize;
+            if canvas_w >= 760 {
+                font::draw_text(&mut srf, lx + (canvas_w - hw) / 2 + 40, act_y + 24, hint_txt, hint_col);
+            }
+
+            // Primary Save & Next Button
+            let next_w = 148isize;
+            let next_x = lx + canvas_w - next_w - 28;
+            fill_round_rect_aa(&mut srf, next_x, act_y + 13, next_w, 38, 7, 0x0F_17_2A, 255);
+            font::draw_text(&mut srf, next_x + 24, act_y + 24, "Save & Next >", 0xF8_FA_FC);
+
+            // 3. Right Sidebar: KPI Tiles + Progress + 5-col Paginated Palette + Legend + Submit Dock
+            let cta_y = ly + wh - 56;
+            let pad_s = 20isize;
+            let inner_w = side_w - pad_s * 2;
+
+            // 3-tile KPI Summary Strip
+            let kpi_gap = 8isize;
+            let kpi_w = (inner_w - kpi_gap * 2) / 3;
+            let kpi_y = body_y + 20;
+            let kpis = [
+                (answered, "ANS", 0x05_96_69u32),
+                (rev_cnt, "REV", 0xD9_77_06u32),
+                (left_cnt, "LEFT", 0x47_55_69u32),
+            ];
+            for (ki, (val, lbl, col)) in kpis.iter().enumerate() {
+                let kx = side_x + pad_s + (ki as isize) * (kpi_w + kpi_gap);
+                fill_round_rect_aa(&mut srf, kx, kpi_y, kpi_w, 52, 7, 0xE2_E8_F0, 255);
+                fill_round_rect_aa(&mut srf, kx + 1, kpi_y + 1, kpi_w - 2, 50, 6, 0xFF_FF_FF, 255);
+                let mut vbuf = [0u8; 8];
+                let mut vp = 0usize;
+                fmt_dec(*val, &mut vbuf, &mut vp);
+                let vs = core::str::from_utf8(&vbuf[..vp]).unwrap_or("0");
+                let vw = font::measure_text(vs) as isize;
+                font::draw_text(&mut srf, kx + (kpi_w - vw) / 2, kpi_y + 9, vs, *col);
+                let lw = font::measure_text(lbl) as isize;
+                font::draw_text(&mut srf, kx + (kpi_w - lw) / 2, kpi_y + 30, lbl, 0x64_74_8B);
+            }
+
+            // Progress bar
+            let pby = kpi_y + 68;
+            let pb_fill = (inner_w * (answered as isize)) / (q_total.max(1) as isize);
+            fill_round_rect_aa(&mut srf, side_x + pad_s, pby, inner_w, 8, 4, 0xCB_D5_E1, 255);
+            if pb_fill > 0 {
+                fill_round_rect_aa(&mut srf, side_x + pad_s, pby, pb_fill.max(8), 8, 4, 0x05_96_69, 255);
+            }
+            let mut pbuf2 = [0u8; 28];
+            let mut pp = 0usize;
+            fmt_dec(answered, &mut pbuf2, &mut pp);
+            for &b in b" / " { pbuf2[pp] = b; pp += 1; }
+            fmt_dec(q_total, &mut pbuf2, &mut pp);
+            for &b in b" ANSWERED" { pbuf2[pp] = b; pp += 1; }
+            font::draw_text(&mut srf, side_x + pad_s, pby + 16, core::str::from_utf8(&pbuf2[..pp]).unwrap_or("0 / 0 ANSWERED"), 0x33_41_55);
+
+            // Palette header + divider
+            let pal_hdr_y = pby + 48;
+            fill_round_rect_aa(&mut srf, side_x + pad_s, pal_hdr_y - 10, inner_w, 1, 0, 0xCB_D5_E1, 255);
+            font::draw_text(&mut srf, side_x + pad_s, pal_hdr_y, "QUESTION PALETTE", 0x47_55_69);
+
             let pal_cols = 5usize;
             let pal_rows_max = 8usize;
             let pal_per_page = pal_cols * pal_rows_max;
@@ -585,40 +699,38 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let page_count = page_end.saturating_sub(page_start);
             let use_cols = if q_total <= 4 { q_total.max(1) } else { pal_cols };
             let grid_rows = page_count.max(1).div_ceil(use_cols);
-            let tile_gap = 5isize;
-            let row_gap = 5isize;
-            let tile_h = if q_total <= 9 { 36isize } else { 28isize };
-            let tile_w = ((side_w - 36 - tile_gap * (use_cols.saturating_sub(1) as isize)) / (use_cols as isize)).max(30);
+            let tile_gap = 6isize;
+            let row_gap = 6isize;
+            let tile_h = if q_total <= 9 { 38isize } else { 30isize };
+            let tile_w = ((inner_w - tile_gap * (use_cols.saturating_sub(1) as isize)) / (use_cols as isize)).max(32);
 
             for local_i in 0..page_count {
                 let qi = page_start + local_i;
                 let col = local_i % use_cols;
                 let row = local_i / use_cols;
-                let qx = side_x + 18 + (col as isize) * (tile_w + tile_gap);
-                let qy = body_y + 46 + (row as isize) * (tile_h + row_gap);
-                let q_bg = if qi == ex.q_idx {
-                    0x02_84_C7
+                let qx = side_x + pad_s + (col as isize) * (tile_w + tile_gap);
+                let qy = pal_hdr_y + 28 + (row as isize) * (tile_h + row_gap);
+                let (q_bg, q_bdr, q_fg) = if qi == ex.q_idx {
+                    (0x0F_17_2A, 0x0F_17_2A, 0xFF_FF_FF)
                 } else if ex.review[qi] {
-                    0xD9_77_06
+                    (0xD9_77_06, 0xB4_53_09, 0xFF_FF_FF)
                 } else if ex.answers[qi] != 0 {
-                    0x05_96_69
+                    (0x05_96_69, 0x04_78_57, 0xFF_FF_FF)
                 } else {
-                    0x1E_29_3B
+                    (0xFF_FF_FF, 0xCB_D5_E1, 0x33_41_55)
                 };
                 let mut lbuf = [0u8; 6];
                 let mut lp = 0usize;
-                if q_total <= 9 {
-                    lbuf[lp] = b'Q';
-                    lp += 1;
-                }
+                if q_total <= 9 { lbuf[lp] = b'Q'; lp += 1; }
                 fmt_dec(qi + 1, &mut lbuf, &mut lp);
                 let q_lbl = core::str::from_utf8(&lbuf[..lp]).unwrap_or("?");
-                fill_round_rect_aa(&mut srf, qx, qy, tile_w, tile_h, 6, q_bg, 240);
+                fill_round_rect_aa(&mut srf, qx, qy, tile_w, tile_h, 6, q_bdr, 255);
+                fill_round_rect_aa(&mut srf, qx + 1, qy + 1, tile_w - 2, tile_h - 2, 5, q_bg, 255);
                 let qlw = font::measure_text(q_lbl) as isize;
-                font::draw_text(&mut srf, qx + (tile_w - qlw) / 2, qy + (tile_h - 14) / 2, q_lbl, 0xF8_FA_FC);
+                font::draw_text(&mut srf, qx + (tile_w - qlw) / 2, qy + (tile_h - 14) / 2, q_lbl, q_fg);
             }
 
-            let mut after_grid_y = body_y + 46 + (grid_rows as isize) * (tile_h + row_gap) + 4;
+            let mut after_grid_y = pal_hdr_y + 28 + (grid_rows as isize) * (tile_h + row_gap) + 6;
             if total_pages > 1 {
                 let mut pg_buf = [0u8; 28];
                 let mut gp = 0usize;
@@ -631,62 +743,38 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 pg_buf[gp] = b'-'; gp += 1;
                 fmt_dec(page_end, &mut pg_buf, &mut gp);
                 pg_buf[gp] = b')'; gp += 1;
-                let pg_s = core::str::from_utf8(&pg_buf[..gp]).unwrap_or("PG");
-                font::draw_text(&mut srf, side_x + 18, after_grid_y, pg_s, 0x94_A3_B8);
+                font::draw_text(&mut srf, side_x + pad_s, after_grid_y, core::str::from_utf8(&pg_buf[..gp]).unwrap_or("PG"), 0x47_55_69);
                 after_grid_y += 22;
             }
 
-            let pby = after_grid_y + 8;
-            let pb_w = side_w - 36;
-            let pb_fill = (pb_w * (answered as isize)) / (q_total.max(1) as isize);
-            fill_round_rect_aa(&mut srf, side_x + 18, pby, pb_w, 10, 5, 0x1E_29_3B, 235);
-            if pb_fill > 0 {
-                fill_round_rect_aa(&mut srf, side_x + 18, pby, pb_fill.max(10), 10, 5, 0x34_D3_99, 245);
-            }
-            let mut pbuf2 = [0u8; 28];
-            let mut pp = 0usize;
-            fmt_dec(answered, &mut pbuf2, &mut pp);
-            for &b in b" / " { pbuf2[pp] = b; pp += 1; }
-            fmt_dec(q_total, &mut pbuf2, &mut pp);
-            for &b in b" ANSWERED" { pbuf2[pp] = b; pp += 1; }
-            font::draw_text(&mut srf, side_x + 18, pby + 18, core::str::from_utf8(&pbuf2[..pp]).unwrap_or("0 / 0 ANSWERED"), 0xCB_D5_E1);
-
-            let leg_y = pby + 48;
+            // 2x2 Compact Legend
+            let leg_y = after_grid_y + 14;
+            let half_w = inner_w / 2;
             let leg_items = [
-                (0x05_96_69u32, "Answered"),
-                (0x02_84_C7u32, "Current"),
-                (0xD9_77_06u32, "Review (R)"),
-                (0x1E_29_3Bu32, "Not Visited"),
+                (0x05_96_69u32, 0x05_96_69u32, "Answered"),
+                (0x0F_17_2Au32, 0x0F_17_2Au32, "Current"),
+                (0xD9_77_06u32, 0xD9_77_06u32, "Review"),
+                (0xFF_FF_FFu32, 0x94_A3_B8u32, "Unvisited"),
             ];
-            for (li, (col, lbl)) in leg_items.iter().enumerate() {
-                let ly_row = leg_y + (li as isize) * 24;
-                if ly_row + 18 < cta_y {
-                    fill_round_rect_aa(&mut srf, side_x + 18, ly_row + 4, 10, 10, 5, *col, 240);
-                    font::draw_text(&mut srf, side_x + 36, ly_row, lbl, 0x94_A3_B8);
+            if leg_y + 54 < cta_y - 12 {
+                for (li, (bg_c, bdr_c, lbl)) in leg_items.iter().enumerate() {
+                    let lx_c = side_x + pad_s + ((li % 2) as isize) * half_w;
+                    let ly_c = leg_y + ((li / 2) as isize) * 24;
+                    fill_round_rect_aa(&mut srf, lx_c, ly_c + 3, 12, 12, 3, *bdr_c, 255);
+                    fill_round_rect_aa(&mut srf, lx_c + 1, ly_c + 4, 10, 10, 2, *bg_c, 255);
+                    font::draw_text(&mut srf, lx_c + 18, ly_c, lbl, 0x47_55_69);
                 }
             }
 
+            // Bottom-Anchored Submit Dock
+            fill_round_rect_aa(&mut srf, side_x, act_y, side_w, act_h, 0, 0xFF_FF_FF, 255);
+            fill_round_rect_aa(&mut srf, side_x, act_y, side_w, 1, 0, 0xE2_E8_F0, 255);
             let sub_bg = if ex.submitted { 0x06_4E_3B } else { 0x05_96_69 };
-            let sub_fg = if ex.submitted { 0x34_D3_99 } else { 0xF8_FA_FC };
+            let sub_fg = if ex.submitted { 0xA7_F3_D0 } else { 0xFF_FF_FF };
             let sub_lbl = if ex.submitted { "RECEIPT LOCKED" } else { "SUBMIT EXAM" };
-            fill_round_rect_aa(&mut srf, side_x + 18, cta_y, side_w - 36, 38, 8, sub_bg, 245);
+            fill_round_rect_aa(&mut srf, side_x + pad_s, act_y + 11, inner_w, 42, 8, sub_bg, 255);
             let slw = font::measure_text(sub_lbl) as isize;
-            font::draw_text(&mut srf, side_x + 18 + (side_w - 36 - slw) / 2, cta_y + 10, sub_lbl, sub_fg);
-
-            // 4. Clean bottom keyboard shortcut bar
-            let ftr_txt = if ex.submitted {
-                "Session locked — receipt verified. Reboot device to start a new exam session."
-            } else {
-                "[1-4/A-D] Ans  |  [R] Review  |  [P/N/Tab] Prev/Next  |  [S/Enter] Submit"
-            };
-            let (ftr_disp, ftr_col) = if ex.submitted {
-                (ftr_txt, 0x6E_E7_B7)
-            } else if is_submit_armed() {
-                ("CONFIRM: Press [S/Enter] again to SUBMIT  |  Any other key to Cancel", 0xFB_BF_24)
-            } else {
-                (ftr_txt, 0x94_A3_B8)
-            };
-            font::draw_text(&mut srf, lx + 24, ly + wh - 29, ftr_disp, ftr_col);
+            font::draw_text(&mut srf, side_x + pad_s + (inner_w - slw) / 2, act_y + 24, sub_lbl, sub_fg);
         } else { match active {
             crate::wm::AppId::System => {
                 font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
@@ -1390,37 +1478,52 @@ pub enum KioskHit {
 /// Pure pixel hit-test for Exam Vault Kiosk `Q1`-`Q3` palette pills and `A`-`D` option cards.
 pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Option<KioskHit> {
     let cw = scr_w.min(MAX_W);
-    let win_w = cw.saturating_sub(32);
-    let win_h = scr_h.saturating_sub(56);
-    let win_x = 16usize;
-    let win_y = 40usize;
-    if cx < win_x || cy < win_y || cx >= win_x + win_w || cy >= win_y + win_h {
+    let ww = cw as isize;
+    let wh = scr_h as isize;
+    if (cx as isize) >= ww || (cy as isize) >= wh {
         return None;
     }
-    let rx = (cx - win_x) as isize;
-    let ry = (cy - win_y) as isize;
-    let ww = win_w as isize;
-    let wh = win_h as isize;
-    let body_y = 98isize;
-    let body_h = (wh - 150).max(200);
-    let side_w = if ww >= 760 { 256isize } else { 196isize };
-    let left_x = 22isize;
-    let side_x = ww - 22 - side_w;
-    let left_w = (side_x - left_x - 16).max(260);
+    let rx = cx as isize;
+    let ry = cy as isize;
+    let hdr_h = 60isize;
+    let side_w = if ww >= 960 { 300isize } else { 248isize };
+    let canvas_w = (ww - side_w).max(320);
+    let side_x = canvas_w;
+    let body_y = hdr_h;
+    let act_h = 64isize;
+    let act_y = wh - act_h;
+    let pad_s = 20isize;
+    let inner_w = side_w - pad_s * 2;
 
-    // 1. Left card: A-D option cards
-    let opt_h = 46isize;
-    let opt_gap = 12isize;
-    if rx >= left_x + 20 && rx < left_x + left_w - 20 {
+    // 1. Left Question Card A-D Options
+    let card_w = (canvas_w - 72).clamp(280, 960);
+    let card_x = (canvas_w - card_w) / 2;
+    let card_y = body_y + 32;
+    let opt_h = 56isize;
+    let opt_gap = 14isize;
+    if rx >= card_x + 28 && rx < card_x + card_w - 28 {
         for i in 0..4usize {
-            let oy = body_y + 84 + (i as isize) * (opt_h + opt_gap);
+            let oy = card_y + 114 + (i as isize) * (opt_h + opt_gap);
             if ry >= oy && ry < oy + opt_h {
                 return Some(KioskHit::Answer(i as u8 + 1));
             }
         }
     }
 
-    // 2. Right sidebar: 5-column paginated QUESTION PALETTE grid
+    // 2. Docked Action Bar: Previous & Save & Next
+    if ry >= act_y + 13 && ry < act_y + 51 {
+        if rx >= 28 && rx < 28 + 124 {
+            return Some(KioskHit::Prev);
+        }
+        let next_w = 148isize;
+        let next_x = canvas_w - next_w - 28;
+        if rx >= next_x && rx < next_x + next_w {
+            return Some(KioskHit::Next);
+        }
+    }
+
+    // 3. Right Sidebar: 5-col paginated QUESTION PALETTE grid
+    let pal_hdr_y = body_y + 20 + 68 + 48;
     let q_total = crate::vault::EXAM_QUESTIONS.len();
     let pal_cols = 5usize;
     let pal_per_page = pal_cols * 8;
@@ -1430,23 +1533,22 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
     let page_end = (page_start + pal_per_page).min(q_total);
     let page_count = page_end.saturating_sub(page_start);
     let use_cols = if q_total <= 4 { q_total.max(1) } else { pal_cols };
-    let tile_gap = 5isize;
-    let row_gap = 5isize;
-    let tile_h = if q_total <= 9 { 36isize } else { 28isize };
-    let tile_w = ((side_w - 36 - tile_gap * (use_cols.saturating_sub(1) as isize)) / (use_cols as isize)).max(30);
+    let tile_gap = 6isize;
+    let row_gap = 6isize;
+    let tile_h = if q_total <= 9 { 38isize } else { 30isize };
+    let tile_w = ((inner_w - tile_gap * (use_cols.saturating_sub(1) as isize)) / (use_cols as isize)).max(32);
     for local_i in 0..page_count {
         let col = local_i % use_cols;
         let row = local_i / use_cols;
-        let qx = side_x + 18 + (col as isize) * (tile_w + tile_gap);
-        let qy = body_y + 46 + (row as isize) * (tile_h + row_gap);
+        let qx = side_x + pad_s + (col as isize) * (tile_w + tile_gap);
+        let qy = pal_hdr_y + 28 + (row as isize) * (tile_h + row_gap);
         if rx >= qx && rx < qx + tile_w && ry >= qy && ry < qy + tile_h {
             return Some(KioskHit::Question(page_start + local_i));
         }
     }
 
-    // 3. Right sidebar: SUBMIT EXAM button
-    let cta_y = body_y + body_h - 54;
-    if rx >= side_x + 18 && rx < side_x + side_w - 18 && ry >= cta_y && ry < cta_y + 38 {
+    // 4. Right Sidebar: SUBMIT EXAM Dock
+    if rx >= side_x + pad_s && rx < side_x + side_w - pad_s && ry >= act_y + 11 && ry < act_y + 53 {
         return Some(KioskHit::Submit);
     }
     None
@@ -1484,26 +1586,29 @@ pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
 pub fn kiosk_hit_test_self_test() -> bool {
     let cw = 1280usize;
     let sh = 720usize;
-    let wx = 16usize;
-    let wy = 40usize;
-    let ww = cw - 32;
-    let wh = sh - 56;
-    let body_y = 98usize;
-    let body_h = wh - 150;
-    let side_w = 256usize;
-    let side_x = ww - 22 - side_w;
+    let side_w = 300usize;
+    let canvas_w = cw - side_w;
+    let side_x = canvas_w;
+    let inner_w = side_w - 40;
     let q_total = crate::vault::EXAM_QUESTIONS.len();
     let use_cols = if q_total <= 4 { q_total.max(1) } else { 5 };
-    let tile_w = (side_w - 36 - 5 * (use_cols - 1)) / use_cols;
-    let q1_x = wx + side_x + 18 + (tile_w + 5) + 10;
-    let q1_y = wy + body_y + 46 + 12;
-    let ans2_x = wx + 22 + 120;
-    let ans2_y = wy + body_y + 84 + 58 + 20;
-    let sub_x = wx + side_x + 18 + 60;
-    let sub_y = wy + body_y + body_h - 54 + 18;
+    let tile_w = (inner_w - 6 * (use_cols - 1)) / use_cols;
+    let pal_hdr_y = 60 + 20 + 68 + 48;
+    let card_w = (canvas_w - 72).min(960);
+    let card_x = (canvas_w - card_w) / 2;
+    let q1_x = side_x + 20 + (tile_w + 6) + 12;
+    let q1_y = pal_hdr_y + 28 + 14;
+    let ans2_x = card_x + 120;
+    let ans2_y = 60 + 32 + 114 + 70 + 20;
+    let prev_x = 60;
+    let next_x = canvas_w - 100;
+    let sub_x = side_x + 150;
+    let act_btn_y = sh - 64 + 28;
     kiosk_hit_test(cw, sh, q1_x, q1_y) == Some(KioskHit::Question(1))
         && kiosk_hit_test(cw, sh, ans2_x, ans2_y) == Some(KioskHit::Answer(2))
-        && kiosk_hit_test(cw, sh, sub_x, sub_y) == Some(KioskHit::Submit)
+        && kiosk_hit_test(cw, sh, prev_x, act_btn_y) == Some(KioskHit::Prev)
+        && kiosk_hit_test(cw, sh, next_x, act_btn_y) == Some(KioskHit::Next)
+        && kiosk_hit_test(cw, sh, sub_x, act_btn_y) == Some(KioskHit::Submit)
         && kiosk_hit_test(cw, sh, 10, 10).is_none()
 }
 
@@ -1658,17 +1763,17 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
 pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
     let is_kiosk = crate::vault::is_kiosk_active();
     let win_w = if is_kiosk {
-        cw.saturating_sub(32)
+        cw
     } else {
         720usize.min(cw.saturating_sub(48))
     };
     let win_h = if is_kiosk {
-        h.saturating_sub(56)
+        h
     } else {
         360usize.min(h.saturating_sub(160))
     };
     let win_x = if is_kiosk {
-        16
+        0
     } else {
         match crate::wm::win_snap() {
             0 => 24,
@@ -1677,7 +1782,7 @@ pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
         }
     };
     let win_y = if is_kiosk {
-        40
+        0
     } else {
         ((h.saturating_sub(win_h)) / 2).saturating_sub(12)
     };
