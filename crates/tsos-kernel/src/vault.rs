@@ -188,6 +188,7 @@ pub fn active_question_count() -> usize {
     }
 }
 
+#[allow(dead_code)]
 pub fn set_active_question_count(count: usize) {
     let clamped = count.clamp(1, MAX_EXAM_QUESTIONS);
     EXAM_COUNT.store(clamped, Ordering::Release);

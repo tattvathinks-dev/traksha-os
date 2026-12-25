@@ -343,8 +343,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         let bar_w = (win_w as isize - 394).max(80);
                 if crate::vault::is_kiosk_active() {
             let ex = crate::vault::exam_snapshot();
-            let (q_text, opts) = crate::vault::EXAM_QUESTIONS[ex.q_idx];
-            let sel = ex.answers[ex.q_idx];
+            let (q_text, opts) = crate::vault::EXAM_QUESTIONS[ex.q_idx % crate::vault::EXAM_QUESTIONS.len()];
+            let sel = crate::vault::question_answer(ex.q_idx);
             let ww = win_w as isize;
             let wh = win_h as isize;
             let mut cid_buf = [0u8; crate::vault::CAND_ID_CAP];
@@ -483,12 +483,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             }
 
             // Aggregate stats
-            let q_total = crate::vault::EXAM_QUESTIONS.len();
+            let q_total = crate::vault::active_question_count();
             let mut answered = 0usize;
             let mut rev_cnt = 0usize;
             for qi in 0..q_total {
-                if ex.answers[qi] != 0 { answered += 1; }
-                if ex.review[qi] { rev_cnt += 1; }
+                if crate::vault::question_answer(qi) != 0 { answered += 1; }
+                if crate::vault::question_review(qi) { rev_cnt += 1; }
             }
             let left_cnt = q_total.saturating_sub(answered);
 
@@ -655,7 +655,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             font::draw_text(&mut srf, lx + 48, act_y + 24, "< Previous", 0x0F_17_2A);
 
             // Mark for Review Button (status indicator)
-            let is_rev = ex.review[ex.q_idx];
+            let is_rev = crate::vault::question_review(ex.q_idx);
             let rev_bdr = if is_rev { 0xD9_77_06 } else { 0xCB_D5_E1 };
             let rev_bg = if is_rev { 0xFE_F3_C7 } else { 0xFF_FF_FF };
             let rev_fg = if is_rev { 0x92_40_0E } else { 0x47_55_69 };
@@ -757,9 +757,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let qy = pal_hdr_y + 28 + (row as isize) * (tile_h + row_gap);
                 let (q_bg, q_bdr, q_fg) = if qi == ex.q_idx {
                     (0x0F_17_2A, 0x0F_17_2A, 0xFF_FF_FF)
-                } else if ex.review[qi] {
+                } else if crate::vault::question_review(qi) {
                     (0xD9_77_06, 0xB4_53_09, 0xFF_FF_FF)
-                } else if ex.answers[qi] != 0 {
+                } else if crate::vault::question_answer(qi) != 0 {
                     (0x05_96_69, 0x04_78_57, 0xFF_FF_FF)
                 } else {
                     (0xFF_FF_FF, 0xCB_D5_E1, 0x33_41_55)
@@ -1569,7 +1569,7 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
 
     // 3. Right Sidebar: 5-col paginated QUESTION PALETTE grid
     let pal_hdr_y = body_y + 20 + 68 + 48;
-    let q_total = crate::vault::EXAM_QUESTIONS.len();
+    let q_total = crate::vault::active_question_count();
     let pal_cols = 5usize;
     let pal_per_page = pal_cols * 8;
     let total_pages = q_total.max(1).div_ceil(pal_per_page);
@@ -1635,7 +1635,7 @@ pub fn kiosk_hit_test_self_test() -> bool {
     let canvas_w = cw - side_w;
     let side_x = canvas_w;
     let inner_w = side_w - 40;
-    let q_total = crate::vault::EXAM_QUESTIONS.len();
+    let q_total = crate::vault::active_question_count();
     let use_cols = if q_total <= 4 { q_total.max(1) } else { 5 };
     let tile_w = (inner_w - 6 * (use_cols - 1)) / use_cols;
     let pal_hdr_y = 60 + 20 + 68 + 48;
