@@ -296,7 +296,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     // Render into heapless stack buffer in 24-row strips to stay lightweight & safe
     const STRIP_H: usize = 24;
     let strip_buf = &mut *core::ptr::addr_of_mut!(BAND_BUF);
-    let sw = bw.min(1320);
+    let sw = bw.min(MAX_W);
     let full_win_h = win_h;
     let mut sy = 0usize;
     while sy < bh {
