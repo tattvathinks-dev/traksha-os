@@ -1390,41 +1390,64 @@ pub enum KioskHit {
 /// Pure pixel hit-test for Exam Vault Kiosk `Q1`-`Q3` palette pills and `A`-`D` option cards.
 pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Option<KioskHit> {
     let cw = scr_w.min(MAX_W);
-    let win_w = 560usize.min(cw.saturating_sub(48));
-    let win_h = 340usize.min(scr_h.saturating_sub(170));
-    let win_x = (cw.saturating_sub(win_w)) / 2;
-    let win_y = ((scr_h.saturating_sub(win_h)) / 2).saturating_sub(12);
+    let win_w = cw.saturating_sub(32);
+    let win_h = scr_h.saturating_sub(56);
+    let win_x = 16usize;
+    let win_y = 40usize;
     if cx < win_x || cy < win_y || cx >= win_x + win_w || cy >= win_y + win_h {
         return None;
     }
-    let rx = cx - win_x;
-    let ry = cy - win_y;
-    if (80..100).contains(&ry) {
-        for qi in 0..crate::vault::EXAM_QUESTIONS.len() {
-            let qx = 24 + qi * 44;
-            if rx >= qx && rx < qx + 36 {
-                return Some(KioskHit::Question(qi));
-            }
-        }
-    }
-    if rx >= 24 && rx < win_w.saturating_sub(24) {
+    let rx = (cx - win_x) as isize;
+    let ry = (cy - win_y) as isize;
+    let ww = win_w as isize;
+    let wh = win_h as isize;
+    let body_y = 98isize;
+    let body_h = (wh - 150).max(200);
+    let side_w = if ww >= 760 { 256isize } else { 196isize };
+    let left_x = 22isize;
+    let side_x = ww - 22 - side_w;
+    let left_w = (side_x - left_x - 16).max(260);
+
+    // 1. Left card: A-D option cards
+    let opt_h = 46isize;
+    let opt_gap = 12isize;
+    if rx >= left_x + 20 && rx < left_x + left_w - 20 {
         for i in 0..4usize {
-            let oy = 138 + i * 32;
-            if ry >= oy && ry < oy + 26 {
+            let oy = body_y + 84 + (i as isize) * (opt_h + opt_gap);
+            if ry >= oy && ry < oy + opt_h {
                 return Some(KioskHit::Answer(i as u8 + 1));
             }
         }
     }
-    if (269..291).contains(&ry) {
-        if (24..80).contains(&rx) {
-            return Some(KioskHit::Prev);
+
+    // 2. Right sidebar: 5-column paginated QUESTION PALETTE grid
+    let q_total = crate::vault::EXAM_QUESTIONS.len();
+    let pal_cols = 5usize;
+    let pal_per_page = pal_cols * 8;
+    let total_pages = q_total.max(1).div_ceil(pal_per_page);
+    let cur_page = (crate::vault::exam_snapshot().q_idx / pal_per_page).min(total_pages.saturating_sub(1));
+    let page_start = cur_page * pal_per_page;
+    let page_end = (page_start + pal_per_page).min(q_total);
+    let page_count = page_end.saturating_sub(page_start);
+    let use_cols = if q_total <= 4 { q_total.max(1) } else { pal_cols };
+    let tile_gap = 5isize;
+    let row_gap = 5isize;
+    let tile_h = if q_total <= 9 { 36isize } else { 28isize };
+    let tile_w = ((side_w - 36 - tile_gap * (use_cols.saturating_sub(1) as isize)) / (use_cols as isize)).max(30);
+    for local_i in 0..page_count {
+        let col = local_i % use_cols;
+        let row = local_i / use_cols;
+        let qx = side_x + 18 + (col as isize) * (tile_w + tile_gap);
+        let qy = body_y + 46 + (row as isize) * (tile_h + row_gap);
+        if rx >= qx && rx < qx + tile_w && ry >= qy && ry < qy + tile_h {
+            return Some(KioskHit::Question(page_start + local_i));
         }
-        if (88..144).contains(&rx) {
-            return Some(KioskHit::Next);
-        }
-        if (152..234).contains(&rx) {
-            return Some(KioskHit::Submit);
-        }
+    }
+
+    // 3. Right sidebar: SUBMIT EXAM button
+    let cta_y = body_y + body_h - 54;
+    if rx >= side_x + 18 && rx < side_x + side_w - 18 && ry >= cta_y && ry < cta_y + 38 {
+        return Some(KioskHit::Submit);
     }
     None
 }
@@ -1461,13 +1484,26 @@ pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
 pub fn kiosk_hit_test_self_test() -> bool {
     let cw = 1280usize;
     let sh = 720usize;
-    let wx = (cw - 560) / 2;
-    let wy = ((sh - 340) / 2) - 12;
-    kiosk_hit_test(cw, sh, wx + 24 + 44 + 10, wy + 88) == Some(KioskHit::Question(1))
-        && kiosk_hit_test(cw, sh, wx + 100, wy + 138 + 32 + 10) == Some(KioskHit::Answer(2))
-        && kiosk_hit_test(cw, sh, wx + 40, wy + 278) == Some(KioskHit::Prev)
-        && kiosk_hit_test(cw, sh, wx + 105, wy + 278) == Some(KioskHit::Next)
-        && kiosk_hit_test(cw, sh, wx + 180, wy + 278) == Some(KioskHit::Submit)
+    let wx = 16usize;
+    let wy = 40usize;
+    let ww = cw - 32;
+    let wh = sh - 56;
+    let body_y = 98usize;
+    let body_h = wh - 150;
+    let side_w = 256usize;
+    let side_x = ww - 22 - side_w;
+    let q_total = crate::vault::EXAM_QUESTIONS.len();
+    let use_cols = if q_total <= 4 { q_total.max(1) } else { 5 };
+    let tile_w = (side_w - 36 - 5 * (use_cols - 1)) / use_cols;
+    let q1_x = wx + side_x + 18 + (tile_w + 5) + 10;
+    let q1_y = wy + body_y + 46 + 12;
+    let ans2_x = wx + 22 + 120;
+    let ans2_y = wy + body_y + 84 + 58 + 20;
+    let sub_x = wx + side_x + 18 + 60;
+    let sub_y = wy + body_y + body_h - 54 + 18;
+    kiosk_hit_test(cw, sh, q1_x, q1_y) == Some(KioskHit::Question(1))
+        && kiosk_hit_test(cw, sh, ans2_x, ans2_y) == Some(KioskHit::Answer(2))
+        && kiosk_hit_test(cw, sh, sub_x, sub_y) == Some(KioskHit::Submit)
         && kiosk_hit_test(cw, sh, 10, 10).is_none()
 }
 
