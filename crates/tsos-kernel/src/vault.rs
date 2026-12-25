@@ -170,14 +170,44 @@ pub fn format_hex(digest: &[u8; 32], out: &mut [u8; 64]) {
 static KIOSK_ACTIVE: AtomicBool = AtomicBool::new(false);
 static EXAM_SUBMITTED: AtomicBool = AtomicBool::new(false);
 static EXAM_Q_INDEX: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
-static EXAM_ANS_0: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
-static EXAM_ANS_1: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
-static EXAM_ANS_2: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
-static EXAM_ANS_3: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
-static EXAM_REV_0: AtomicBool = AtomicBool::new(false);
-static EXAM_REV_1: AtomicBool = AtomicBool::new(false);
-static EXAM_REV_2: AtomicBool = AtomicBool::new(false);
-static EXAM_REV_3: AtomicBool = AtomicBool::new(false);
+pub const MAX_EXAM_QUESTIONS: usize = 256;
+#[allow(clippy::declare_interior_mutable_const)]
+const ZERO_Q_U8: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+#[allow(clippy::declare_interior_mutable_const)]
+const FALSE_Q_BOOL: AtomicBool = AtomicBool::new(false);
+static EXAM_ANS: [core::sync::atomic::AtomicU8; MAX_EXAM_QUESTIONS] = [ZERO_Q_U8; MAX_EXAM_QUESTIONS];
+static EXAM_REV: [AtomicBool; MAX_EXAM_QUESTIONS] = [FALSE_Q_BOOL; MAX_EXAM_QUESTIONS];
+static EXAM_COUNT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+pub fn active_question_count() -> usize {
+    let c = EXAM_COUNT.load(Ordering::Acquire);
+    if c == 0 {
+        EXAM_QUESTIONS.len()
+    } else {
+        c.min(MAX_EXAM_QUESTIONS)
+    }
+}
+
+pub fn set_active_question_count(count: usize) {
+    let clamped = count.clamp(1, MAX_EXAM_QUESTIONS);
+    EXAM_COUNT.store(clamped, Ordering::Release);
+}
+
+pub fn question_answer(idx: usize) -> u8 {
+    if idx < MAX_EXAM_QUESTIONS {
+        EXAM_ANS[idx].load(Ordering::Relaxed)
+    } else {
+        0
+    }
+}
+
+pub fn question_review(idx: usize) -> bool {
+    if idx < MAX_EXAM_QUESTIONS {
+        EXAM_REV[idx].load(Ordering::Relaxed)
+    } else {
+        false
+    }
+}
 /// Stores `(end_seconds_of_day % 86400) + 1`, where `0` means unset.
 static EXAM_END_SOD_P1: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 pub const EXAM_DURATION_SECS: u32 = 180;
@@ -253,14 +283,10 @@ pub fn toggle_review() -> bool {
     if EXAM_SUBMITTED.load(Ordering::Acquire) {
         return false;
     }
-    let slot = match (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % EXAM_QUESTIONS.len() {
-        0 => &EXAM_REV_0,
-        1 => &EXAM_REV_1,
-        2 => &EXAM_REV_2,
-        _ => &EXAM_REV_3,
-    };
-    let prev = slot.load(Ordering::Acquire);
-    slot.store(!prev, Ordering::Release);
+    let n = active_question_count();
+    let idx = (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % n;
+    let prev = EXAM_REV[idx].load(Ordering::Acquire);
+    EXAM_REV[idx].store(!prev, Ordering::Release);
     true
 }
 
@@ -272,18 +298,18 @@ pub fn exam_snapshot() -> ExamSnapshot {
     ExamSnapshot {
         active: KIOSK_ACTIVE.load(Ordering::Acquire),
         submitted: EXAM_SUBMITTED.load(Ordering::Acquire),
-        q_idx: (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % EXAM_QUESTIONS.len(),
+        q_idx: (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % active_question_count(),
         answers: [
-            EXAM_ANS_0.load(Ordering::Relaxed),
-            EXAM_ANS_1.load(Ordering::Relaxed),
-            EXAM_ANS_2.load(Ordering::Relaxed),
-            EXAM_ANS_3.load(Ordering::Relaxed),
+            EXAM_ANS[0].load(Ordering::Relaxed),
+            EXAM_ANS[1].load(Ordering::Relaxed),
+            EXAM_ANS[2].load(Ordering::Relaxed),
+            EXAM_ANS[3].load(Ordering::Relaxed),
         ],
         review: [
-            EXAM_REV_0.load(Ordering::Relaxed),
-            EXAM_REV_1.load(Ordering::Relaxed),
-            EXAM_REV_2.load(Ordering::Relaxed),
-            EXAM_REV_3.load(Ordering::Relaxed),
+            EXAM_REV[0].load(Ordering::Relaxed),
+            EXAM_REV[1].load(Ordering::Relaxed),
+            EXAM_REV[2].load(Ordering::Relaxed),
+            EXAM_REV[3].load(Ordering::Relaxed),
         ],
     }
 }
@@ -296,18 +322,15 @@ pub fn select_answer(choice: u8) -> bool {
     if !(1..=4).contains(&choice) {
         return false;
     }
-    match (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % EXAM_QUESTIONS.len() {
-        0 => EXAM_ANS_0.store(choice, Ordering::Release),
-        1 => EXAM_ANS_1.store(choice, Ordering::Release),
-        2 => EXAM_ANS_2.store(choice, Ordering::Release),
-        _ => EXAM_ANS_3.store(choice, Ordering::Release),
-    }
+    let n = active_question_count();
+    let idx = (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % n;
+    EXAM_ANS[idx].store(choice, Ordering::Release);
     true
 }
 
 pub fn move_question(delta: isize) -> usize {
-    let cur = (EXAM_Q_INDEX.load(Ordering::Relaxed) as isize) % (EXAM_QUESTIONS.len() as isize);
-    let n = EXAM_QUESTIONS.len() as isize;
+    let n = active_question_count() as isize;
+    let cur = (EXAM_Q_INDEX.load(Ordering::Relaxed) as isize) % n;
     let next = (cur + delta).rem_euclid(n) as u8;
     EXAM_Q_INDEX.store(next, Ordering::Release);
     next as usize
@@ -325,7 +348,7 @@ pub fn submit_exam(version: &str) -> [u8; 32] {
         payload[pos..pos + n].copy_from_slice(&chunk[..n]);
         pos += n;
     }
-    if pos + 21 <= payload.len() {
+    if pos + 22 <= payload.len() {
         payload[pos] = if st.locked { 1 } else { 0 };
         payload[pos + 1] = if st.storage_ro { 1 } else { 0 };
         payload[pos + 2..pos + 6].copy_from_slice(&st.allowed_ip);
