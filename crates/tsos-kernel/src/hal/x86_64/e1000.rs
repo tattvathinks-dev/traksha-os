@@ -2224,6 +2224,307 @@ pub unsafe fn tls13_probe_live(
     }
 }
 
+static mut TLS13_STREAM_BUF: [u8; 16384] = [0u8; 16384];
+static mut TLS13_TRANSCRIPT_BUF: [u8; 16384] = [0u8; 16384];
+static mut TLS13_HS_BUF: [u8; 16384] = [0u8; 16384];
+
+/// Performs a full RFC 8446 TLS 1.3 handshake + encrypted HTTP/1.0 GET over e1000 DMA rings.
+/// # Safety
+/// `enable_rx_tx_dma()` must have succeeded and `mmio_base` must be mapped BAR0.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn https_get_live(
+    mmio_base: usize,
+    src_mac: [u8; 6],
+    dst_mac: [u8; 6],
+    src_ip: [u8; 4],
+    dst_ip: [u8; 4],
+    dst_port: u16,
+    host: &str,
+    path: &str,
+    client_random: &[u8; 32],
+    client_eph_secret: &[u8; 32],
+    out: &mut [u8],
+    mem: &mut crate::memory::AdaptiveMemoryManager,
+    hhdm: u64,
+) -> Result<usize, &'static str> {
+    let rx_ring_phys = E1000_RX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    let tx_ring_phys = E1000_TX_RING_PHYS.load(core::sync::atomic::Ordering::Acquire);
+    if rx_ring_phys == 0 || tx_ring_phys == 0 || out.is_empty() {
+        return Err("e1000 rings not initialized");
+    }
+    let rx_descs = (rx_ring_phys + hhdm) as *mut E1000RxDesc;
+    let tx_phys = mem.alloc_frame().ok_or("OOM allocating TX frame")?;
+    static E1000_HTTPS_PORT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(50100);
+    let src_port: u16 = E1000_HTTPS_PORT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let mut seq: u32 = 0x4000_0001;
+    let mut tx_slot = 0u64;
+    let mut next_tx = || -> u64 {
+        let addr = tx_phys + (tx_slot % 4) * 1024;
+        tx_slot = tx_slot.wrapping_add(1);
+        addr
+    };
+
+    // 1) TCP SYN
+    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, 0, 0x02, &[]);
+    let mut srv_ack: Option<u32> = None;
+    for _ in 0..80_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 { continue; }
+            let len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            if len >= 54 && len <= 2048 {
+                let rx = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, len);
+                if u16::from_be_bytes([rx[12], rx[13]]) == 0x0800 && rx[23] == 6 {
+                    let ihl = ((rx[14] & 0x0F) as usize) * 4;
+                    let toff = 14 + ihl;
+                    if len >= toff + 20 {
+                        let r_sport = u16::from_be_bytes([rx[toff], rx[toff + 1]]);
+                        let r_dport = u16::from_be_bytes([rx[toff + 2], rx[toff + 3]]);
+                        if r_sport == dst_port && r_dport == src_port && (rx[toff + 13] & 0x12) == 0x12 {
+                            let sseq = u32::from_be_bytes([rx[toff + 4], rx[toff + 5], rx[toff + 6], rx[toff + 7]]);
+                            srv_ack = Some(sseq.wrapping_add(1));
+                        }
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+            if srv_ack.is_some() { break; }
+        }
+        if srv_ack.is_some() { break; }
+        core::hint::spin_loop();
+    }
+    let mut ack = srv_ack.ok_or("TCP SYN-ACK timeout")?;
+    seq = seq.wrapping_add(1);
+    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+
+    // BSS scratch slices (zero stack pressure)
+    let stream = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(TLS13_STREAM_BUF) as *mut u8, 16384);
+    let transcript = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(TLS13_TRANSCRIPT_BUF) as *mut u8, 16384);
+    let hs_buf = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(TLS13_HS_BUF) as *mut u8, 16384);
+    let mut s_len = 0usize;
+    let mut t_len = 0usize;
+    let mut hs_len = 0usize;
+
+    // 2) Send TLS 1.3 ClientHello
+    let client_pub = tsos_identity::x25519::x25519_public(client_eph_secret);
+    let mut ch_buf = [0u8; 512];
+    let ch_len = tsos_identity::tls13_handshake::encode_client_hello(client_random, &client_pub, host, &mut ch_buf)
+        .ok_or("ClientHello encode failed")?;
+    if ch_len < 6 { return Err("ClientHello too short"); }
+    let ch_hs = &ch_buf[5..ch_len];
+    transcript[..ch_hs.len()].copy_from_slice(ch_hs);
+    t_len += ch_hs.len();
+    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x18, &ch_buf[..ch_len]);
+    seq = seq.wrapping_add(ch_len as u32);
+
+    // 3) Record state machine: 0=WaitSH, 1=WaitServerFinished, 2=AppData
+    let mut stage = 0u8;
+    let mut ks_opt: Option<tsos_identity::tls13::KeySchedule> = None;
+    let mut cli_hs_sec = [0u8; 32];
+    let mut srv_hs_sec = [0u8; 32];
+    let mut cli_hs: Option<tsos_identity::tls13::TlsRecordCipher> = None;
+    let mut srv_hs: Option<tsos_identity::tls13::TlsRecordCipher> = None;
+    let mut cli_app: Option<tsos_identity::tls13::TlsRecordCipher> = None;
+    let mut srv_app: Option<tsos_identity::tls13::TlsRecordCipher> = None;
+    let mut out_len = 0usize;
+
+    for _ in 0..160_000_000u32 {
+        for idx in 0..8usize {
+            let d = rx_descs.add(idx);
+            let st = core::ptr::read_volatile(&(*d).status);
+            if (st & 0x01) == 0 { continue; }
+            let len = core::ptr::read_volatile(&(*d).length) as usize;
+            let buf_phys = (*d).buffer_addr;
+            let mut finish: Option<Result<usize, &'static str>> = None;
+
+            if len >= 54 && len <= 2048 {
+                let rx = core::slice::from_raw_parts((buf_phys + hhdm) as *const u8, len);
+                if u16::from_be_bytes([rx[12], rx[13]]) == 0x0800 && rx[23] == 6 {
+                    let ihl = ((rx[14] & 0x0F) as usize) * 4;
+                    let ip_len = u16::from_be_bytes([rx[16], rx[17]]) as usize;
+                    let toff = 14 + ihl;
+                    if len >= toff + 20 {
+                        let r_sport = u16::from_be_bytes([rx[toff], rx[toff + 1]]);
+                        let r_dport = u16::from_be_bytes([rx[toff + 2], rx[toff + 3]]);
+                        if r_sport == dst_port && r_dport == src_port {
+                            let sseq = u32::from_be_bytes([rx[toff + 4], rx[toff + 5], rx[toff + 6], rx[toff + 7]]);
+                            let hdr_len = ((rx[toff + 12] >> 4) as usize) * 4;
+                            let flags = rx[toff + 13];
+                            let poff = toff + hdr_len;
+                            let fend = (14 + ip_len).min(len);
+                            if sseq == ack && poff < fend {
+                                let chunk = &rx[poff..fend];
+                                let cn = chunk.len().min(stream.len() - s_len);
+                                stream[s_len..s_len + cn].copy_from_slice(&chunk[..cn]);
+                                s_len += cn;
+                                ack = ack.wrapping_add(chunk.len() as u32);
+                                send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
+                            }
+
+                            while s_len >= 5 && finish.is_none() {
+                                let rec_type = stream[0];
+                                let rec_len = u16::from_be_bytes([stream[3], stream[4]]) as usize;
+                                let total = 5 + rec_len;
+                                if s_len < total { break; }
+
+                                if stage == 0 {
+                                    if rec_type == 0x15 {
+                                        finish = Some(Err("TLS13 plaintext alert (SH)"));
+                                    } else if rec_type == 0x16 {
+                                        match tsos_identity::tls13_handshake::parse_server_hello(&stream[5..total]) {
+                                            Some(sh) => {
+                                                if t_len + rec_len > transcript.len() {
+                                                    finish = Some(Err("TLS13 transcript overflow"));
+                                                } else {
+                                                    transcript[t_len..t_len + rec_len].copy_from_slice(&stream[5..total]);
+                                                    t_len += rec_len;
+                                                    let shared = tsos_identity::x25519::x25519(client_eph_secret, &sh.server_x25519_pub);
+                                                    let ks = tsos_identity::tls13::KeySchedule::from_ecdhe(&shared);
+                                                    let ch_sh_hash = tsos_identity::crypto::sha256(&transcript[..t_len]);
+                                                    cli_hs_sec = ks.client_handshake_secret(&ch_sh_hash);
+                                                    srv_hs_sec = ks.server_handshake_secret(&ch_sh_hash);
+                                                    cli_hs = Some(tsos_identity::tls13::TlsRecordCipher::new(&cli_hs_sec));
+                                                    srv_hs = Some(tsos_identity::tls13::TlsRecordCipher::new(&srv_hs_sec));
+                                                    ks_opt = Some(ks);
+                                                    stage = 1;
+                                                }
+                                            }
+                                            None => finish = Some(Err("TLS13 invalid ServerHello")),
+                                        }
+                                    }
+                                } else if stage == 1 {
+                                    if rec_type == 0x14 {
+                                        // Middlebox ChangeCipherSpec: skip
+                                    } else if rec_type == 0x15 {
+                                        finish = Some(Err("TLS13 plaintext alert (HS)"));
+                                    } else if rec_type == 0x17 {
+                                        let opened = srv_hs.as_mut().and_then(|c| c.open_record(&mut stream[..total]));
+                                        match opened {
+                                            Some((0x15, _)) => finish = Some(Err("TLS13 encrypted alert (HS)")),
+                                            Some((0x16, plen)) => {
+                                                if hs_len + plen > hs_buf.len() {
+                                                    finish = Some(Err("TLS13 HS buffer overflow"));
+                                                } else {
+                                                    hs_buf[hs_len..hs_len + plen].copy_from_slice(&stream[5..5 + plen]);
+                                                    hs_len += plen;
+                                                    while hs_len >= 4 && stage == 1 && finish.is_none() {
+                                                        let htype = hs_buf[0];
+                                                        let mlen = ((hs_buf[1] as usize) << 16) | ((hs_buf[2] as usize) << 8) | (hs_buf[3] as usize);
+                                                        let mtotal = 4 + mlen;
+                                                        if hs_len < mtotal { break; }
+                                                        if htype == 0x14 {
+                                                            if mlen != 32 {
+                                                                finish = Some(Err("TLS13 bad Server Finished len"));
+                                                            } else {
+                                                                let sf_hash = tsos_identity::crypto::sha256(&transcript[..t_len]);
+                                                                let mut rvd = [0u8; 32];
+                                                                rvd.copy_from_slice(&hs_buf[4..36]);
+                                                                if !tsos_identity::tls13_handshake::verify_finished(&srv_hs_sec, &sf_hash, &rvd) {
+                                                                    finish = Some(Err("TLS13 Server Finished verify failed"));
+                                                                } else if t_len + mtotal > transcript.len() {
+                                                                    finish = Some(Err("TLS13 transcript overflow"));
+                                                                } else {
+                                                                    transcript[t_len..t_len + mtotal].copy_from_slice(&hs_buf[..mtotal]);
+                                                                    t_len += mtotal;
+                                                                    let fin_hash = tsos_identity::crypto::sha256(&transcript[..t_len]);
+                                                                    let ks = ks_opt.as_ref().unwrap();
+                                                                    let mut c_app = tsos_identity::tls13::TlsRecordCipher::new(&ks.client_app_secret(&fin_hash));
+                                                                    let s_app = tsos_identity::tls13::TlsRecordCipher::new(&ks.server_app_secret(&fin_hash));
+
+                                                                    // Send Client Finished
+                                                                    let cvd = tsos_identity::tls13_handshake::compute_finished_verify_data(&cli_hs_sec, &fin_hash);
+                                                                    let mut cfin = [0u8; 36];
+                                                                    cfin[0] = 0x14;
+                                                                    cfin[3] = 0x20;
+                                                                    cfin[4..36].copy_from_slice(&cvd);
+                                                                    let mut enc = [0u8; 512];
+                                                                    let elen = cli_hs.as_mut().unwrap().seal_record(0x16, &cfin, &mut enc).ok_or("seal Client Finished failed")?;
+                                                                    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x18, &enc[..elen]);
+                                                                    seq = seq.wrapping_add(elen as u32);
+
+                                                                    // Send Encrypted HTTP/1.0 GET
+                                                                    let mut req = [0u8; 256];
+                                                                    let mut rpos = 0usize;
+                                                                    for part in ["GET ", path, " HTTP/1.0\r\nHost: ", host, "\r\nConnection: close\r\n\r\n"] {
+                                                                        let pb = part.as_bytes();
+                                                                        if rpos + pb.len() > req.len() { return Err("HTTP req too long"); }
+                                                                        req[rpos..rpos + pb.len()].copy_from_slice(pb);
+                                                                        rpos += pb.len();
+                                                                    }
+                                                                    let hlen = c_app.seal_record(0x17, &req[..rpos], &mut enc).ok_or("seal HTTP GET failed")?;
+                                                                    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x18, &enc[..hlen]);
+                                                                    seq = seq.wrapping_add(hlen as u32);
+
+                                                                    cli_app = Some(c_app);
+                                                                    srv_app = Some(s_app);
+                                                                    stage = 2;
+                                                                }
+                                                            }
+                                                        } else if t_len + mtotal <= transcript.len() {
+                                                            transcript[t_len..t_len + mtotal].copy_from_slice(&hs_buf[..mtotal]);
+                                                            t_len += mtotal;
+                                                        }
+                                                        hs_buf.copy_within(mtotal..hs_len, 0);
+                                                        hs_len -= mtotal;
+                                                    }
+                                                }
+                                            }
+                                            Some(_) => {}
+                                            None => finish = Some(Err("TLS13 HS AEAD open failed")),
+                                        }
+                                    }
+                                } else if stage == 2 {
+                                    if rec_type == 0x17 {
+                                        let opened = srv_app.as_mut().and_then(|c| c.open_record(&mut stream[..total]));
+                                        match opened {
+                                            Some((0x17, plen)) => {
+                                                let copy_n = plen.min(out.len() - out_len);
+                                                out[out_len..out_len + copy_n].copy_from_slice(&stream[5..5 + copy_n]);
+                                                out_len += copy_n;
+                                                if out_len >= out.len() {
+                                                    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x11, &[]);
+                                                    finish = Some(Ok(out_len));
+                                                }
+                                            }
+                                            Some((0x15, _)) => {
+                                                send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x11, &[]);
+                                                finish = Some(if out_len > 0 { Ok(out_len) } else { Err("TLS13 closed before HTTP body") });
+                                            }
+                                            Some((0x16, _)) => { /* ignore NewSessionTicket */ }
+                                            Some(_) => {}
+                                            None => finish = Some(Err("TLS13 APP AEAD open failed")),
+                                        }
+                                    }
+                                }
+
+                                stream.copy_within(total..s_len, 0);
+                                s_len -= total;
+                            }
+
+                            if finish.is_none() && (flags & 0x01) != 0 && sseq == ack {
+                                ack = ack.wrapping_add(1);
+                                send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x11, &[]);
+                                finish = Some(if out_len > 0 { Ok(out_len) } else { Err("TLS13 FIN before HTTP data") });
+                            }
+                        }
+                    }
+                }
+            }
+            core::ptr::write_volatile(&mut (*d).status, 0);
+            core::ptr::write_volatile((mmio_base + E1000_REG_RDT) as *mut u32, idx as u32);
+            if let Some(res) = finish {
+                let _ = cli_app.as_ref();
+                return res;
+            }
+        }
+        core::hint::spin_loop();
+    }
+    if out_len > 0 { Ok(out_len) } else { Err("TLS13 httpsget timeout") }
+}
+
 pub unsafe fn http_get_live(
     mmio_base: usize,
     src_mac: [u8; 6],

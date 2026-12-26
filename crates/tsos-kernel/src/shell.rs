@@ -860,6 +860,58 @@ pub fn run_shell(
                     let _ = writeln!(serial, "[TSOS-TLS13] No active NIC detected.");
                 }
             }
+            "httpsget" => {
+                if profile.boot_mode == BootMode::Embedded {
+                    let _ = writeln!(serial, "[TSOS-HTTPS] Disabled in Embedded Mode.");
+                    if let Some(ref mut f) = fb { let _ = writeln!(f, "HTTPS: DISABLED (EMBEDDED)"); }
+                } else if let Some(st) = crate::hal::x86_64::e1000::live_state() {
+                    let mut parts = arg.split_whitespace();
+                    let domain = parts.next().unwrap_or("example.com");
+                    let path = parts.next().unwrap_or("/");
+                    let _ = writeln!(serial, "[TSOS-HTTPS] Resolving '{}' (e1000)...", domain);
+                    match unsafe { crate::hal::x86_64::e1000::dns_query_live(st.mmio_base, st.mac, st.gw_mac, st.ip, st.dns, domain, 0x5457, mem, profile.hhdm_offset) } {
+                        Some(ip) => {
+                            if !crate::vault::allow_ip(ip) {
+                                let _ = writeln!(serial, "[VAULT-DENY] Blocked HTTPS GET to {}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]);
+                                continue;
+                            }
+                            let tk = crate::hal::x86_64::timer::ticks();
+                            let mut c_rand = [0xA5u8; 32];
+                            let mut c_sec = [0x5Au8; 32];
+                            let tb = tk.to_le_bytes();
+                            c_rand[..8].copy_from_slice(&tb);
+                            c_sec[..8].copy_from_slice(&tb);
+                            let mut resp = [0u8; 2048];
+                            let _ = writeln!(serial, "[TSOS-HTTPS] GET https://{}{} ({}.{}.{}.{}:443)...", domain, path, ip[0], ip[1], ip[2], ip[3]);
+                            match unsafe { crate::hal::x86_64::e1000::https_get_live(st.mmio_base, st.mac, st.gw_mac, st.ip, ip, 443, domain, path, &c_rand, &c_sec, &mut resp, mem, profile.hhdm_offset) } {
+                                Ok(n) => {
+                                    let _ = writeln!(serial, "[TSOS-HTTPS] OK ({} decrypted bytes)", n);
+                                    let show = n.min(384);
+                                    if let Ok(txt) = core::str::from_utf8(&resp[..show]) {
+                                        let _ = writeln!(serial, "{}", txt);
+                                    } else {
+                                        for b in &resp[..show.min(64)] { let _ = write!(serial, "{:02x} ", b); }
+                                        let _ = writeln!(serial);
+                                    }
+                                    if let Some(ref mut f) = fb {
+                                        let first = core::str::from_utf8(&resp[..n.min(80)]).unwrap_or("OK").lines().next().unwrap_or("OK");
+                                        let _ = writeln!(f, "HTTPS OK {}B: {}", n, first);
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = writeln!(serial, "[TSOS-HTTPS] ERR: {}", e);
+                                    if let Some(ref mut f) = fb { let _ = writeln!(f, "HTTPS ERR: {}", e); }
+                                }
+                            }
+                        }
+                        None => {
+                            let _ = writeln!(serial, "[TSOS-HTTPS] DNS timeout for '{}'", domain);
+                        }
+                    }
+                } else {
+                    let _ = writeln!(serial, "[TSOS-HTTPS] No active e1000 NIC.");
+                }
+            }
             "http" => {
                 if profile.boot_mode == BootMode::Embedded {
                     let _ = writeln!(serial, "[TSOS-NET]  Disabled in Embedded Mode.");
