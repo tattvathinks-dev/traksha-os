@@ -459,16 +459,33 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
             let now_sod = (kdt.hour as u32) * 3600 + (kdt.minute as u32) * 60 + (kdt.second as u32);
             let rem_s = crate::vault::remaining_secs(now_sod);
-            let rm = rem_s / 60;
-            let rs = rem_s % 60;
-            let mut tmr_buf = [b' '; 10];
-            tmr_buf[0] = b'0' + ((rm / 10) % 10) as u8;
-            tmr_buf[1] = b'0' + (rm % 10) as u8;
-            tmr_buf[2] = b':';
-            tmr_buf[3] = b'0' + ((rs / 10) % 10) as u8;
-            tmr_buf[4] = b'0' + (rs % 10) as u8;
-            tmr_buf[5..10].copy_from_slice(b" LEFT");
-            let tmr_txt = if ex.submitted { "TIME LOCK" } else { core::str::from_utf8(&tmr_buf).unwrap_or("00:00 LEFT") };
+            let mut tmr_buf = [b' '; 13];
+            let tmr_len = if rem_s >= 3600 {
+                let rh = rem_s / 3600;
+                let rm = (rem_s % 3600) / 60;
+                let rs = rem_s % 60;
+                tmr_buf[0] = b'0' + ((rh / 10) % 10) as u8;
+                tmr_buf[1] = b'0' + (rh % 10) as u8;
+                tmr_buf[2] = b':';
+                tmr_buf[3] = b'0' + ((rm / 10) % 10) as u8;
+                tmr_buf[4] = b'0' + (rm % 10) as u8;
+                tmr_buf[5] = b':';
+                tmr_buf[6] = b'0' + ((rs / 10) % 10) as u8;
+                tmr_buf[7] = b'0' + (rs % 10) as u8;
+                tmr_buf[8..13].copy_from_slice(b" LEFT");
+                13usize
+            } else {
+                let rm = rem_s / 60;
+                let rs = rem_s % 60;
+                tmr_buf[0] = b'0' + ((rm / 10) % 10) as u8;
+                tmr_buf[1] = b'0' + (rm % 10) as u8;
+                tmr_buf[2] = b':';
+                tmr_buf[3] = b'0' + ((rs / 10) % 10) as u8;
+                tmr_buf[4] = b'0' + (rs % 10) as u8;
+                tmr_buf[5..10].copy_from_slice(b" LEFT");
+                10usize
+            };
+            let tmr_txt = if ex.submitted { "TIME LOCK" } else { core::str::from_utf8(&tmr_buf[..tmr_len]).unwrap_or("00:00 LEFT") };
             let (tmr_bg, tmr_fg) = if ex.submitted {
                 (0x06_5F_46, 0xEC_FD_F5)
             } else if rem_s <= 15 {
@@ -2068,16 +2085,33 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
 
     let now_sod = (kdt.hour as u32) * 3600 + (kdt.minute as u32) * 60 + (kdt.second as u32);
     let rem_s = crate::vault::remaining_secs(now_sod);
-    let rm = rem_s / 60;
-    let rs = rem_s % 60;
-    let mut tmr_buf = [b' '; 10];
-    tmr_buf[0] = b'0' + ((rm / 10) % 10) as u8;
-    tmr_buf[1] = b'0' + (rm % 10) as u8;
-    tmr_buf[2] = b':';
-    tmr_buf[3] = b'0' + ((rs / 10) % 10) as u8;
-    tmr_buf[4] = b'0' + (rs % 10) as u8;
-    tmr_buf[5..10].copy_from_slice(b" LEFT");
-    let tmr_txt = core::str::from_utf8(&tmr_buf).unwrap_or("00:00 LEFT");
+    let mut tmr_buf = [b' '; 13];
+    let tmr_len = if rem_s >= 3600 {
+        let rh = rem_s / 3600;
+        let rm = (rem_s % 3600) / 60;
+        let rs = rem_s % 60;
+        tmr_buf[0] = b'0' + ((rh / 10) % 10) as u8;
+        tmr_buf[1] = b'0' + (rh % 10) as u8;
+        tmr_buf[2] = b':';
+        tmr_buf[3] = b'0' + ((rm / 10) % 10) as u8;
+        tmr_buf[4] = b'0' + (rm % 10) as u8;
+        tmr_buf[5] = b':';
+        tmr_buf[6] = b'0' + ((rs / 10) % 10) as u8;
+        tmr_buf[7] = b'0' + (rs % 10) as u8;
+        tmr_buf[8..13].copy_from_slice(b" LEFT");
+        13usize
+    } else {
+        let rm = rem_s / 60;
+        let rs = rem_s % 60;
+        tmr_buf[0] = b'0' + ((rm / 10) % 10) as u8;
+        tmr_buf[1] = b'0' + (rm % 10) as u8;
+        tmr_buf[2] = b':';
+        tmr_buf[3] = b'0' + ((rs / 10) % 10) as u8;
+        tmr_buf[4] = b'0' + (rs % 10) as u8;
+        tmr_buf[5..10].copy_from_slice(b" LEFT");
+        10usize
+    };
+    let tmr_txt = core::str::from_utf8(&tmr_buf[..tmr_len]).unwrap_or("00:00 LEFT");
     let (tmr_bg, tmr_fg) = if rem_s <= 15 {
         (0xB9_1C_1C, 0xFE_F2_F2)
     } else if rem_s <= 60 {
