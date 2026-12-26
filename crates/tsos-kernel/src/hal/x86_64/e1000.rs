@@ -2224,6 +2224,18 @@ pub unsafe fn tls13_probe_live(
     }
 }
 
+#[allow(clippy::declare_interior_mutable_const)]
+const TLS_LEAF_ZERO: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static TLS_LAST_LEAF_SHA256: [core::sync::atomic::AtomicU8; 32] = [TLS_LEAF_ZERO; 32];
+
+pub fn last_tls_leaf_sha256() -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        out[i] = TLS_LAST_LEAF_SHA256[i].load(core::sync::atomic::Ordering::Relaxed);
+    }
+    out
+}
+
 static mut TLS13_STREAM_BUF: [u8; 16384] = [0u8; 16384];
 static mut TLS13_TRANSCRIPT_BUF: [u8; 16384] = [0u8; 16384];
 static mut TLS13_HS_BUF: [u8; 16384] = [0u8; 16384];
@@ -2483,9 +2495,19 @@ pub unsafe fn https_get_live(
                                                                     stage = 2;
                                                                 }
                                                             }
-                                                        } else if t_len + mtotal <= transcript.len() {
-                                                            transcript[t_len..t_len + mtotal].copy_from_slice(&hs_buf[..mtotal]);
-                                                            t_len += mtotal;
+                                                        } else {
+                                                            if htype == 0x0b {
+                                                                if let Some(der) = tsos_identity::tls13_handshake::extract_leaf_cert_from_hs(&hs_buf[..mtotal]) {
+                                                                    let d = tsos_identity::crypto::sha256(der);
+                                                                    for i in 0..32 {
+                                                                        TLS_LAST_LEAF_SHA256[i].store(d[i], core::sync::atomic::Ordering::Relaxed);
+                                                                    }
+                                                                }
+                                                            }
+                                                            if t_len + mtotal <= transcript.len() {
+                                                                transcript[t_len..t_len + mtotal].copy_from_slice(&hs_buf[..mtotal]);
+                                                                t_len += mtotal;
+                                                            }
                                                         }
                                                         hs_buf.copy_within(mtotal..hs_len, 0);
                                                         hs_len -= mtotal;

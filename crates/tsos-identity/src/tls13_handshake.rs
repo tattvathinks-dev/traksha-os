@@ -254,6 +254,52 @@ pub fn parse_server_hello(hs_msg: &[u8]) -> Option<ServerHello> {
     })
 }
 
+/// Extracts the leaf X.509 DER certificate from an RFC 8446 §4.4.2 `Certificate` handshake message.
+pub fn extract_leaf_cert_from_hs(cert_hs_msg: &[u8]) -> Option<&[u8]> {
+    if cert_hs_msg.len() < 8 || cert_hs_msg[0] != 0x0b {
+        return None;
+    }
+    let body_len = ((cert_hs_msg[1] as usize) << 16)
+        | ((cert_hs_msg[2] as usize) << 8)
+        | (cert_hs_msg[3] as usize);
+    if cert_hs_msg.len() < 4 + body_len || body_len < 4 {
+        return None;
+    }
+    let mut p = 4usize;
+    let ctx_len = cert_hs_msg[p] as usize;
+    p += 1;
+    if p + ctx_len + 3 > 4 + body_len {
+        return None;
+    }
+    p += ctx_len;
+    let list_len = ((cert_hs_msg[p] as usize) << 16)
+        | ((cert_hs_msg[p + 1] as usize) << 8)
+        | (cert_hs_msg[p + 2] as usize);
+    p += 3;
+    if list_len < 3 || p + list_len > 4 + body_len {
+        return None;
+    }
+    let cert_len = ((cert_hs_msg[p] as usize) << 16)
+        | ((cert_hs_msg[p + 1] as usize) << 8)
+        | (cert_hs_msg[p + 2] as usize);
+    p += 3;
+    if cert_len == 0 || p + cert_len > 4 + body_len {
+        return None;
+    }
+    Some(&cert_hs_msg[p..p + cert_len])
+}
+
+/// Constant-time SHA-256 certificate pin verification for RFC 8446 `Certificate` handshake messages.
+pub fn verify_leaf_cert_sha256_pin(cert_hs_msg: &[u8], expected_sha256: &[u8; 32]) -> bool {
+    match extract_leaf_cert_from_hs(cert_hs_msg) {
+        Some(der) => {
+            let digest = crate::crypto::sha256(der);
+            ct_eq(&digest, expected_sha256)
+        }
+        None => false,
+    }
+}
+
 /// RFC 8446 §4.4.4 `Finished` verify_data computation.
 pub fn compute_finished_verify_data(
     traffic_secret: &[u8; 32],

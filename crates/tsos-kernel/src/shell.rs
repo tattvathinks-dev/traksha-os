@@ -925,6 +925,10 @@ pub fn run_shell(
                             let _ = writeln!(serial, "[TSOS-HTTPS] GET https://{}{} ({}.{}.{}.{}:443)...", domain, path, ip[0], ip[1], ip[2], ip[3]);
                             match unsafe { crate::hal::x86_64::e1000::https_get_live(st.mmio_base, st.mac, st.gw_mac, st.ip, ip, 443, domain, path, &c_rand, &c_sec, &mut resp, mem, profile.hhdm_offset) } {
                                 Ok(n) => {
+                                    let fp = crate::hal::x86_64::e1000::last_tls_leaf_sha256();
+                                    let _ = write!(serial, "[TSOS-HTTPS] Leaf Cert SHA256: ");
+                                    for b in &fp { let _ = write!(serial, "{:02x}", b); }
+                                    let _ = writeln!(serial);
                                     let _ = writeln!(serial, "[TSOS-HTTPS] OK ({} decrypted bytes)", n);
                                     let show = n.min(384);
                                     if let Ok(txt) = core::str::from_utf8(&resp[..show]) {
