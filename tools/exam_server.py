@@ -13,6 +13,7 @@ import html
 import io
 import argparse
 import json
+import time
 import os
 import re
 import sys
