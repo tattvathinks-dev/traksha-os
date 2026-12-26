@@ -2158,10 +2158,11 @@ pub unsafe fn tls13_probe_live(
                         let r_sport = u16::from_be_bytes([rx[toff], rx[toff + 1]]);
                         let r_dport = u16::from_be_bytes([rx[toff + 2], rx[toff + 3]]);
                         if r_sport == dst_port && r_dport == src_port {
+                            let sseq = u32::from_be_bytes([rx[toff + 4], rx[toff + 5], rx[toff + 6], rx[toff + 7]]);
                             let hdr_len = ((rx[toff + 12] >> 4) as usize) * 4;
                             let poff = toff + hdr_len;
                             let fend = (14 + ip_len).min(len);
-                            if poff < fend {
+                            if sseq == ack && poff < fend {
                                 let chunk = &rx[poff..fend];
                                 let cn = chunk.len().min(sh_buf.len() - sh_len);
                                 sh_buf[sh_len..sh_len + cn].copy_from_slice(&chunk[..cn]);
