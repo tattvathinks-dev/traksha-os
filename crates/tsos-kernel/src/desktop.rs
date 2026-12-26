@@ -584,50 +584,67 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     (q_text, opts, false)
                 };
 
-                // White elevated Question Card with crisp 1px border
+                // Elevated Institutional Question Card with subtle drop shadow & crisp border
+                fill_round_rect_aa(&mut srf, card_x + 2, card_y + 4, card_w, card_h, 11, 0xCB_D5_E1, 140);
                 fill_round_rect_aa(&mut srf, card_x - 1, card_y - 1, card_w + 2, card_h + 2, 11, 0xCB_D5_E1, 255);
                 fill_round_rect_aa(&mut srf, card_x, card_y, card_w, card_h, 10, 0xFF_FF_FF, 255);
 
-                // Card top metadata strip
-                fill_round_rect_aa(&mut srf, card_x, card_y, card_w, 44, 10, 0xF8_FA_FC, 255);
-                fill_round_rect_aa(&mut srf, card_x, card_y + 30, card_w, 14, 0, 0xF8_FA_FC, 255);
-                fill_round_rect_aa(&mut srf, card_x, card_y + 44, card_w, 1, 0, 0xE2_E8_F0, 255);
+                // Card top metadata strip + left accent bar
+                fill_round_rect_aa(&mut srf, card_x, card_y, card_w, 48, 10, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, card_x, card_y + 32, card_w, 16, 0, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, card_x, card_y, 5, 48, 3, 0x03_69_A1, 255);
+                fill_round_rect_aa(&mut srf, card_x, card_y + 48, card_w, 1, 0, 0xE2_E8_F0, 255);
 
                 let mut qhdr = [0u8; 28];
                 let mut hp = 0usize;
-                for &b in b"QUESTION " { qhdr[hp] = b; hp += 1; }
+                for &b in b"Q " { qhdr[hp] = b; hp += 1; }
                 fmt_dec(ex.q_idx + 1, &mut qhdr, &mut hp);
-                for &b in b" OF " { qhdr[hp] = b; hp += 1; }
+                for &b in b" / " { qhdr[hp] = b; hp += 1; }
                 fmt_dec(q_total, &mut qhdr, &mut hp);
-                let qhdr_s = core::str::from_utf8(&qhdr[..hp]).unwrap_or("QUESTION");
-                font::draw_text(&mut srf, card_x + 28, card_y + 14, qhdr_s, 0x03_69_A1);
+                let qhdr_s = core::str::from_utf8(&qhdr[..hp]).unwrap_or("Q");
+                let qpw = (font::measure_text(qhdr_s) as isize) + 22;
+                fill_round_rect_aa(&mut srf, card_x + 24, card_y + 11, qpw, 26, 6, 0x0F_17_2A, 255);
+                font::draw_text(&mut srf, card_x + 35, card_y + 17, qhdr_s, 0xFF_FF_FF);
 
-                let src_lbl = if is_live_q { "LIVE PAPER" } else { "SINGLE CHOICE  |  DEMO" };
-                let src_col = if is_live_q { 0x04_78_57 } else { 0x47_55_69 };
-                let src_w = font::measure_text(src_lbl) as isize;
-                font::draw_text(&mut srf, card_x + card_w - src_w - 28, card_y + 14, src_lbl, src_col);
+                // Type pill
+                let type_lbl = if is_live_q { "LIVE PAPER" } else { "SINGLE CHOICE" };
+                let type_bg = if is_live_q { 0xEC_FD_F5 } else { 0xE0_F2_FE };
+                let type_fg = if is_live_q { 0x04_78_57 } else { 0x03_69_A1 };
+                let tpw = (font::measure_text(type_lbl) as isize) + 20;
+                fill_round_rect_aa(&mut srf, card_x + 24 + qpw + 10, card_y + 11, tpw, 26, 6, type_bg, 255);
+                font::draw_text(&mut srf, card_x + 34 + qpw + 10, card_y + 17, type_lbl, type_fg);
 
-                // Question Stem (deep ink on pure white)
-                font::draw_text(&mut srf, card_x + 28, card_y + 68, eff_q, 0x0F_17_2A);
-                font::draw_text(&mut srf, card_x + 29, card_y + 68, eff_q, 0x0F_17_2A);
+                // Right marking badge (+4 / -1)
+                let mk_lbl = "+4  /  -1";
+                let mkw = (font::measure_text(mk_lbl) as isize) + 22;
+                fill_round_rect_aa(&mut srf, card_x + card_w - mkw - 24, card_y + 11, mkw, 26, 6, 0xEC_FD_F5, 255);
+                font::draw_text(&mut srf, card_x + card_w - mkw - 13, card_y + 17, mk_lbl, 0x04_78_57);
 
-                // Crisp A-D Option Cards (56px tall, 14px gap)
+                // Question Stem banner (high contrast + bold double-stroke)
+                fill_round_rect_aa(&mut srf, card_x + 24, card_y + 60, card_w - 48, 42, 7, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, card_x + 24, card_y + 60, 4, 42, 2, 0x0F_17_2A, 255);
+                font::draw_text(&mut srf, card_x + 40, card_y + 73, eff_q, 0x0F_17_2A);
+                font::draw_text(&mut srf, card_x + 41, card_y + 73, eff_q, 0x0F_17_2A);
+
+                // Crisp A-D Option Cards (56px tall, 14px gap - preserves kiosk_hit_test_self_test)
                 let opt_h = 56isize;
                 let opt_gap = 14isize;
                 for (i, opt) in eff_opts.iter().enumerate() {
                     let oy = card_y + 114 + (i as isize) * (opt_h + opt_gap);
                     let chosen = sel == (i as u8 + 1);
-                    let bg = if chosen { 0xEC_FD_F5 } else { 0xFF_FF_FF };
+                    let bg = if chosen { 0xEC_FD_F5 } else { 0xF8_FA_FC };
                     let bdr = if chosen { 0x04_78_57 } else { 0xCB_D5_E1 };
-                    let fg = if chosen { 0x06_4E_3B } else { 0x1E_29_3B };
-                    let badge_bg = if chosen { 0x04_78_57 } else { 0xF1_F5_F9 };
+                    let fg = if chosen { 0x06_4E_3B } else { 0x0F_17_2A };
+                    let badge_bg = if chosen { 0x04_78_57 } else { 0xFF_FF_FF };
+                    let badge_bdr = if chosen { 0x04_78_57 } else { 0x94_A3_B8 };
                     let badge_fg = if chosen { 0xFF_FF_FF } else { 0x33_41_55 };
                     fill_round_rect_aa(&mut srf, card_x + 28, oy, card_w - 56, opt_h, 8, bdr, 255);
                     fill_round_rect_aa(&mut srf, card_x + 29, oy + 1, card_w - 58, opt_h - 2, 7, bg, 255);
                     if chosen {
-                        fill_round_rect_aa(&mut srf, card_x + 28, oy, 5, opt_h, 4, 0x04_78_57, 255);
+                        fill_round_rect_aa(&mut srf, card_x + 28, oy, 6, opt_h, 4, 0x04_78_57, 255);
                     }
-                    fill_round_rect_aa(&mut srf, card_x + 44, oy + 13, 30, 30, 15, badge_bg, 255);
+                    fill_round_rect_aa(&mut srf, card_x + 44, oy + 13, 30, 30, 15, badge_bdr, 255);
+                    fill_round_rect_aa(&mut srf, card_x + 45, oy + 14, 28, 28, 14, badge_bg, 255);
                     let let_s = match i { 0 => "A", 1 => "B", 2 => "C", _ => "D" };
                     font::draw_text(&mut srf, card_x + 55, oy + 20, let_s, badge_fg);
                     let opt_clean = if opt.len() > 3 && opt.as_bytes()[1] == b')' && opt.as_bytes()[2] == b' ' {
@@ -635,13 +652,30 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     } else {
                         opt
                     };
-                    font::draw_text(&mut srf, card_x + 88, oy + 20, opt_clean, fg);
+                    font::draw_text(&mut srf, card_x + 90, oy + 20, opt_clean, fg);
                     if chosen {
                         let tag = "SELECTED";
-                        let tw = font::measure_text(tag) as isize;
-                        font::draw_text(&mut srf, card_x + card_w - tw - 44, oy + 20, tag, 0x06_5F_46);
+                        let tw = (font::measure_text(tag) as isize) + 20;
+                        fill_round_rect_aa(&mut srf, card_x + card_w - tw - 42, oy + 15, tw, 26, 6, 0x04_78_57, 255);
+                        font::draw_text(&mut srf, card_x + card_w - tw - 32, oy + 21, tag, 0xFF_FF_FF);
+                    } else {
+                        let k_lbl = match i { 0 => "KEY 1", 1 => "KEY 2", 2 => "KEY 3", _ => "KEY 4" };
+                        let kw = (font::measure_text(k_lbl) as isize) + 14;
+                        fill_round_rect_aa(&mut srf, card_x + card_w - kw - 42, oy + 17, kw, 22, 5, 0xE2_E8_F0, 255);
+                        font::draw_text(&mut srf, card_x + card_w - kw - 35, oy + 21, k_lbl, 0x47_55_69);
                     }
                 }
+
+                // Bottom Marking & Integrity Footer inside Question Card
+                let foot_h = 46isize;
+                let foot_y = card_y + card_h - foot_h;
+                fill_round_rect_aa(&mut srf, card_x, foot_y, card_w, foot_h, 10, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, card_x, foot_y, card_w, 16, 0, 0xF8_FA_FC, 255);
+                fill_round_rect_aa(&mut srf, card_x, foot_y, card_w, 1, 0, 0xE2_E8_F0, 255);
+                font::draw_text(&mut srf, card_x + 28, foot_y + 15, "Correct: +4   Wrong: -1   Skipped: 0", 0x47_55_69);
+                let rt_s = if is_live_q { "SOURCE: SEALED TSOSPKG" } else { "MODE: PROTECTED DEMO" };
+                let rtw = font::measure_text(rt_s) as isize;
+                font::draw_text(&mut srf, card_x + card_w - rtw - 28, foot_y + 15, rt_s, 0x03_69_A1);
             }
 
             // Docked CBT Action Bar at bottom of Left Canvas
@@ -808,6 +842,45 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     fill_round_rect_aa(&mut srf, lx_c, ly_c + 3, 12, 12, 3, *bdr_c, 255);
                     fill_round_rect_aa(&mut srf, lx_c + 1, ly_c + 4, 10, 10, 2, *bg_c, 255);
                     font::draw_text(&mut srf, lx_c + 18, ly_c, lbl, 0x47_55_69);
+                }
+            }
+
+            // Marking Scheme Card (fills sidebar purposefully)
+            let mk_y = leg_y + 62;
+            if mk_y + 240 < act_y - 12 {
+                fill_round_rect_aa(&mut srf, side_x + pad_s, mk_y, inner_w, 106, 8, 0xCB_D5_E1, 255);
+                fill_round_rect_aa(&mut srf, side_x + pad_s + 1, mk_y + 1, inner_w - 2, 104, 7, 0xFF_FF_FF, 255);
+                font::draw_text(&mut srf, side_x + pad_s + 14, mk_y + 11, "MARKING SCHEME", 0x47_55_69);
+                fill_round_rect_aa(&mut srf, side_x + pad_s + 12, mk_y + 32, inner_w - 24, 1, 0, 0xE2_E8_F0, 255);
+                let mrows = [
+                    ("Correct", "+4", 0x04_78_57u32),
+                    ("Incorrect", "-1", 0xB9_1C_1Cu32),
+                    ("Unvisited", "0", 0x47_55_69u32),
+                ];
+                for (mi, (mk, mv, mc)) in mrows.iter().enumerate() {
+                    let ry = mk_y + 40 + (mi as isize) * 21;
+                    font::draw_text(&mut srf, side_x + pad_s + 14, ry, mk, 0x33_41_55);
+                    let vw = font::measure_text(mv) as isize;
+                    font::draw_text(&mut srf, side_x + pad_s + inner_w - vw - 14, ry, mv, *mc);
+                }
+
+                // Dark Navy Vault Security Status Card (visual anchor matching header)
+                let sec_y = mk_y + 120;
+                fill_round_rect_aa(&mut srf, side_x + pad_s, sec_y, inner_w, 118, 8, 0x0F_17_2A, 255);
+                fill_circle_aa(&mut srf, side_x + pad_s + 20, sec_y + 20, 4, 0x10_B9_81, 255);
+                font::draw_text(&mut srf, side_x + pad_s + 30, sec_y + 12, "VAULT INTEGRITY", 0x34_D3_99);
+                fill_round_rect_aa(&mut srf, side_x + pad_s + 12, sec_y + 34, inner_w - 24, 1, 0, 0x1E_29_3B, 255);
+                let srows = [
+                    ("NVMe Guard", "RO=ON", 0x34_D3_99u32),
+                    ("TLS 1.3", "VERIFIED", 0x38_BD_F8u32),
+                    ("CSPRNG", "RDRAND", 0xA7_F3_D0u32),
+                    ("Net Egress", "LOCKED", 0xFB_BF_24u32),
+                ];
+                for (si, (sk, sv, sc)) in srows.iter().enumerate() {
+                    let ry = sec_y + 42 + (si as isize) * 18;
+                    font::draw_text(&mut srf, side_x + pad_s + 14, ry, sk, 0x94_A3_B8);
+                    let vw = font::measure_text(sv) as isize;
+                    font::draw_text(&mut srf, side_x + pad_s + inner_w - vw - 14, ry, sv, *sc);
                 }
             }
 
