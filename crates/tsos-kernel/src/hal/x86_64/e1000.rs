@@ -2403,7 +2403,27 @@ pub unsafe fn https_get_live(
                                     } else if rec_type == 0x17 {
                                         let opened = srv_hs.as_mut().and_then(|c| c.open_record(&mut stream[..total]));
                                         match opened {
-                                            Some((0x15, _)) => finish = Some(Err("TLS13 encrypted alert (HS)")),
+                                            Some((0x15, plen)) => {
+                                                let desc = if plen >= 2 { stream[6] } else { 255 };
+                                                let msg = match desc {
+                                                    0 => "TLS13 enc alert(HS): close_notify",
+                                                    10 => "TLS13 enc alert(HS): unexpected_message",
+                                                    20 => "TLS13 enc alert(HS): bad_record_mac",
+                                                    40 => "TLS13 enc alert(HS): handshake_failure",
+                                                    47 => "TLS13 enc alert(HS): illegal_parameter",
+                                                    48 => "TLS13 enc alert(HS): unknown_ca",
+                                                    50 => "TLS13 enc alert(HS): decode_error",
+                                                    51 => "TLS13 enc alert(HS): decrypt_error",
+                                                    70 => "TLS13 enc alert(HS): protocol_version",
+                                                    80 => "TLS13 enc alert(HS): internal_error",
+                                                    109 => "TLS13 enc alert(HS): missing_extension",
+                                                    112 => "TLS13 enc alert(HS): unrecognized_name",
+                                                    116 => "TLS13 enc alert(HS): certificate_required",
+                                                    120 => "TLS13 enc alert(HS): no_application_protocol",
+                                                    _ => "TLS13 enc alert(HS): other",
+                                                };
+                                                finish = Some(Err(msg));
+                                            }
                                             Some((0x16, plen)) => {
                                                 if hs_len + plen > hs_buf.len() {
                                                     finish = Some(Err("TLS13 HS buffer overflow"));
