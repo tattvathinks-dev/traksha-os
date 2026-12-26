@@ -494,7 +494,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
             // 34px Exam Details Context Strip across top of Left Question Canvas
             let ctx_h = 34isize;
-            fill_round_rect_aa(&mut srf, lx, body_y, canvas_w, ctx_h, 0, 0xFF_FF_FF, 255);
+            fill_round_rect_aa(&mut srf, lx, body_y, canvas_w, ctx_h, 0, 0xE2_E8_F0, 255);
             fill_round_rect_aa(&mut srf, lx, body_y + ctx_h - 1, canvas_w, 1, 0, 0xCB_D5_E1, 255);
             let ctx_left = if crate::vault::has_live_paper() {
                 "EXAM: LIVE PAPER  |  SERVER VERIFIED"
@@ -820,6 +820,56 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             fill_round_rect_aa(&mut srf, side_x + pad_s, act_y + 11, inner_w, 42, 8, sub_bg, 255);
             let slw = font::measure_text(sub_lbl) as isize;
             font::draw_text(&mut srf, side_x + pad_s + (inner_w - slw) / 2, act_y + 24, sub_lbl, sub_fg);
+
+            // Flat-veil Submit Confirmation Modal (Design System v33.14.0)
+            if is_submit_armed() && !ex.submitted {
+                let total_w = canvas_w + side_w;
+                let total_h = act_y + act_h;
+                fill_round_rect_aa(&mut srf, 0, 0, total_w, total_h, 0, 0x0F_17_2A, 155);
+                let mw = 460isize;
+                let mh = 232isize;
+                let mx = (total_w - mw) / 2;
+                let my = (total_h - mh) / 2;
+                fill_round_rect_aa(&mut srf, mx - 1, my - 1, mw + 2, mh + 2, 10, 0xCB_D5_E1, 255);
+                fill_round_rect_aa(&mut srf, mx, my, mw, mh, 10, 0xFF_FF_FF, 255);
+
+                font::draw_text(&mut srf, mx + 28, my + 24, "SUBMIT EXAMINATION?", 0x0F_17_2A);
+                font::draw_text(&mut srf, mx + 28, my + 48, "Answers will be sealed & locked permanently.", 0x47_55_69);
+
+                let mut rev_cnt = 0usize;
+                for qi in 0..q_total {
+                    if crate::vault::question_review(qi) { rev_cnt += 1; }
+                }
+                let chip_y = my + 84;
+                let chip_w = 124isize;
+                let chip_h = 54isize;
+                let mut cb = [0u8; 16];
+                // ANSWERED
+                fill_round_rect_aa(&mut srf, mx + 28, chip_y, chip_w, chip_h, 6, 0xEC_FD_F5, 255);
+                font::draw_text(&mut srf, mx + 40, chip_y + 10, "ANSWERED", 0x04_78_57);
+                let mut cp = 0usize; fmt_dec(answered, &mut cb, &mut cp);
+                font::draw_text(&mut srf, mx + 40, chip_y + 30, core::str::from_utf8(&cb[..cp]).unwrap_or("0"), 0x0F_17_2A);
+                // REVIEW
+                fill_round_rect_aa(&mut srf, mx + 168, chip_y, chip_w, chip_h, 6, 0xFF_FB_EB, 255);
+                font::draw_text(&mut srf, mx + 180, chip_y + 10, "REVIEW", 0xB4_53_09);
+                cp = 0; fmt_dec(rev_cnt, &mut cb, &mut cp);
+                font::draw_text(&mut srf, mx + 180, chip_y + 30, core::str::from_utf8(&cb[..cp]).unwrap_or("0"), 0x0F_17_2A);
+                // UNVISITED
+                fill_round_rect_aa(&mut srf, mx + 308, chip_y, chip_w, chip_h, 6, 0xF1_F5_F9, 255);
+                font::draw_text(&mut srf, mx + 320, chip_y + 10, "UNVISITED", 0x47_55_69);
+                cp = 0; fmt_dec(left_cnt, &mut cb, &mut cp);
+                font::draw_text(&mut srf, mx + 320, chip_y + 30, core::str::from_utf8(&cb[..cp]).unwrap_or("0"), 0x0F_17_2A);
+
+                let btn_y = my + mh - 64;
+                let btn_w = 190isize;
+                let btn_h = 42isize;
+                fill_round_rect_aa(&mut srf, mx + 28, btn_y, btn_w, btn_h, 8, 0xE2_E8_F0, 255);
+                let clw = font::measure_text("CANCEL") as isize;
+                font::draw_text(&mut srf, mx + 28 + (btn_w - clw) / 2, btn_y + 13, "CANCEL", 0x0F_17_2A);
+                fill_round_rect_aa(&mut srf, mx + mw - 28 - btn_w, btn_y, btn_w, btn_h, 8, 0x04_78_57, 255);
+                let cfw = font::measure_text("CONFIRM SUBMIT") as isize;
+                font::draw_text(&mut srf, mx + mw - 28 - btn_w + (btn_w - cfw) / 2, btn_y + 13, "CONFIRM SUBMIT", 0xFF_FF_FF);
+            }
         } else { match active {
             crate::wm::AppId::System => {
                 font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", 0xF8_FA_FC);
@@ -1601,6 +1651,29 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
 
 /// Applies a mouse click at `(cx, cy)` when Exam Vault Kiosk mode is active.
 pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
+    if is_submit_armed() && !crate::vault::exam_snapshot().submitted {
+        let total_w = scr_w.min(MAX_W) as isize;
+        let total_h = scr_h as isize;
+        let mw = 460isize;
+        let mh = 232isize;
+        let mx = (total_w - mw) / 2;
+        let my = (total_h - mh) / 2;
+        let btn_y = my + mh - 64;
+        let btn_w = 190isize;
+        let btn_h = 42isize;
+        let rx = cx as isize;
+        let ry = cy as isize;
+        if rx >= mx + 28 && rx < mx + 28 + btn_w && ry >= btn_y && ry < btn_y + btn_h {
+            set_submit_armed(false);
+            return true;
+        }
+        if rx >= mx + mw - 28 - btn_w && rx < mx + mw - 28 && ry >= btn_y && ry < btn_y + btn_h {
+            set_submit_armed(false);
+            let _ = crate::vault::submit_exam(tsos_identity::VERSION);
+            return true;
+        }
+        return true;
+    }
     match kiosk_hit_test(scr_w, scr_h, cx, cy) {
         Some(KioskHit::Question(target)) => {
             let cur = crate::vault::exam_snapshot().q_idx;
@@ -1620,7 +1693,9 @@ pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
             true
         }
         Some(KioskHit::Submit) => {
-            let _ = crate::vault::submit_exam(tsos_identity::VERSION);
+            if !crate::vault::exam_snapshot().submitted {
+                set_submit_armed(true);
+            }
             true
         }
         None => false,
