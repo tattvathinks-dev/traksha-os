@@ -40,9 +40,9 @@ def validate_bank(raw_bytes: bytes):
         if not isinstance(q, dict):
             raise ValueError(f"Question #{i+1} must be an object")
         opts = q.get("options") or q.get("opts")
-        if not isinstance(opts, list) or len(opts) < 2:
+        if not isinstance(opts, (list, dict)) or len(opts) < 2:
             raise ValueError(f"Question #{i+1} needs at least 2 options")
-        subj = str(q.get("subject", "General")).strip() or "General"
+        subj = str(q.get("section") or q.get("subject") or "General").strip() or "General"
         subjects[subj] = subjects.get(subj, 0) + 1
     dur = int(data.get("duration_secs", 10800)) if isinstance(data, dict) else 10800
     sha = hashlib.sha256(raw_bytes).hexdigest()
