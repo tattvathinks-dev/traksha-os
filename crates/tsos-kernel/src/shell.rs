@@ -1679,6 +1679,159 @@ pub fn run_shell(
                     } else {
                         let _ = writeln!(serial, "[EXAM-FETCH] No live e1000 interface");
                     }
+                } else if let Some(rest) = arg.strip_prefix("uploadtls") {
+                    if crate::vault::is_exam_submitted() {
+                        crate::vault::record_deny();
+                        let _ = writeln!(serial, "[VAULT-DENY] already submitted (one-way until reboot)");
+                        continue;
+                    }
+                    let mut parts = rest.split_whitespace();
+                    let ip_s = parts.next().unwrap_or("");
+                    let port: u16 = match parts.next() {
+                        Some(ps) => match ps.parse::<u16>() {
+                            Ok(p) if p > 0 => p,
+                            _ => {
+                                let _ = writeln!(serial, "[VAULT] Invalid port: {}", ps);
+                                continue;
+                            }
+                        },
+                        None => 8443,
+                    };
+                    let pin_hex_opt = parts.next();
+                    let mut pin_expected = [0u8; 32];
+                    let has_pin = match pin_hex_opt {
+                        Some(ph) => {
+                            let pb = ph.as_bytes();
+                            if pb.len() != 64 {
+                                let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] Pin must be 64 hex chars (got {})", pb.len());
+                                continue;
+                            }
+                            let mut ok = true;
+                            for i in 0..32 {
+                                let hi = match pb[2 * i] {
+                                    b'0'..=b'9' => pb[2 * i] - b'0',
+                                    b'a'..=b'f' => pb[2 * i] - b'a' + 10,
+                                    b'A'..=b'F' => pb[2 * i] - b'A' + 10,
+                                    _ => { ok = false; 0 }
+                                };
+                                let lo = match pb[2 * i + 1] {
+                                    b'0'..=b'9' => pb[2 * i + 1] - b'0',
+                                    b'a'..=b'f' => pb[2 * i + 1] - b'a' + 10,
+                                    b'A'..=b'F' => pb[2 * i + 1] - b'A' + 10,
+                                    _ => { ok = false; 0 }
+                                };
+                                pin_expected[i] = (hi << 4) | lo;
+                            }
+                            if !ok {
+                                let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] Invalid hex in cert pin");
+                                continue;
+                            }
+                            true
+                        }
+                        None => false,
+                    };
+                    let target = if ip_s.is_empty() {
+                        [10, 0, 2, 2]
+                    } else {
+                        match net::parse_ipv4(ip_s) {
+                            Some(ip) => ip,
+                            None => {
+                                let _ = writeln!(serial, "[VAULT] Invalid IPv4: {}", ip_s);
+                                continue;
+                            }
+                        }
+                    };
+                    if !crate::vault::allow_ip(target) {
+                        let _ = writeln!(serial, "[VAULT-DENY] Blocked EXAM UPLOADTLS to {}.{}.{}.{}", target[0], target[1], target[2], target[3]);
+                        continue;
+                    }
+                    let dig = crate::vault::submit_exam(VERSION);
+                    let mut hex = [0u8; 64];
+                    crate::vault::format_hex(&dig, &mut hex);
+                    let ex = crate::vault::exam_snapshot();
+                    let mut path_buf = [0u8; 192];
+                    let prefix = b"/submit?ans=";
+                    path_buf[..prefix.len()].copy_from_slice(prefix);
+                    let mut ppos = prefix.len();
+                    for &a in &ex.answers {
+                        path_buf[ppos] = b'0' + (a.min(9));
+                        ppos += 1;
+                    }
+                    let mid = b"&sha256=";
+                    path_buf[ppos..ppos + mid.len()].copy_from_slice(mid);
+                    ppos += mid.len();
+                    path_buf[ppos..ppos + 64].copy_from_slice(&hex);
+                    ppos += 64;
+                    let mut pp_hex = [b'0'; 16];
+                    if crate::vault::live_paper_hash_prefix(&mut pp_hex) {
+                        let ptag = b"&paper=";
+                        path_buf[ppos..ppos + ptag.len()].copy_from_slice(ptag);
+                        ppos += ptag.len();
+                        path_buf[ppos..ppos + 16].copy_from_slice(&pp_hex);
+                        ppos += 16;
+                    }
+                    let mut cid_buf = [0u8; 16];
+                    let cid_n = crate::vault::get_candidate_id(&mut cid_buf);
+                    if cid_n > 0 {
+                        let itag = b"&id=";
+                        path_buf[ppos..ppos + itag.len()].copy_from_slice(itag);
+                        ppos += itag.len();
+                        path_buf[ppos..ppos + cid_n].copy_from_slice(&cid_buf[..cid_n]);
+                        ppos += cid_n;
+                    }
+                    let mut dval = crate::vault::status().denies;
+                    let dtag = b"&denies=";
+                    path_buf[ppos..ppos + dtag.len()].copy_from_slice(dtag);
+                    ppos += dtag.len();
+                    if dval == 0 {
+                        path_buf[ppos] = b'0';
+                        ppos += 1;
+                    } else {
+                        let mut tmp = [0u8; 10];
+                        let mut tn = 0usize;
+                        while dval > 0 && tn < 10 {
+                            tmp[tn] = b'0' + (dval % 10) as u8;
+                            dval /= 10;
+                            tn += 1;
+                        }
+                        while tn > 0 {
+                            tn -= 1;
+                            path_buf[ppos] = tmp[tn];
+                            ppos += 1;
+                        }
+                    }
+                    let path_str = core::str::from_utf8(&path_buf[..ppos]).unwrap_or("/submit");
+                    if let Some(st) = crate::hal::x86_64::e1000::live_state() {
+                        let c_rand = csprng_bytes32(b"TSOS-UPLOAD-TLS-CRAND");
+                        let c_sec = csprng_bytes32(b"TSOS-UPLOAD-TLS-X25519");
+                        let mut resp = [0u8; 1024];
+                        match unsafe { crate::hal::x86_64::e1000::https_get_live(st.mmio_base, st.mac, st.gw_mac, st.ip, target, port, "exam.local", path_str, &c_rand, &c_sec, &mut resp, mem, profile.hhdm_offset) } {
+                            Ok(n) => {
+                                let fp = crate::hal::x86_64::e1000::last_tls_leaf_sha256();
+                                let _ = write!(serial, "[EXAM-UPLOAD-TLS] Leaf Cert SHA256: ");
+                                for b in &fp { let _ = write!(serial, "{:02x}", b); }
+                                let _ = writeln!(serial);
+                                if has_pin {
+                                    let mut diff = 0u8;
+                                    for i in 0..32 { diff |= fp[i] ^ pin_expected[i]; }
+                                    if diff != 0 {
+                                        crate::vault::record_deny();
+                                        let _ = writeln!(serial, "[VAULT-DENY] TLS leaf cert pin MISMATCH! Receipt NOT trusted.");
+                                        continue;
+                                    }
+                                    let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] Leaf Cert Pin VERIFIED (64-hex exact match)");
+                                }
+                                let text = core::str::from_utf8(&resp[..n]).unwrap_or("");
+                                let body_line = text.lines().last().unwrap_or("");
+                                let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] OK ({} B) | {}", n, body_line);
+                            }
+                            Err(e) => {
+                                let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] ERR: {}", e);
+                            }
+                        }
+                    } else {
+                        let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] No live e1000 interface");
+                    }
                 } else if let Some(rest) = arg.strip_prefix("upload") {
                     if crate::vault::is_exam_submitted() {
                         crate::vault::record_deny();
