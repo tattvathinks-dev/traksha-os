@@ -466,7 +466,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             } else if rem_s <= 60 {
                 (0xB4_53_09, 0xFF_FB_EB)
             } else {
-                (0x05_96_69, 0xF8_FA_FC)
+                (0x04_78_57, 0xF8_FA_FC)
             };
             let tmr_w = font::measure_text(tmr_txt) as isize;
             let tmr_x = clk_pill_x - tmr_w - 30;
@@ -495,7 +495,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             // 34px Exam Details Context Strip across top of Left Question Canvas
             let ctx_h = 34isize;
             fill_round_rect_aa(&mut srf, lx, body_y, canvas_w, ctx_h, 0, 0xFF_FF_FF, 255);
-            fill_round_rect_aa(&mut srf, lx, body_y + ctx_h - 1, canvas_w, 1, 0, 0xE2_E8_F0, 255);
+            fill_round_rect_aa(&mut srf, lx, body_y + ctx_h - 1, canvas_w, 1, 0, 0xCB_D5_E1, 255);
             let ctx_left = if crate::vault::has_live_paper() {
                 "EXAM: LIVE PAPER  |  SERVER VERIFIED"
             } else {
@@ -529,7 +529,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
             if ex.submitted {
                 // Official White Certificate Receipt Card
-                fill_round_rect_aa(&mut srf, card_x - 1, card_y - 1, card_w + 2, card_h + 2, 11, 0xE2_E8_F0, 255);
+                fill_round_rect_aa(&mut srf, card_x - 1, card_y - 1, card_w + 2, card_h + 2, 11, 0xCB_D5_E1, 255);
                 fill_round_rect_aa(&mut srf, card_x, card_y, card_w, card_h, 10, 0xFF_FF_FF, 255);
 
                 fill_round_rect_aa(&mut srf, card_x, card_y, card_w, 72, 10, 0x06_5F_46, 255);
@@ -551,13 +551,13 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
                 let rows = [
                     ("CANDIDATE ID", cid_s, 0x0F_17_2A),
-                    ("QUESTIONS ANSWERED", ans_s, 0x05_96_69),
+                    ("QUESTIONS ANSWERED", ans_s, 0x04_78_57),
                     ("TIMESTAMP (IST)", kclk_s, 0x0F_17_2A),
-                    ("STORAGE GUARD", "READ-ONLY (RO=ON)", 0x05_96_69),
+                    ("STORAGE GUARD", "READ-ONLY (RO=ON)", 0x04_78_57),
                 ];
                 for (ri, (k, v, vc)) in rows.iter().enumerate() {
                     let ry = ry0 + (ri as isize) * 38;
-                    font::draw_text(&mut srf, card_x + 28, ry, k, 0x64_74_8B);
+                    font::draw_text(&mut srf, card_x + 28, ry, k, 0x47_55_69);
                     font::draw_text(&mut srf, card_x + 220, ry, v, *vc);
                     fill_round_rect_aa(&mut srf, card_x + 28, ry + 26, card_w - 56, 1, 0, 0xE2_E8_F0, 255);
                 }
@@ -585,7 +585,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 };
 
                 // White elevated Question Card with crisp 1px border
-                fill_round_rect_aa(&mut srf, card_x - 1, card_y - 1, card_w + 2, card_h + 2, 11, 0xE2_E8_F0, 255);
+                fill_round_rect_aa(&mut srf, card_x - 1, card_y - 1, card_w + 2, card_h + 2, 11, 0xCB_D5_E1, 255);
                 fill_round_rect_aa(&mut srf, card_x, card_y, card_w, card_h, 10, 0xFF_FF_FF, 255);
 
                 // Card top metadata strip
@@ -603,7 +603,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, card_x + 28, card_y + 14, qhdr_s, 0x03_69_A1);
 
                 let src_lbl = if is_live_q { "LIVE PAPER" } else { "SINGLE CHOICE  |  DEMO" };
-                let src_col = if is_live_q { 0x05_96_69 } else { 0x64_74_8B };
+                let src_col = if is_live_q { 0x04_78_57 } else { 0x47_55_69 };
                 let src_w = font::measure_text(src_lbl) as isize;
                 font::draw_text(&mut srf, card_x + card_w - src_w - 28, card_y + 14, src_lbl, src_col);
 
@@ -618,14 +618,14 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     let oy = card_y + 114 + (i as isize) * (opt_h + opt_gap);
                     let chosen = sel == (i as u8 + 1);
                     let bg = if chosen { 0xEC_FD_F5 } else { 0xFF_FF_FF };
-                    let bdr = if chosen { 0x05_96_69 } else { 0xCB_D5_E1 };
+                    let bdr = if chosen { 0x04_78_57 } else { 0xCB_D5_E1 };
                     let fg = if chosen { 0x06_4E_3B } else { 0x1E_29_3B };
-                    let badge_bg = if chosen { 0x05_96_69 } else { 0xF1_F5_F9 };
+                    let badge_bg = if chosen { 0x04_78_57 } else { 0xF1_F5_F9 };
                     let badge_fg = if chosen { 0xFF_FF_FF } else { 0x33_41_55 };
                     fill_round_rect_aa(&mut srf, card_x + 28, oy, card_w - 56, opt_h, 8, bdr, 255);
                     fill_round_rect_aa(&mut srf, card_x + 29, oy + 1, card_w - 58, opt_h - 2, 7, bg, 255);
                     if chosen {
-                        fill_round_rect_aa(&mut srf, card_x + 28, oy, 5, opt_h, 4, 0x05_96_69, 255);
+                        fill_round_rect_aa(&mut srf, card_x + 28, oy, 5, opt_h, 4, 0x04_78_57, 255);
                     }
                     fill_round_rect_aa(&mut srf, card_x + 44, oy + 13, 30, 30, 15, badge_bg, 255);
                     let let_s = match i { 0 => "A", 1 => "B", 2 => "C", _ => "D" };
@@ -646,7 +646,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
             // Docked CBT Action Bar at bottom of Left Canvas
             fill_round_rect_aa(&mut srf, lx, act_y, canvas_w, act_h, 0, 0xFF_FF_FF, 255);
-            fill_round_rect_aa(&mut srf, lx, act_y, canvas_w, 1, 0, 0xE2_E8_F0, 255);
+            fill_round_rect_aa(&mut srf, lx, act_y, canvas_w, 1, 0, 0xCB_D5_E1, 255);
 
             // Previous Button
             let prev_w = 124isize;
@@ -674,7 +674,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             } else {
                 "[1-4/A-D] Ans  |  [P/N] Nav  |  [S] Submit"
             };
-            let hint_col = if is_submit_armed() { 0xB4_53_09 } else if ex.submitted { 0x05_96_69 } else { 0x64_74_8B };
+            let hint_col = if is_submit_armed() { 0xB4_53_09 } else if ex.submitted { 0x04_78_57 } else { 0x47_55_69 };
             let hw = font::measure_text(hint_txt) as isize;
             if canvas_w >= 760 {
                 font::draw_text(&mut srf, lx + (canvas_w - hw) / 2 + 40, act_y + 24, hint_txt, hint_col);
@@ -696,13 +696,13 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let kpi_w = (inner_w - kpi_gap * 2) / 3;
             let kpi_y = body_y + 20;
             let kpis = [
-                (answered, "ANS", 0x05_96_69u32),
-                (rev_cnt, "REV", 0xD9_77_06u32),
+                (answered, "ANS", 0x04_78_57u32),
+                (rev_cnt, "REV", 0xB4_53_09u32),
                 (left_cnt, "LEFT", 0x47_55_69u32),
             ];
             for (ki, (val, lbl, col)) in kpis.iter().enumerate() {
                 let kx = side_x + pad_s + (ki as isize) * (kpi_w + kpi_gap);
-                fill_round_rect_aa(&mut srf, kx, kpi_y, kpi_w, 52, 7, 0xE2_E8_F0, 255);
+                fill_round_rect_aa(&mut srf, kx, kpi_y, kpi_w, 52, 7, 0xCB_D5_E1, 255);
                 fill_round_rect_aa(&mut srf, kx + 1, kpi_y + 1, kpi_w - 2, 50, 6, 0xFF_FF_FF, 255);
                 let mut vbuf = [0u8; 8];
                 let mut vp = 0usize;
@@ -711,7 +711,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let vw = font::measure_text(vs) as isize;
                 font::draw_text(&mut srf, kx + (kpi_w - vw) / 2, kpi_y + 9, vs, *col);
                 let lw = font::measure_text(lbl) as isize;
-                font::draw_text(&mut srf, kx + (kpi_w - lw) / 2, kpi_y + 30, lbl, 0x64_74_8B);
+                font::draw_text(&mut srf, kx + (kpi_w - lw) / 2, kpi_y + 30, lbl, 0x47_55_69);
             }
 
             // Progress bar
@@ -719,7 +719,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let pb_fill = (inner_w * (answered as isize)) / (q_total.max(1) as isize);
             fill_round_rect_aa(&mut srf, side_x + pad_s, pby, inner_w, 8, 4, 0xCB_D5_E1, 255);
             if pb_fill > 0 {
-                fill_round_rect_aa(&mut srf, side_x + pad_s, pby, pb_fill.max(8), 8, 4, 0x05_96_69, 255);
+                fill_round_rect_aa(&mut srf, side_x + pad_s, pby, pb_fill.max(8), 8, 4, 0x04_78_57, 255);
             }
             let mut pbuf2 = [0u8; 28];
             let mut pp = 0usize;
@@ -760,7 +760,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 } else if crate::vault::question_review(qi) {
                     (0xD9_77_06, 0xB4_53_09, 0xFF_FF_FF)
                 } else if crate::vault::question_answer(qi) != 0 {
-                    (0x05_96_69, 0x04_78_57, 0xFF_FF_FF)
+                    (0x04_78_57, 0x06_5F_46, 0xFF_FF_FF)
                 } else {
                     (0xFF_FF_FF, 0xCB_D5_E1, 0x33_41_55)
                 };
@@ -796,9 +796,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let leg_y = after_grid_y + 14;
             let half_w = inner_w / 2;
             let leg_items = [
-                (0x05_96_69u32, 0x05_96_69u32, "Answered"),
+                (0x04_78_57u32, 0x06_5F_46u32, "Answered"),
                 (0x0F_17_2Au32, 0x0F_17_2Au32, "Current"),
-                (0xD9_77_06u32, 0xD9_77_06u32, "Review"),
+                (0xB4_53_09u32, 0xB4_53_09u32, "Review"),
                 (0xFF_FF_FFu32, 0x94_A3_B8u32, "Unvisited"),
             ];
             if leg_y + 54 < cta_y - 12 {
@@ -813,8 +813,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
             // Bottom-Anchored Submit Dock
             fill_round_rect_aa(&mut srf, side_x, act_y, side_w, act_h, 0, 0xFF_FF_FF, 255);
-            fill_round_rect_aa(&mut srf, side_x, act_y, side_w, 1, 0, 0xE2_E8_F0, 255);
-            let sub_bg = if ex.submitted { 0x06_4E_3B } else { 0x05_96_69 };
+            fill_round_rect_aa(&mut srf, side_x, act_y, side_w, 1, 0, 0xCB_D5_E1, 255);
+            let sub_bg = if ex.submitted { 0x06_4E_3B } else { 0x04_78_57 };
             let sub_fg = if ex.submitted { 0xA7_F3_D0 } else { 0xFF_FF_FF };
             let sub_lbl = if ex.submitted { "RECEIPT LOCKED" } else { "SUBMIT EXAM" };
             fill_round_rect_aa(&mut srf, side_x + pad_s, act_y + 11, inner_w, 42, 8, sub_bg, 255);
@@ -882,13 +882,13 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     }
                     let sz_s = core::str::from_utf8(&szb[p..]).unwrap_or("0B");
                     font::draw_text(&mut srf, tx + 4, ly + 157, ename, 0xF8_FA_FC);
-                    fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, 0x02_84_C7, 210);
+                    fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, 0x03_69_A1, 210);
                     font::draw_text(&mut srf, tx + 172, ly + 157, "FILE", 0xF8_FA_FC);
                     font::draw_text(&mut srf, tx + 274, ly + 157, sz_s, 0x34_D3_99);
                     font::draw_text(&mut srf, tx + 394, ly + 157, "VFS Live", 0xCB_D5_E1);
                 } else {
                     font::draw_text(&mut srf, tx + 4, ly + 157, "EFI System", 0xF8_FA_FC);
-                    fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, 0x02_84_C7, 210);
+                    fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, 0x03_69_A1, 210);
                     font::draw_text(&mut srf, tx + 174, ly + 157, "EFI", 0xF8_FA_FC);
                     font::draw_text(&mut srf, tx + 274, ly + 157, "Read-Only", 0x34_D3_99);
                     font::draw_text(&mut srf, tx + 394, ly + 157, "GPT LBA 2", 0xCB_D5_E1);
@@ -1784,7 +1784,7 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
     } else if rem_s <= 60 {
         (0xB4_53_09, 0xFF_FB_EB)
     } else {
-        (0x05_96_69, 0xF8_FA_FC)
+        (0x04_78_57, 0xF8_FA_FC)
     };
     let tmr_w = font::measure_text(tmr_txt) as isize;
     let tmr_x = clk_pill_x - tmr_w - 30;
