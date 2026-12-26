@@ -104,7 +104,7 @@ fn hw_entropy64() -> u64 {
     let mut mixed = crate::hal::x86_64::timer::ticks().rotate_left(17);
     let rdtsc: u64 = unsafe { core::arch::x86_64::_rdtsc() };
     mixed ^= rdtsc.rotate_left(31);
-    let leaf1 = unsafe { core::arch::x86_64::__cpuid(1) };
+    let leaf1 = core::arch::x86_64::__cpuid(1);
     if (leaf1.ecx & (1 << 30)) != 0 {
         for _ in 0..10 {
             let val: u64;
