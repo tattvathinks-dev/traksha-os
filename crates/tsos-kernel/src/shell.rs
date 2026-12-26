@@ -97,6 +97,58 @@ fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8, last_
     }
 }
 
+static CSPRNG_CTR: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+
+#[cfg(target_arch = "x86_64")]
+fn hw_entropy64() -> u64 {
+    let mut mixed = crate::hal::x86_64::timer::ticks().rotate_left(17);
+    let rdtsc: u64 = unsafe { core::arch::x86_64::_rdtsc() };
+    mixed ^= rdtsc.rotate_left(31);
+    let leaf1 = unsafe { core::arch::x86_64::__cpuid(1) };
+    if (leaf1.ecx & (1 << 30)) != 0 {
+        for _ in 0..10 {
+            let val: u64;
+            let ok: u8;
+            unsafe {
+                core::arch::asm!(
+                    "rdrand {0}",
+                    "setc {1}",
+                    out(reg) val,
+                    out(reg_byte) ok,
+                    options(nomem, nostack)
+                );
+            }
+            if ok != 0 {
+                mixed ^= val;
+                break;
+            }
+        }
+    }
+    mixed
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn hw_entropy64() -> u64 {
+    0
+}
+
+fn csprng_bytes32(domain: &[u8]) -> [u8; 32] {
+    let mut pool = [0u8; 96];
+    let mut pos = 0usize;
+    let dlen = domain.len().min(32);
+    pool[..dlen].copy_from_slice(&domain[..dlen]);
+    pos += 32;
+    let ctr = CSPRNG_CTR.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    pool[pos..pos + 8].copy_from_slice(&ctr.to_le_bytes());
+    pos += 8;
+    for _ in 0..7 {
+        let e = hw_entropy64();
+        pool[pos..pos + 8].copy_from_slice(&e.to_le_bytes());
+        pos += 8;
+    }
+    tsos_identity::crypto::sha256(&pool)
+}
+
 pub fn run_shell(
     profile: &HardwareProfile,
     mem: &mut AdaptiveMemoryManager,
@@ -798,12 +850,8 @@ pub fn run_shell(
                                 let _ = writeln!(serial, "[VAULT-DENY] Blocked TLS13 probe to {}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]);
                                 continue;
                             }
-                            let tk = crate::hal::x86_64::timer::ticks();
-                            let mut c_rand = [0xA5u8; 32];
-                            let mut c_sec = [0x5Au8; 32];
-                            let tb = tk.to_le_bytes();
-                            c_rand[..8].copy_from_slice(&tb);
-                            c_sec[..8].copy_from_slice(&tb);
+                            let c_rand = csprng_bytes32(b"TSOS-TLS13-CRAND");
+                            let c_sec = csprng_bytes32(b"TSOS-TLS13-X25519");
                             let _ = writeln!(serial, "[TSOS-TLS13] Handshake {}.{}.{}.{}:443 (SNI={})...", ip[0], ip[1], ip[2], ip[3], host);
                             match net::tls13_connect_handshake(dev, host, ip, 443, &c_rand, &c_sec) {
                                 Ok(hs) => {
@@ -831,12 +879,8 @@ pub fn run_shell(
                                 let _ = writeln!(serial, "[VAULT-DENY] Blocked TLS13 probe to {}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]);
                                 continue;
                             }
-                            let tk = crate::hal::x86_64::timer::ticks();
-                            let mut c_rand = [0xA5u8; 32];
-                            let mut c_sec = [0x5Au8; 32];
-                            let tb = tk.to_le_bytes();
-                            c_rand[..8].copy_from_slice(&tb);
-                            c_sec[..8].copy_from_slice(&tb);
+                            let c_rand = csprng_bytes32(b"TSOS-TLS13-CRAND");
+                            let c_sec = csprng_bytes32(b"TSOS-TLS13-X25519");
                             let _ = writeln!(serial, "[TSOS-TLS13] e1000 handshake {}.{}.{}.{}:443 (SNI={})...", ip[0], ip[1], ip[2], ip[3], domain);
                             match unsafe { crate::hal::x86_64::e1000::tls13_probe_live(st.mmio_base, st.mac, st.gw_mac, st.ip, ip, 443, domain, &c_rand, &c_sec, mem, profile.hhdm_offset) } {
                                 Ok((ver, suite)) => {
@@ -875,12 +919,8 @@ pub fn run_shell(
                                 let _ = writeln!(serial, "[VAULT-DENY] Blocked HTTPS GET to {}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]);
                                 continue;
                             }
-                            let tk = crate::hal::x86_64::timer::ticks();
-                            let mut c_rand = [0xA5u8; 32];
-                            let mut c_sec = [0x5Au8; 32];
-                            let tb = tk.to_le_bytes();
-                            c_rand[..8].copy_from_slice(&tb);
-                            c_sec[..8].copy_from_slice(&tb);
+                            let c_rand = csprng_bytes32(b"TSOS-TLS13-CRAND");
+                            let c_sec = csprng_bytes32(b"TSOS-TLS13-X25519");
                             let mut resp = [0u8; 2048];
                             let _ = writeln!(serial, "[TSOS-HTTPS] GET https://{}{} ({}.{}.{}.{}:443)...", domain, path, ip[0], ip[1], ip[2], ip[3]);
                             match unsafe { crate::hal::x86_64::e1000::https_get_live(st.mmio_base, st.mac, st.gw_mac, st.ip, ip, 443, domain, path, &c_rand, &c_sec, &mut resp, mem, profile.hhdm_offset) } {
