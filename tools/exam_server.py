@@ -68,12 +68,27 @@ def render_parametric_paper(paper_obj: dict) -> str:
     return "\n\n".join(blocks) + "\n"
 
 
-def get_or_create_student_paper(student_id: str) -> tuple[bytes, str]:
+def render_pipe_paper(paper: dict) -> str:
+    def _clean(val: str) -> str:
+        return " ".join(str(val).replace("|", "/").replace("\r", " ").replace("\n", " ").split())
+    lines = []
+    for q in paper["questions"]:
+        opts = q.get("options", {})
+        if isinstance(opts, dict):
+            oa, ob, oc, od = (_clean(opts.get(k, "")) for k in ("A", "B", "C", "D"))
+        else:
+            oa, ob, oc, od = (_clean(opts[i]) for i in range(4))
+        prompt = _clean(f"Q{q['qno']}. {q.get('prompt', '')}")
+        lines.append(f"{prompt}|{oa}|{ob}|{oc}|{od}")
+    return "\n".join(lines) + "\n"
+
+
+def get_or_create_student_paper(student_id: str, fmt: str = "") -> tuple[bytes, str]:
     if SEALED_PKG_PATH and SEAL_MASTER_KEY is not None:
         now_utc = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
         pool = tsos_paper_seal.open_pkg(SEALED_PKG_PATH, SEAL_MASTER_KEY, now_utc)
         p = tsos_paper_seal.generate_student_paper(pool, SEAL_MASTER_KEY, student_id)
-        body = render_parametric_paper(p).encode("utf-8")
+        body = (render_pipe_paper(p) if fmt == "pipe" else render_parametric_paper(p)).encode("utf-8")
         body_sha16 = hashlib.sha256(body).hexdigest()[:16]
         ans_key = {}
         for q in p["questions"]:
@@ -88,7 +103,7 @@ def get_or_create_student_paper(student_id: str) -> tuple[bytes, str]:
         }
         return body, body_sha16
     p = parametric_exam.generate_paper(EXAM_SEED, student_id)
-    body = render_parametric_paper(p).encode("utf-8")
+    body = (render_pipe_paper(p) if fmt == "pipe" else render_parametric_paper(p)).encode("utf-8")
     body_sha16 = hashlib.sha256(body).hexdigest()[:16]
     STUDENT_PAPERS[student_id] = {
         "paper_hash": body_sha16,
@@ -224,12 +239,13 @@ class ExamHandler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/exam.txt") or parsed.path.startswith("/paper"):
             qs = parse_qs(parsed.query)
             sid = qs.get("student", [""])[0].strip()
+            fmt = qs.get("fmt", [""])[0].strip().lower()
             if sid:
                 if not STUDENT_ID_RE.fullmatch(sid):
                     self._send(400, b"INVALID_STUDENT_ID\n")
                     return
                 try:
-                    body, body_sha16 = get_or_create_student_paper(sid)
+                    body, body_sha16 = get_or_create_student_paper(sid, fmt=fmt)
                 except PermissionError as exc:
                     print(f"[EXAM-LOCKED] student={sid} {exc}", flush=True)
                     self._send(403, f"TIME_LOCK_ACTIVE: {exc}\n".encode("utf-8"))

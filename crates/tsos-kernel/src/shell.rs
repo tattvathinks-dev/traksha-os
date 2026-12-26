@@ -1478,7 +1478,18 @@ pub fn run_shell(
                         let _ = writeln!(serial, "[VAULT-DENY] paper already pinned (one-way until reboot)");
                         continue;
                     }
-                    let ip_s = rest.trim();
+                    let mut parts = rest.split_whitespace();
+                    let ip_s = parts.next().unwrap_or("");
+                    let port: u16 = match parts.next() {
+                        Some(ps) => match ps.parse::<u16>() {
+                            Ok(p) if p > 0 => p,
+                            _ => {
+                                let _ = writeln!(serial, "[VAULT] Invalid port: {}", ps);
+                                continue;
+                            }
+                        },
+                        None => 8080,
+                    };
                     let target = if ip_s.is_empty() {
                         [10, 0, 2, 2]
                     } else {
@@ -1495,13 +1506,15 @@ pub fn run_shell(
                         continue;
                     }
                     if let Some(st) = crate::hal::x86_64::e1000::live_state() {
-                        let mut resp = [0u8; 1024];
-                        let mut path_buf = [0u8; 40];
+                        static mut EXAM_FETCH_BUF: [u8; 65536] = [0u8; 65536];
+                        let resp: &mut [u8] = unsafe { core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(EXAM_FETCH_BUF) as *mut u8, 65536) };
+                        let mut path_buf = [0u8; 64];
                         let mut cid_buf = [0u8; crate::vault::CAND_ID_CAP];
                         let cid_n = crate::vault::get_candidate_id(&mut cid_buf).min(crate::vault::CAND_ID_CAP);
                         let valid_cid = cid_n > 0 && cid_buf[..cid_n].iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-');
                         let req_path: &str = if valid_cid {
                             let prefix = b"/exam.txt?student=";
+                            let suffix = b"&fmt=pipe";
                             let mut pos = 0;
                             for &b in prefix {
                                 path_buf[pos] = b;
@@ -1511,11 +1524,15 @@ pub fn run_shell(
                                 path_buf[pos] = b;
                                 pos += 1;
                             }
+                            for &b in suffix {
+                                path_buf[pos] = b;
+                                pos += 1;
+                            }
                             core::str::from_utf8(&path_buf[..pos]).unwrap_or("/exam.txt")
                         } else {
                             "/exam.txt"
                         };
-                        match unsafe { crate::hal::x86_64::e1000::http_get_live_port(st.mmio_base, st.mac, st.gw_mac, st.ip, target, 8080, "exam.local", req_path, &mut resp, mem, profile.hhdm_offset) } {
+                        match unsafe { crate::hal::x86_64::e1000::http_get_live_port(st.mmio_base, st.mac, st.gw_mac, st.ip, target, port, "exam.local", req_path, resp, mem, profile.hhdm_offset) } {
                             Some(n) => {
                                 let (dig, stored_n) = crate::vault::store_fetched_paper(&resp[..n]);
                                 let mut bhex = [0u8; 16];
@@ -1530,10 +1547,10 @@ pub fn run_shell(
                                 let hs = core::str::from_utf8(&hex).unwrap_or("");
                                 let text = core::str::from_utf8(&resp[..n]).unwrap_or("");
                                 let first_line = text.lines().next().unwrap_or("");
-                                let _ = writeln!(serial, "[EXAM-FETCH] {} B from {}.{}.{}.{}:8080 | {} | SHA256={}", n, target[0], target[1], target[2], target[3], first_line, hs);
+                                let _ = writeln!(serial, "[EXAM-FETCH] {} B from {}.{}.{}.{}:{} | {} | SHA256={}", n, target[0], target[1], target[2], target[3], port, first_line, hs);
                             }
                             None => {
-                                let _ = writeln!(serial, "[EXAM-FETCH] Timeout from {}.{}.{}.{}:8080", target[0], target[1], target[2], target[3]);
+                                let _ = writeln!(serial, "[EXAM-FETCH] Timeout from {}.{}.{}.{}:{}", target[0], target[1], target[2], target[3], port);
                             }
                         }
                     } else {
