@@ -984,7 +984,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let total_h = wh;
                 fill_round_rect_aa(&mut srf, lx, ly, total_w, total_h, 0, 0x0F_17_2A, 155);
                 let mw = 560isize;
-                let mh = 336isize;
+                let mh = 356isize;
                 let mx = lx + (total_w - mw) / 2;
                 let my = ly + (total_h - mh) / 2;
                 fill_round_rect_aa(&mut srf, mx + 2, my + 4, mw, mh, 12, 0x0F_17_2A, 60);
@@ -1020,18 +1020,46 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     font::draw_text(&mut srf, kx + 14, ky + 28, val, *col);
                 }
 
-                // Instruction bullets
-                let iy = my + 136;
-                font::draw_text(&mut srf, mx + 28, iy,      "[1-4 / A-D]   Select option for current question", 0x33_41_55);
-                font::draw_text(&mut srf, mx + 28, iy + 22, "[R]           Mark or unmark question for review", 0x33_41_55);
-                font::draw_text(&mut srf, mx + 28, iy + 44, "[P / N]       Move to Previous / Next question", 0x33_41_55);
-                font::draw_text(&mut srf, mx + 28, iy + 66, "[S]           Submit exam (2-step confirmation)", 0x33_41_55);
+                // Tabulated Controls Guide (KEY | ACTION bordered grid)
+                let tx0 = mx + 24;
+                let ty0 = my + 132;
+                let tw = mw - 48;
+                let col_x = tx0 + 132;
+                let hdr_rh = 24isize;
+                let row_h = 24isize;
+                let tbl_h = hdr_rh + 4 * row_h;
+
+                // Outer border & header row
+                fill_round_rect_aa(&mut srf, tx0, ty0, tw, tbl_h, 7, 0xCB_D5_E1, 255);
+                fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 1, tw - 2, tbl_h - 2, 6, 0xFF_FF_FF, 255);
+                fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 1, tw - 2, hdr_rh - 1, 5, 0xE2_E8_F0, 255);
+                fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 14, tw - 2, hdr_rh - 14, 0, 0xE2_E8_F0, 255);
+                font::draw_text(&mut srf, tx0 + 16, ty0 + 6, "KEY", 0x0F_17_2A);
+                font::draw_text(&mut srf, col_x + 16, ty0 + 6, "ACTION", 0x0F_17_2A);
+
+                let rows = [
+                    ("1-4 / A-D", "Select option for current question"),
+                    ("R",         "Mark or unmark question for review"),
+                    ("P / N",     "Move to Previous / Next question"),
+                    ("S",         "Submit exam (2-step confirmation)"),
+                ];
+                for (i, (key_lbl, act_lbl)) in rows.iter().enumerate() {
+                    let ry = ty0 + hdr_rh + (i as isize) * row_h;
+                    let rbg = if i % 2 == 1 { 0xF8_FA_FC } else { 0xFF_FF_FF };
+                    fill_round_rect_aa(&mut srf, tx0 + 1, ry, tw - 2, row_h - 1, 0, rbg, 255);
+                    fill_round_rect_aa(&mut srf, tx0 + 1, ry, tw - 2, 1, 0, 0xE2_E8_F0, 255);
+                    let kw_t = font::measure_text(key_lbl) as isize;
+                    font::draw_text(&mut srf, tx0 + (132 - kw_t) / 2, ry + 5, key_lbl, 0x03_69_A1);
+                    font::draw_text(&mut srf, col_x + 16, ry + 5, act_lbl, 0x33_41_55);
+                }
+                // Crisp vertical column divider
+                fill_round_rect_aa(&mut srf, col_x, ty0 + 1, 1, tbl_h - 2, 0, 0xCB_D5_E1, 255);
 
                 // Security Lock strip
-                fill_round_rect_aa(&mut srf, mx + 24, my + 228, mw - 48, 30, 6, 0x0F_17_2A, 255);
+                fill_round_rect_aa(&mut srf, mx + 24, my + 262, mw - 48, 28, 6, 0x0F_17_2A, 255);
                 let sl = "RO=ON NVMe Guard   |   TLS 1.3 Pinned   |   No USB / Egress";
                 let slw = font::measure_text(sl) as isize;
-                font::draw_text(&mut srf, mx + (mw - slw) / 2, my + 236, sl, 0x34_D3_99);
+                font::draw_text(&mut srf, mx + (mw - slw) / 2, my + 269, sl, 0x34_D3_99);
 
                 // Primary Emerald CTA button
                 let btn_w = 290isize;
@@ -1828,7 +1856,7 @@ pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
         let total_w = scr_w.min(MAX_W) as isize;
         let total_h = scr_h as isize;
         let mw = 560isize;
-        let mh = 336isize;
+        let mh = 356isize;
         let mx = (total_w - mw) / 2;
         let my = (total_h - mh) / 2;
         let btn_w = 290isize;
