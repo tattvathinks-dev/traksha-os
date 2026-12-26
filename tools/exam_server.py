@@ -51,7 +51,26 @@ LIVE_PAPER = (
 EXPECTED_PAPER_HASH = hashlib.sha256(LIVE_PAPER.encode("utf-8")).hexdigest()[:16]
 ANSWER_KEY = {"Q1": "B", "Q2": "B", "Q3": "B"}
 SUBMISSIONS = []
-CHECKPOINTS = {}
+CHECKPOINT_FILE = os.environ.get("TSOS_CHECKPOINT_FILE", "/tmp/tsos_checkpoints.json")
+
+def _load_checkpoints():
+    try:
+        if os.path.exists(CHECKPOINT_FILE):
+            with open(CHECKPOINT_FILE, "r", encoding="utf-8") as cf:
+                data = json.load(cf)
+                if isinstance(data, dict):
+                    return data
+    except Exception as e:
+        print(f"[EXAM-CHECKPOINT] load warn: {e}", flush=True)
+    return {}
+
+def _save_checkpoints():
+    tmp = CHECKPOINT_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as cf:
+        json.dump(CHECKPOINTS, cf, indent=2)
+    os.replace(tmp, CHECKPOINT_FILE)
+
+CHECKPOINTS = _load_checkpoints()
 EXAM_SEED = "TSOS-2027-S1"
 STUDENT_PAPERS = {}
 STUDENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
@@ -270,6 +289,7 @@ class ExamHandler(BaseHTTPRequestHandler):
             sid = str(q.get("id", ["UNKNOWN"])[0]).strip() or "UNKNOWN"
             ans = str(q.get("ans", [""])[0]).strip()
             CHECKPOINTS[sid] = {"ans": ans, "ts": int(time.time())}
+            _save_checkpoints()
             print(f"[EXAM-CHECKPOINT] saved id={sid} len={len(ans)}", flush=True)
             self._send(200, f"CHECKPOINT_OK id={sid} len={len(ans)}\n".encode("utf-8"))
             return
