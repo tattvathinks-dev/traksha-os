@@ -2155,7 +2155,23 @@ pub unsafe fn tls13_probe_live(
                                 sh_len += cn;
                                 ack = ack.wrapping_add(chunk.len() as u32);
                                 send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
-                                if sh_len >= 5 && sh_buf[0] == 0x16 {
+                                if sh_len >= 7 && sh_buf[0] == 0x15 {
+                                    // TLS Alert record: return alert description code as Err
+                                    let _lvl = sh_buf[5];
+                                    let desc = sh_buf[6];
+                                    let msg = match desc {
+                                        0 => "TLS Alert: close_notify",
+                                        10 => "TLS Alert: unexpected_message",
+                                        40 => "TLS Alert: handshake_failure",
+                                        47 => "TLS Alert: illegal_parameter",
+                                        50 => "TLS Alert: decode_error",
+                                        70 => "TLS Alert: protocol_version",
+                                        109 => "TLS Alert: missing_extension",
+                                        _ => "TLS Alert: other",
+                                    };
+                                    send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x11, &[]);
+                                    done = Some(Err(msg));
+                                } else if sh_len >= 5 && sh_buf[0] == 0x16 {
                                     let rec_len = u16::from_be_bytes([sh_buf[3], sh_buf[4]]) as usize;
                                     if sh_len >= 5 + rec_len {
                                         let res = match tsos_identity::tls13_handshake::parse_server_hello(&sh_buf[5..5 + rec_len]) {
@@ -2183,7 +2199,11 @@ pub unsafe fn tls13_probe_live(
         }
         core::hint::spin_loop();
     }
-    Err("TLS13 ServerHello timeout")
+    if sh_len > 0 {
+        Err("TLS13 partial/unknown RX (non-0x16/0x15)")
+    } else {
+        Err("TLS13 ServerHello timeout (0 payload bytes)")
+    }
 }
 
 pub unsafe fn http_get_live(
