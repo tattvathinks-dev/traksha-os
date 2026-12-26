@@ -1749,14 +1749,17 @@ pub fn run_shell(
                     let mut hex = [0u8; 64];
                     crate::vault::format_hex(&dig, &mut hex);
                     let ex = crate::vault::exam_snapshot();
-                    let mut path_buf = [0u8; 192];
+                    let mut path_buf = [0u8; 384];
                     let prefix = b"/submit?ans=";
                     path_buf[..prefix.len()].copy_from_slice(prefix);
                     let mut ppos = prefix.len();
-                    for &a in &ex.answers {
+                    let mut all_ans = [0u8; 256];
+                    let ans_n = crate::vault::copy_all_answers(&mut all_ans);
+                    for &a in &all_ans[..ans_n] {
                         path_buf[ppos] = b'0' + (a.min(9));
                         ppos += 1;
                     }
+                    let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] Sending {} answers...", ans_n);
                     let mid = b"&sha256=";
                     path_buf[ppos..ppos + mid.len()].copy_from_slice(mid);
                     ppos += mid.len();

@@ -145,8 +145,10 @@ def score_answer(ans_raw: str, key: dict = None) -> str:
         cmap = {"1": "A", "2": "B", "3": "C", "4": "D"}
         keys = list(active_key.keys())
         hits = sum(1 for k, c in zip(keys, s) if cmap.get(c) == active_key[k])
+        wrong = sum(1 for k, c in zip(keys, s) if c != "0" and cmap.get(c) != active_key[k])
+        marks = hits * 4 - wrong
         pct = round((hits * 100) / len(keys))
-        return f"{hits}/{len(keys)} ({pct}%)"
+        return f"{hits}/{len(keys)} ({pct}%) | marks={marks}"
     keys = list(active_key.keys())
     if keys and len(s) == len(keys) and all(c in "ABCD" for c in s):
         hits = sum(1 for k, c in zip(keys, s) if active_key[k] == c)

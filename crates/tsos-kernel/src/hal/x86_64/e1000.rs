@@ -2478,7 +2478,7 @@ pub unsafe fn https_get_live(
                                                                     seq = seq.wrapping_add(elen as u32);
 
                                                                     // Send Encrypted HTTP/1.0 GET
-                                                                    let mut req = [0u8; 256];
+                                                                    let mut req = [0u8; 512];
                                                                     let mut rpos = 0usize;
                                                                     for part in ["GET ", path, " HTTP/1.0\r\nHost: ", host, "\r\nConnection: close\r\n\r\n"] {
                                                                         let pb = part.as_bytes();
@@ -2662,7 +2662,7 @@ pub unsafe fn http_get_live_port(
     send_tcp_seg(mmio_base, tx_ring_phys, ack_buf, hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
 
     // 3) Send HTTP/1.0 GET request (PSH | ACK)
-    let mut req = [0u8; 256];
+    let mut req = [0u8; 512];
     let mut rpos = 0usize;
     for part in ["GET ", path, " HTTP/1.0\r\nHost: ", host, "\r\nConnection: close\r\n\r\n"] {
         let pb = part.as_bytes();

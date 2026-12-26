@@ -211,6 +211,26 @@ pub fn question_review(idx: usize) -> bool {
 /// Stores `(end_seconds_of_day % 86400) + 1`, where `0` means unset.
 static EXAM_END_SOD_P1: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 pub const EXAM_DURATION_SECS: u32 = 180;
+static ACTIVE_DURATION_SECS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(EXAM_DURATION_SECS);
+
+pub fn set_exam_duration_secs(secs: u32) {
+    let clamped = secs.clamp(60, 43_200);
+    ACTIVE_DURATION_SECS.store(clamped, Ordering::Release);
+}
+
+pub fn exam_duration_secs() -> u32 {
+    ACTIVE_DURATION_SECS.load(Ordering::Acquire)
+}
+
+pub fn copy_all_answers(out: &mut [u8]) -> usize {
+    let n = active_question_count().min(out.len());
+    let mut i = 0;
+    while i < n {
+        out[i] = EXAM_ANS[i].load(Ordering::Relaxed);
+        i += 1;
+    }
+    n
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct ExamSnapshot {
@@ -259,7 +279,7 @@ pub fn allow_usb_class(usb_class: u8) -> bool {
 pub fn start_kiosk(server_ip: [u8; 4], ts_sec: u64) -> bool {
     let newly = lock_exam(server_ip, ts_sec);
     if EXAM_END_SOD_P1.load(Ordering::Acquire) == 0 {
-        let end_sod = ((ts_sec as u32) % 86_400 + EXAM_DURATION_SECS) % 86_400;
+        let end_sod = ((ts_sec as u32) % 86_400 + exam_duration_secs()) % 86_400;
         EXAM_END_SOD_P1.store(end_sod + 1, Ordering::Release);
     }
     KIOSK_ACTIVE.store(true, Ordering::Release);
@@ -272,12 +292,12 @@ pub fn remaining_secs(now_sod: u32) -> u32 {
     }
     let raw = EXAM_END_SOD_P1.load(Ordering::Acquire);
     if raw == 0 {
-        return EXAM_DURATION_SECS;
+        return exam_duration_secs();
     }
     let end = raw - 1;
     let now = now_sod % 86_400;
     let diff = (end + 86_400 - now) % 86_400;
-    if diff > EXAM_DURATION_SECS { 0 } else { diff }
+    if diff > exam_duration_secs() { 0 } else { diff }
 }
 
 pub fn toggle_review() -> bool {
