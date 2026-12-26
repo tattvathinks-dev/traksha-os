@@ -107,11 +107,16 @@ pub fn encode_client_hello(
     put_u16(out, &mut p, 2)?;
     put_u16(out, &mut p, TLS_GROUP_X25519)?;
 
-    // 3. signature_algorithms: [ed25519]
+    // 3. signature_algorithms: ed25519 + ECDSA P-256/P-384 + RSA-PSS SHA-256/384/512
     put_u16(out, &mut p, EXT_SIG_ALGS)?;
-    put_u16(out, &mut p, 4)?;
-    put_u16(out, &mut p, 2)?;
+    put_u16(out, &mut p, 14)?;
+    put_u16(out, &mut p, 12)?;
     put_u16(out, &mut p, TLS_SIG_ED25519)?;
+    put_u16(out, &mut p, 0x0403)?; // ecdsa_secp256r1_sha256
+    put_u16(out, &mut p, 0x0503)?; // ecdsa_secp384r1_sha384
+    put_u16(out, &mut p, 0x0804)?; // rsa_pss_rsae_sha256
+    put_u16(out, &mut p, 0x0805)?; // rsa_pss_rsae_sha384
+    put_u16(out, &mut p, 0x0806)?; // rsa_pss_rsae_sha512
 
     // 4. supported_versions: [TLS 1.3]
     put_u16(out, &mut p, EXT_SUPPORTED_VERSIONS)?;
