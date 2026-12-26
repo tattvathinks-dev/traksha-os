@@ -96,6 +96,7 @@ def get_or_create_student_paper(student_id: str, fmt: str = "") -> tuple[bytes, 
             inv_map = {orig: disp for disp, orig in q["option_map"].items()}
             ans_key[f"Q{q['qno']}"] = inv_map.get(orig_correct, "")
         STUDENT_PAPERS[student_id] = {
+            "duration_secs": int(pool.get("duration_secs", 180)),
             "paper_hash": body_sha16,
             "canonical_sha256": p["paper_sha256"],
             "seed_sha16": p["seed_sha16"],
@@ -253,7 +254,7 @@ class ExamHandler(BaseHTTPRequestHandler):
                     self._send(403, f"TIME_LOCK_ACTIVE: {exc}\n".encode("utf-8"))
                     return
                 print(f"[EXAM-PAPER] student={sid} served {len(body)} B body_sha256={body_sha16}", flush=True)
-                self._send(200, body, extra_headers={"X-Paper-SHA256": body_sha16, "X-Student-ID": sid})
+                self._send(200, body, extra_headers={"X-Paper-SHA256": body_sha16, "X-Student-ID": sid, "X-Exam-Duration": str(STUDENT_PAPERS.get(sid, {}).get("duration_secs", 180))})
                 return
             if SEALED_PKG_PATH:
                 self._send(400, b"STUDENT_ID_REQUIRED_FOR_SEALED_MODE\n")

@@ -1575,6 +1575,16 @@ pub fn run_shell(
                                     }
                                     let _ = writeln!(serial, "[EXAM-TLS] Leaf Cert Pin VERIFIED (64-hex exact match)");
                                 }
+                                if let Ok(hdr_txt) = core::str::from_utf8(&resp[..n.min(512)]) {
+                                    for line in hdr_txt.lines() {
+                                        if let Some(v) = line.strip_prefix("X-Exam-Duration:") {
+                                            if let Ok(secs) = v.trim().parse::<u32>() {
+                                                crate::vault::set_exam_duration_secs(secs);
+                                                let _ = writeln!(serial, "[EXAM-TLS] Server Duration: {}s ({}m)", secs, secs / 60);
+                                            }
+                                        }
+                                    }
+                                }
                                 let (dig, stored_n) = crate::vault::store_fetched_paper(&resp[..n]);
                                 let mut bhex = [0u8; 16];
                                 let bhs = if crate::vault::live_paper_hash_prefix(&mut bhex) {
@@ -1748,7 +1758,6 @@ pub fn run_shell(
                     let dig = crate::vault::submit_exam(VERSION);
                     let mut hex = [0u8; 64];
                     crate::vault::format_hex(&dig, &mut hex);
-                    let ex = crate::vault::exam_snapshot();
                     let mut path_buf = [0u8; 384];
                     let prefix = b"/submit?ans=";
                     path_buf[..prefix.len()].copy_from_slice(prefix);
