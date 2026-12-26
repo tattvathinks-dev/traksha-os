@@ -1014,10 +1014,14 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let kpis = [("QUESTIONS", qs, 0x0F_17_2A), ("DURATION", ds, 0x03_69_A1), ("MARKING", "+4 / -1 / 0", 0x04_78_57)];
                 for (i, (lbl, val, col)) in kpis.iter().enumerate() {
                     let kx = mx + 24 + (i as isize) * (kw + 12);
-                    fill_round_rect_aa(&mut srf, kx, ky, kw, 52, 8, 0xF8_FA_FC, 255);
-                    fill_round_rect_aa(&mut srf, kx, ky, kw, 1, 0, 0xE2_E8_F0, 255);
-                    font::draw_text(&mut srf, kx + 14, ky + 9, lbl, 0x47_55_69);
-                    font::draw_text(&mut srf, kx + 14, ky + 28, val, *col);
+                    fill_round_rect_aa(&mut srf, kx, ky, kw, 54, 8, 0xCB_D5_E1, 255);
+                    fill_round_rect_aa(&mut srf, kx + 1, ky + 1, kw - 2, 52, 7, 0xF1_F5_F9, 255);
+                    fill_round_rect_aa(&mut srf, kx + 1, ky + 1, kw - 2, 3, 2, *col, 255);
+                    let lw = font::measure_text(lbl) as isize;
+                    let vw = font::measure_text(val) as isize;
+                    font::draw_text(&mut srf, kx + (kw - lw) / 2, ky + 11, lbl, 0x47_55_69);
+                    font::draw_text(&mut srf, kx + (kw - vw) / 2, ky + 30, val, *col);
+                    font::draw_text(&mut srf, kx + (kw - vw) / 2 + 1, ky + 30, val, *col);
                 }
 
                 // Tabulated Controls Guide (KEY | ACTION bordered grid)
@@ -1034,14 +1038,14 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 1, tw - 2, tbl_h - 2, 6, 0xFF_FF_FF, 255);
                 fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 1, tw - 2, hdr_rh - 1, 5, 0xE2_E8_F0, 255);
                 fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 14, tw - 2, hdr_rh - 14, 0, 0xE2_E8_F0, 255);
-                font::draw_text(&mut srf, tx0 + 16, ty0 + 6, "KEY", 0x0F_17_2A);
+                font::draw_text(&mut srf, tx0 + 16, ty0 + 6, "CONTROL", 0x0F_17_2A);
                 font::draw_text(&mut srf, col_x + 16, ty0 + 6, "ACTION", 0x0F_17_2A);
 
                 let rows = [
-                    ("1-4 / A-D", "Select option for current question"),
-                    ("R",         "Mark or unmark question for review"),
-                    ("P / N",     "Move to Previous / Next question"),
-                    ("S",         "Submit exam (2-step confirmation)"),
+                    ("Click A-D",    "Select or change your answer"),
+                    ("Mark Review",  "Flag question to revisit later"),
+                    ("Palette/Next", "Jump to any question number"),
+                    ("Submit Exam",  "Finish exam (2-step confirm)"),
                 ];
                 for (i, (key_lbl, act_lbl)) in rows.iter().enumerate() {
                     let ry = ty0 + hdr_rh + (i as isize) * row_h;
