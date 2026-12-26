@@ -571,7 +571,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, card_x + 44, hbox_y + 10, "SHA-256 RECEIPT HASH", 0x94_A3_B8);
                 font::draw_text(&mut srf, card_x + 44, hbox_y + 30, r_32, 0x38_BD_F8);
             } else {
-                let mut live_qbuf = [0u8; 256];
+                let mut live_qbuf = [0u8; 512];
                 let live_parsed = crate::vault::parse_live_question_ranges(ex.q_idx, &mut live_qbuf);
                 let (eff_q, eff_opts, is_live_q) = if let Some((qr, or)) = live_parsed {
                     let q_s = core::str::from_utf8(&live_qbuf[qr.0..qr.1]).unwrap_or(q_text);
@@ -620,11 +620,38 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, card_x + card_w - mkw - 24, card_y + 11, mkw, 26, 6, 0xEC_FD_F5, 255);
                 font::draw_text(&mut srf, card_x + card_w - mkw - 13, card_y + 17, mk_lbl, 0x04_78_57);
 
-                // Question Stem banner (high contrast + bold double-stroke)
+                // Question Stem banner (high contrast + bold double-stroke + 2-line wrap)
                 fill_round_rect_aa(&mut srf, card_x + 24, card_y + 60, card_w - 48, 42, 7, 0xF8_FA_FC, 255);
                 fill_round_rect_aa(&mut srf, card_x + 24, card_y + 60, 4, 42, 2, 0x0F_17_2A, 255);
-                font::draw_text(&mut srf, card_x + 40, card_y + 73, eff_q, 0x0F_17_2A);
-                font::draw_text(&mut srf, card_x + 41, card_y + 73, eff_q, 0x0F_17_2A);
+                let stem_max_w = (card_w - 84).max(120) as usize;
+                if font::measure_text(eff_q) <= stem_max_w {
+                    font::draw_text(&mut srf, card_x + 40, card_y + 73, eff_q, 0x0F_17_2A);
+                    font::draw_text(&mut srf, card_x + 41, card_y + 73, eff_q, 0x0F_17_2A);
+                } else {
+                    let qb = eff_q.as_bytes();
+                    let mut split = qb.len();
+                    let mut last_sp = 0usize;
+                    let mut idx = 0usize;
+                    while idx < qb.len() {
+                        if eff_q.is_char_boundary(idx) {
+                            let w = font::measure_text(&eff_q[..idx]);
+                            if w > stem_max_w {
+                                split = if last_sp > 0 { last_sp } else { idx.max(1) };
+                                break;
+                            }
+                            if qb[idx] == b' ' {
+                                last_sp = idx;
+                            }
+                        }
+                        idx += 1;
+                    }
+                    let line1 = eff_q[..split].trim_end();
+                    let line2 = eff_q[split..].trim_start();
+                    font::draw_text(&mut srf, card_x + 40, card_y + 64, line1, 0x0F_17_2A);
+                    font::draw_text(&mut srf, card_x + 41, card_y + 64, line1, 0x0F_17_2A);
+                    font::draw_text(&mut srf, card_x + 40, card_y + 82, line2, 0x0F_17_2A);
+                    font::draw_text(&mut srf, card_x + 41, card_y + 82, line2, 0x0F_17_2A);
+                }
 
                 // Crisp A-D Option Cards (56px tall, 14px gap - preserves kiosk_hit_test_self_test)
                 let opt_h = 56isize;

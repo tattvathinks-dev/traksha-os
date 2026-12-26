@@ -535,7 +535,7 @@ pub fn selftest_sha256_kat() -> bool {
 /// Returns `None` when no live paper is loaded or line `q_idx` is missing/malformed.
 pub fn parse_live_question_ranges(
     q_idx: usize,
-    out_buf: &mut [u8; 256],
+    out_buf: &mut [u8; 512],
 ) -> Option<((usize, usize), [(usize, usize); 4])> {
     if !LIVE_PAPER_READY.load(Ordering::Acquire) {
         return None;
