@@ -2236,7 +2236,7 @@ pub fn last_tls_leaf_sha256() -> [u8; 32] {
     out
 }
 
-static mut TLS13_STREAM_BUF: [u8; 16384] = [0u8; 16384];
+static mut TLS13_STREAM_BUF: [u8; 65536] = [0u8; 65536];
 static mut TLS13_TRANSCRIPT_BUF: [u8; 16384] = [0u8; 16384];
 static mut TLS13_HS_BUF: [u8; 16384] = [0u8; 16384];
 
@@ -2313,7 +2313,7 @@ pub unsafe fn https_get_live(
     send_tcp_seg(mmio_base, tx_ring_phys, next_tx(), hhdm, src_mac, dst_mac, src_ip, dst_ip, src_port, dst_port, seq, ack, 0x10, &[]);
 
     // BSS scratch slices (zero stack pressure)
-    let stream = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(TLS13_STREAM_BUF) as *mut u8, 16384);
+    let stream = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(TLS13_STREAM_BUF) as *mut u8, 65536);
     let transcript = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(TLS13_TRANSCRIPT_BUF) as *mut u8, 16384);
     let hs_buf = core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(TLS13_HS_BUF) as *mut u8, 16384);
     let mut s_len = 0usize;
