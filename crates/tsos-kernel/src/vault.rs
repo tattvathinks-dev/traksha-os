@@ -232,6 +232,26 @@ pub fn copy_all_answers(out: &mut [u8]) -> usize {
     n
 }
 
+pub fn restore_all_answers(ans: &[u8]) -> usize {
+    if is_exam_submitted() {
+        return 0;
+    }
+    let n = active_question_count().min(ans.len()).min(MAX_EXAM_QUESTIONS);
+    let mut restored = 0usize;
+    let mut i = 0usize;
+    while i < n {
+        let v = ans[i];
+        if v <= 4 {
+            EXAM_ANS[i].store(v, Ordering::Release);
+            if v != 0 {
+                restored += 1;
+            }
+        }
+        i += 1;
+    }
+    restored
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ExamSnapshot {
     pub active: bool,

@@ -50,6 +50,7 @@ LIVE_PAPER = (
 EXPECTED_PAPER_HASH = hashlib.sha256(LIVE_PAPER.encode("utf-8")).hexdigest()[:16]
 ANSWER_KEY = {"Q1": "B", "Q2": "B", "Q3": "B"}
 SUBMISSIONS = []
+CHECKPOINTS = {}
 EXAM_SEED = "TSOS-2027-S1"
 STUDENT_PAPERS = {}
 STUDENT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
@@ -262,6 +263,25 @@ class ExamHandler(BaseHTTPRequestHandler):
             body = LIVE_PAPER.encode("utf-8")
             print(f"[EXAM-PAPER] served {len(body)} B body_sha256={EXPECTED_PAPER_HASH}", flush=True)
             self._send(200, body)
+            return
+        if parsed.path.startswith("/checkpoint"):
+            q = parse_qs(parsed.query)
+            sid = str(q.get("id", ["UNKNOWN"])[0]).strip() or "UNKNOWN"
+            ans = str(q.get("ans", [""])[0]).strip()
+            CHECKPOINTS[sid] = {"ans": ans, "ts": int(time.time())}
+            print(f"[EXAM-CHECKPOINT] saved id={sid} len={len(ans)}", flush=True)
+            self._send(200, f"CHECKPOINT_OK id={sid} len={len(ans)}\n".encode("utf-8"))
+            return
+        if parsed.path.startswith("/resume"):
+            q = parse_qs(parsed.query)
+            sid = str(q.get("id", ["UNKNOWN"])[0]).strip() or "UNKNOWN"
+            rec = CHECKPOINTS.get(sid)
+            if rec is None:
+                self._send(404, b"NO_CHECKPOINT\n")
+                return
+            ans = rec["ans"]
+            print(f"[EXAM-RESUME] served id={sid} len={len(ans)}", flush=True)
+            self._send(200, f"RESUME_OK id={sid} ans={ans}\n".encode("utf-8"))
             return
         if parsed.path.startswith("/submit"):
             self._handle_submit(parse_qs(parsed.query))
