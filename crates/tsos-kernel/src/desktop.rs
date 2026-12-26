@@ -897,12 +897,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             // Flat-veil Submit Confirmation Modal (Design System v33.14.0)
             if is_submit_armed() && !ex.submitted {
                 let total_w = canvas_w + side_w;
-                let total_h = act_y + act_h;
-                fill_round_rect_aa(&mut srf, 0, 0, total_w, total_h, 0, 0x0F_17_2A, 155);
+                let total_h = wh;
+                fill_round_rect_aa(&mut srf, lx, ly, total_w, total_h, 0, 0x0F_17_2A, 155);
                 let mw = 460isize;
                 let mh = 232isize;
-                let mx = (total_w - mw) / 2;
-                let my = (total_h - mh) / 2;
+                let mx = lx + (total_w - mw) / 2;
+                let my = ly + (total_h - mh) / 2;
                 fill_round_rect_aa(&mut srf, mx - 1, my - 1, mw + 2, mh + 2, 10, 0xCB_D5_E1, 255);
                 fill_round_rect_aa(&mut srf, mx, my, mw, mh, 10, 0xFF_FF_FF, 255);
 
