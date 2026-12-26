@@ -188,7 +188,6 @@ pub fn active_question_count() -> usize {
     }
 }
 
-#[allow(dead_code)]
 pub fn set_active_question_count(count: usize) {
     let clamped = count.clamp(1, MAX_EXAM_QUESTIONS);
     EXAM_COUNT.store(clamped, Ordering::Release);
@@ -362,7 +361,7 @@ pub fn submit_exam(version: &str) -> [u8; 32] {
     sha256(&payload[..pos])
 }
 
-const PAPER_CAP: usize = 1024;
+const PAPER_CAP: usize = 65536;
 #[allow(clippy::declare_interior_mutable_const)]
 const ZERO_BYTE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 static LIVE_PAPER_BUF: [core::sync::atomic::AtomicU8; PAPER_CAP] = [ZERO_BYTE; PAPER_CAP];
@@ -396,6 +395,28 @@ pub fn store_fetched_paper(raw: &[u8]) -> ([u8; 32], usize) {
         i += 1;
     }
     LIVE_PAPER_LEN.store(n, Ordering::Relaxed);
+    // Count non-empty lines and update dynamic question palette count (1..=256)
+    let mut q_cnt = 0usize;
+    let mut in_line = false;
+    let mut k = 0usize;
+    while k < n {
+        let b = body[k];
+        if b == b'\n' {
+            if in_line {
+                q_cnt += 1;
+                in_line = false;
+            }
+        } else if b != b'\r' && b != b' ' && b != b'\t' {
+            in_line = true;
+        }
+        k += 1;
+    }
+    if in_line {
+        q_cnt += 1;
+    }
+    if q_cnt > 0 {
+        set_active_question_count(q_cnt);
+    }
     let digest = sha256(body);
     let mut j = 0;
     while j < 32 {
