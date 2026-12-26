@@ -1,0 +1,2533 @@
+{
+  "exam_id": "TSOS-SCHOOL-PILOT-180",
+  "exam_name": "Original 180Q Pilot Mock (45P + 45C + 90B)",
+  "unlock_utc": "2026-12-26T00:00:00Z",
+  "duration_secs": 10800,
+  "marking": {
+    "correct": 4,
+    "wrong": -1,
+    "unattempted": 0
+  },
+  "questions": [
+    {
+      "id": "Q001",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-01] A body moves with uniform velocity 3 m/s for 5 s. Distance covered is:",
+      "options": {
+        "A": "15 m",
+        "B": "18 m",
+        "C": "14 m",
+        "D": "8 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q002",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-02] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #2).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q003",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-03] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #3).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q004",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-04] Match List-I (Quantity) with List-II (SI Unit) [Ref #4]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q005",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-05] A body moves with uniform velocity 7 m/s for 6 s. Distance covered is:",
+      "options": {
+        "A": "42 m",
+        "B": "49 m",
+        "C": "41 m",
+        "D": "13 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q006",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-06] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #6).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q007",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-07] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #7).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q008",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-08] Match List-I (Quantity) with List-II (SI Unit) [Ref #8]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q009",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-09] A body moves with uniform velocity 2 m/s for 7 s. Distance covered is:",
+      "options": {
+        "A": "14 m",
+        "B": "16 m",
+        "C": "13 m",
+        "D": "9 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q010",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-10] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #10).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q011",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-11] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #11).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q012",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-12] Match List-I (Quantity) with List-II (SI Unit) [Ref #12]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q013",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-13] A body moves with uniform velocity 6 m/s for 8 s. Distance covered is:",
+      "options": {
+        "A": "48 m",
+        "B": "54 m",
+        "C": "47 m",
+        "D": "14 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q014",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-14] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #14).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q015",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-15] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #15).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q016",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-16] Match List-I (Quantity) with List-II (SI Unit) [Ref #16]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q017",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-17] A body moves with uniform velocity 10 m/s for 9 s. Distance covered is:",
+      "options": {
+        "A": "90 m",
+        "B": "100 m",
+        "C": "89 m",
+        "D": "19 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q018",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-18] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #18).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q019",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-19] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #19).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q020",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-20] Match List-I (Quantity) with List-II (SI Unit) [Ref #20]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q021",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-21] A body moves with uniform velocity 5 m/s for 3 s. Distance covered is:",
+      "options": {
+        "A": "15 m",
+        "B": "20 m",
+        "C": "14 m",
+        "D": "8 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q022",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-22] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #22).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q023",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-23] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #23).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q024",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-24] Match List-I (Quantity) with List-II (SI Unit) [Ref #24]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q025",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-25] A body moves with uniform velocity 9 m/s for 4 s. Distance covered is:",
+      "options": {
+        "A": "36 m",
+        "B": "45 m",
+        "C": "35 m",
+        "D": "13 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q026",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-26] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #26).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q027",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-27] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #27).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q028",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-28] Match List-I (Quantity) with List-II (SI Unit) [Ref #28]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q029",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-29] A body moves with uniform velocity 4 m/s for 5 s. Distance covered is:",
+      "options": {
+        "A": "20 m",
+        "B": "24 m",
+        "C": "19 m",
+        "D": "9 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q030",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-30] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #30).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q031",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-31] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #31).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q032",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-32] Match List-I (Quantity) with List-II (SI Unit) [Ref #32]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q033",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-33] A body moves with uniform velocity 8 m/s for 6 s. Distance covered is:",
+      "options": {
+        "A": "48 m",
+        "B": "56 m",
+        "C": "47 m",
+        "D": "14 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q034",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-34] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #34).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q035",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-35] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #35).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q036",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-36] Match List-I (Quantity) with List-II (SI Unit) [Ref #36]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q037",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-37] A body moves with uniform velocity 3 m/s for 7 s. Distance covered is:",
+      "options": {
+        "A": "21 m",
+        "B": "24 m",
+        "C": "20 m",
+        "D": "10 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q038",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-38] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #38).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q039",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-39] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #39).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q040",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-40] Match List-I (Quantity) with List-II (SI Unit) [Ref #40]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q041",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-41] A body moves with uniform velocity 7 m/s for 8 s. Distance covered is:",
+      "options": {
+        "A": "56 m",
+        "B": "63 m",
+        "C": "55 m",
+        "D": "15 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q042",
+      "section": "Physics",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[PHY-42] Statement I: SI unit of force is newton. Statement II: 1 N = 1 kg\u00b7m/s^2 (Ref #42).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q043",
+      "section": "Physics",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[PHY-43] Assertion (A): Work done by friction on a moving block is negative. Reason (R): Friction opposes relative motion (Set #43).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q044",
+      "section": "Physics",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[PHY-44] Match List-I (Quantity) with List-II (SI Unit) [Ref #44]: Force->N, Power->W, Charge->C, Energy->J.",
+      "options": {
+        "A": "Force-N, Power-W, Charge-C, Energy-J",
+        "B": "Force-J, Power-W, Charge-C, Energy-N",
+        "C": "Force-N, Power-C, Charge-W, Energy-J",
+        "D": "Force-W, Power-N, Charge-J, Energy-C"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q045",
+      "section": "Physics",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[PHY-45] A body moves with uniform velocity 2 m/s for 9 s. Distance covered is:",
+      "options": {
+        "A": "18 m",
+        "B": "20 m",
+        "C": "17 m",
+        "D": "11 m"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q046",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-01] At constant temperature, if pressure doubles on an ideal gas sample (#1), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q047",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-02] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #2).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q048",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-03] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=9).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q049",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-04] Match Bond Type [Ref #4]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q050",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-05] At constant temperature, if pressure doubles on an ideal gas sample (#5), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q051",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-06] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #6).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q052",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-07] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=13).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q053",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-08] Match Bond Type [Ref #8]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q054",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-09] At constant temperature, if pressure doubles on an ideal gas sample (#9), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q055",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-10] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #10).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q056",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-11] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=17).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q057",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-12] Match Bond Type [Ref #12]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q058",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-13] At constant temperature, if pressure doubles on an ideal gas sample (#13), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q059",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-14] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #14).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q060",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-15] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=21).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q061",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-16] Match Bond Type [Ref #16]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q062",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-17] At constant temperature, if pressure doubles on an ideal gas sample (#17), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q063",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-18] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #18).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q064",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-19] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=25).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q065",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-20] Match Bond Type [Ref #20]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q066",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-21] At constant temperature, if pressure doubles on an ideal gas sample (#21), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q067",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-22] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #22).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q068",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-23] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=9).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q069",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-24] Match Bond Type [Ref #24]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q070",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-25] At constant temperature, if pressure doubles on an ideal gas sample (#25), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q071",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-26] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #26).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q072",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-27] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=13).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q073",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-28] Match Bond Type [Ref #28]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q074",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-29] At constant temperature, if pressure doubles on an ideal gas sample (#29), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q075",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-30] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #30).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q076",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-31] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=17).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q077",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-32] Match Bond Type [Ref #32]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q078",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-33] At constant temperature, if pressure doubles on an ideal gas sample (#33), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q079",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-34] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #34).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q080",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-35] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=21).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q081",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-36] Match Bond Type [Ref #36]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q082",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-37] At constant temperature, if pressure doubles on an ideal gas sample (#37), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q083",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-38] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #38).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q084",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-39] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=25).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q085",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-40] Match Bond Type [Ref #40]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q086",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-41] At constant temperature, if pressure doubles on an ideal gas sample (#41), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q087",
+      "section": "Chemistry",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[CHM-42] Statement I: pH of pure water at 298 K is 7. Statement II: Neutral solutions have [H+] = [OH-] (Ref #42).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q088",
+      "section": "Chemistry",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[CHM-43] Assertion (A): Atomic radius decreases across a period. Reason (R): Effective nuclear charge increases (Z=9).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q089",
+      "section": "Chemistry",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[CHM-44] Match Bond Type [Ref #44]: NaCl->Ionic, CH4->Covalent, Cu->Metallic, H2O..H2O->Hydrogen.",
+      "options": {
+        "A": "NaCl-Ionic, CH4-Covalent, Cu-Metallic, H2O-Hydrogen",
+        "B": "NaCl-Covalent, CH4-Ionic, Cu-Metallic, H2O-Hydrogen",
+        "C": "NaCl-Ionic, CH4-Metallic, Cu-Covalent, H2O-Hydrogen",
+        "D": "NaCl-Hydrogen, CH4-Covalent, Cu-Ionic, H2O-Metallic"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q090",
+      "section": "Chemistry",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[CHM-45] At constant temperature, if pressure doubles on an ideal gas sample (#45), its volume becomes:",
+      "options": {
+        "A": "Half (V/2)",
+        "B": "Double (2V)",
+        "C": "Four times (4V)",
+        "D": "Unchanged (V)"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q091",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-01] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #1)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q092",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-02] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #2).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q093",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-03] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #3).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q094",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-04] Match Tissue [Ref #4]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q095",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-05] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #5)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q096",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-06] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #6).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q097",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-07] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #7).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q098",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-08] Match Tissue [Ref #8]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q099",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-09] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #9)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q100",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-10] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #10).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q101",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-11] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #11).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q102",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-12] Match Tissue [Ref #12]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q103",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-13] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #13)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q104",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-14] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #14).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q105",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-15] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #15).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q106",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-16] Match Tissue [Ref #16]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q107",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-17] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #17)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q108",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-18] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #18).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q109",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-19] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #19).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q110",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-20] Match Tissue [Ref #20]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q111",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-21] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #21)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q112",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-22] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #22).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q113",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-23] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #23).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q114",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-24] Match Tissue [Ref #24]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q115",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-25] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #25)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q116",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-26] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #26).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q117",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-27] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #27).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q118",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-28] Match Tissue [Ref #28]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q119",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-29] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #29)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q120",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-30] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #30).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q121",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-31] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #31).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q122",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-32] Match Tissue [Ref #32]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q123",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-33] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #33)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q124",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-34] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #34).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q125",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-35] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #35).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q126",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-36] Match Tissue [Ref #36]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q127",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-37] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #37)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q128",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-38] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #38).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q129",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-39] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #39).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q130",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-40] Match Tissue [Ref #40]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q131",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-41] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #41)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q132",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-42] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #42).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q133",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-43] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #43).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q134",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-44] Match Tissue [Ref #44]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q135",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-45] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #45)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q136",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-46] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #46).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q137",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-47] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #47).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q138",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-48] Match Tissue [Ref #48]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q139",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-49] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #49)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q140",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-50] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #50).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q141",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-51] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #51).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q142",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-52] Match Tissue [Ref #52]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q143",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-53] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #53)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q144",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-54] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #54).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q145",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-55] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #55).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q146",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-56] Match Tissue [Ref #56]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q147",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-57] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #57)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q148",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-58] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #58).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q149",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-59] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #59).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q150",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-60] Match Tissue [Ref #60]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q151",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-61] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #61)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q152",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-62] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #62).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q153",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-63] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #63).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q154",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-64] Match Tissue [Ref #64]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q155",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-65] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #65)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q156",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-66] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #66).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q157",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-67] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #67).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q158",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-68] Match Tissue [Ref #68]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q159",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-69] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #69)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q160",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-70] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #70).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q161",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-71] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #71).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q162",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-72] Match Tissue [Ref #72]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q163",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-73] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #73)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q164",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-74] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #74).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q165",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-75] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #75).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q166",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-76] Match Tissue [Ref #76]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q167",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-77] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #77)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q168",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-78] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #78).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q169",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-79] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #79).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q170",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-80] Match Tissue [Ref #80]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q171",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-81] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #81)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q172",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-82] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #82).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q173",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-83] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #83).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q174",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-84] Match Tissue [Ref #84]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q175",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-85] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #85)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q176",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-86] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #86).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q177",
+      "section": "Biology",
+      "archetype": "Assertion-Reason",
+      "shuffle_options": false,
+      "prompt": "[BIO-87] Assertion (A): Xylem transports water upward. Reason (R): Transpirational pull creates negative pressure (Ref #87).",
+      "options": {
+        "A": "Both (A) and (R) are true and (R) explains (A)",
+        "B": "Both (A) and (R) are true but (R) does not explain (A)",
+        "C": "(A) is true but (R) is false",
+        "D": "(A) is false but (R) is true"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q178",
+      "section": "Biology",
+      "archetype": "Match List",
+      "shuffle_options": true,
+      "prompt": "[BIO-88] Match Tissue [Ref #88]: Xylem->Water, Phloem->Food, RBC->O2 transport, Neuron->Impulse.",
+      "options": {
+        "A": "Xylem-Water, Phloem-Food, RBC-O2, Neuron-Impulse",
+        "B": "Xylem-Food, Phloem-Water, RBC-O2, Neuron-Impulse",
+        "C": "Xylem-Water, Phloem-O2, RBC-Food, Neuron-Impulse",
+        "D": "Xylem-Impulse, Phloem-Food, RBC-O2, Neuron-Water"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q179",
+      "section": "Biology",
+      "archetype": "Direct MCQ",
+      "shuffle_options": true,
+      "prompt": "[BIO-89] Which organelle is primarily responsible for ATP synthesis via oxidative phosphorylation (Ref #89)?",
+      "options": {
+        "A": "Mitochondria",
+        "B": "Ribosome",
+        "C": "Lysosome",
+        "D": "Golgi apparatus"
+      },
+      "correct": "A"
+    },
+    {
+      "id": "Q180",
+      "section": "Biology",
+      "archetype": "Statement-I/II",
+      "shuffle_options": false,
+      "prompt": "[BIO-90] Statement I: DNA replication is semi-conservative. Statement II: Each daughter helix retains one parental strand (Ref #90).",
+      "options": {
+        "A": "Both Statement I and Statement II are correct",
+        "B": "Both Statement I and Statement II are incorrect",
+        "C": "Statement I is correct but Statement II is incorrect",
+        "D": "Statement I is incorrect but Statement II is correct"
+      },
+      "correct": "A"
+    }
+  ]
+}
