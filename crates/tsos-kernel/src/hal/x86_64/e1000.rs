@@ -2050,6 +2050,19 @@ unsafe fn send_tcp_seg(
 /// Performs a live TCP + RFC 8446 TLS 1.3 ClientHello/ServerHello handshake
 /// with X25519 ECDHE key agreement directly over Intel e1000 DMA rings.
 /// Returns `Ok((selected_version, cipher_suite))` on success.
+static TLS_DBG_LEN: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+#[allow(clippy::declare_interior_mutable_const)]
+const TLS_DBG_ZERO: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+static TLS_DBG_HEAD: [core::sync::atomic::AtomicU8; 8] = [TLS_DBG_ZERO; 8];
+
+pub fn last_tls_rx_debug() -> (usize, [u8; 8]) {
+    let mut b = [0u8; 8];
+    for i in 0..8 {
+        b[i] = TLS_DBG_HEAD[i].load(core::sync::atomic::Ordering::Relaxed);
+    }
+    (TLS_DBG_LEN.load(core::sync::atomic::Ordering::Relaxed), b)
+}
+
 pub unsafe fn tls13_probe_live(
     mmio_base: usize,
     src_mac: [u8; 6],
@@ -2198,6 +2211,10 @@ pub unsafe fn tls13_probe_live(
             }
         }
         core::hint::spin_loop();
+    }
+    TLS_DBG_LEN.store(sh_len, core::sync::atomic::Ordering::Relaxed);
+    for i in 0..8 {
+        TLS_DBG_HEAD[i].store(if i < sh_len { sh_buf[i] } else { 0 }, core::sync::atomic::Ordering::Relaxed);
     }
     if sh_len > 0 {
         Err("TLS13 partial/unknown RX (non-0x16/0x15)")

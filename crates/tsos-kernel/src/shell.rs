@@ -846,7 +846,8 @@ pub fn run_shell(
                                     }
                                 }
                                 Err(e) => {
-                                    let _ = writeln!(serial, "[TSOS-TLS13] ERR: {}", e);
+                                    let (rlen, rh) = crate::hal::x86_64::e1000::last_tls_rx_debug();
+                                    let _ = writeln!(serial, "[TSOS-TLS13] ERR: {} (len={} rx={:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x})", e, rlen, rh[0], rh[1], rh[2], rh[3], rh[4], rh[5], rh[6], rh[7]);
                                     if let Some(ref mut f) = fb { let _ = writeln!(f, "TLS13 ERR: {}", e); }
                                 }
                             }
