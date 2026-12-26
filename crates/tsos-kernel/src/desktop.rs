@@ -143,6 +143,16 @@ pub fn set_submit_armed(v: bool) {
     SUBMIT_ARMED.store(v, AOrd::Relaxed);
 }
 
+static PRE_EXAM_ACK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+pub fn is_pre_exam_ack() -> bool {
+    PRE_EXAM_ACK.load(AOrd::Relaxed)
+}
+
+pub fn set_pre_exam_ack(v: bool) {
+    PRE_EXAM_ACK.store(v, AOrd::Relaxed);
+}
+
 /// Flicker-free Kiosk repaint: skips clearing the 1920x1080 backdrop when Kiosk is already visible.
 pub unsafe fn render_kiosk_fast(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &DashboardState) {
     KIOSK_SKIP_BACKDROP.store(true, AOrd::Release);
@@ -969,6 +979,69 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, mx + mw - 28 - btn_w, btn_y, btn_w, btn_h, 8, 0x04_78_57, 255);
                 let cfw = font::measure_text("CONFIRM SUBMIT") as isize;
                 font::draw_text(&mut srf, mx + mw - 28 - btn_w + (btn_w - cfw) / 2, btn_y + 13, "CONFIRM SUBMIT", 0xFF_FF_FF);
+            } else if !is_pre_exam_ack() && !ex.submitted {
+                let total_w = ww;
+                let total_h = wh;
+                fill_round_rect_aa(&mut srf, lx, ly, total_w, total_h, 0, 0x0F_17_2A, 155);
+                let mw = 560isize;
+                let mh = 336isize;
+                let mx = lx + (total_w - mw) / 2;
+                let my = ly + (total_h - mh) / 2;
+                fill_round_rect_aa(&mut srf, mx + 2, my + 4, mw, mh, 12, 0x0F_17_2A, 60);
+                fill_round_rect_aa(&mut srf, mx, my, mw, mh, 12, 0xCB_D5_E1, 255);
+                fill_round_rect_aa(&mut srf, mx + 1, my + 1, mw - 2, mh - 2, 11, 0xFF_FF_FF, 255);
+
+                // Dark navy header strip
+                fill_round_rect_aa(&mut srf, mx + 1, my + 1, mw - 2, 50, 10, 0x0F_17_2A, 255);
+                fill_round_rect_aa(&mut srf, mx + 1, my + 36, mw - 2, 15, 0, 0x0F_17_2A, 255);
+                fill_circle_aa(&mut srf, mx + 24, my + 26, 5, 0x10_B9_81, 255);
+                font::draw_text(&mut srf, mx + 38, my + 18, "PRE-EXAM INSTRUCTIONS", 0xF8_FA_FC);
+                let vlbl = "VERIFIED SESSION";
+                let vlw = (font::measure_text(vlbl) as isize) + 18;
+                fill_round_rect_aa(&mut srf, mx + mw - vlw - 20, my + 14, vlw, 24, 6, 0x06_4E_3B, 255);
+                font::draw_text(&mut srf, mx + mw - vlw - 11, my + 19, vlbl, 0x6E_E7_B7);
+
+                // Dynamic KPI row: QUESTIONS / DURATION / MARKING
+                let kw = (mw - 72) / 3;
+                let ky = my + 66;
+                let q_tot = crate::vault::active_question_count();
+                let dur_m = (crate::vault::exam_duration_secs() / 60) as usize;
+                let mut qb = [0u8; 16]; let mut qp = 0usize; fmt_dec(q_tot, &mut qb, &mut qp); qb[qp] = b' '; qp += 1; qb[qp] = b'Q'; qp += 1;
+                let qs = core::str::from_utf8(&qb[..qp]).unwrap_or("4 Q");
+                let mut db = [0u8; 16]; let mut dp_i = 0usize; fmt_dec(dur_m, &mut db, &mut dp_i); for &b in b" min" { db[dp_i] = b; dp_i += 1; }
+                let ds = core::str::from_utf8(&db[..dp_i]).unwrap_or("3 min");
+
+                let kpis = [("QUESTIONS", qs, 0x0F_17_2A), ("DURATION", ds, 0x03_69_A1), ("MARKING", "+4 / -1 / 0", 0x04_78_57)];
+                for (i, (lbl, val, col)) in kpis.iter().enumerate() {
+                    let kx = mx + 24 + (i as isize) * (kw + 12);
+                    fill_round_rect_aa(&mut srf, kx, ky, kw, 52, 8, 0xF8_FA_FC, 255);
+                    fill_round_rect_aa(&mut srf, kx, ky, kw, 1, 0, 0xE2_E8_F0, 255);
+                    font::draw_text(&mut srf, kx + 14, ky + 9, lbl, 0x47_55_69);
+                    font::draw_text(&mut srf, kx + 14, ky + 28, val, *col);
+                }
+
+                // Instruction bullets
+                let iy = my + 136;
+                font::draw_text(&mut srf, mx + 28, iy,      "[1-4 / A-D]   Select option for current question", 0x33_41_55);
+                font::draw_text(&mut srf, mx + 28, iy + 22, "[R]           Mark or unmark question for review", 0x33_41_55);
+                font::draw_text(&mut srf, mx + 28, iy + 44, "[P / N]       Move to Previous / Next question", 0x33_41_55);
+                font::draw_text(&mut srf, mx + 28, iy + 66, "[S]           Submit exam (2-step confirmation)", 0x33_41_55);
+
+                // Security Lock strip
+                fill_round_rect_aa(&mut srf, mx + 24, my + 228, mw - 48, 30, 6, 0x0F_17_2A, 255);
+                let sl = "RO=ON NVMe Guard   |   TLS 1.3 Pinned   |   No USB / Egress";
+                let slw = font::measure_text(sl) as isize;
+                font::draw_text(&mut srf, mx + (mw - slw) / 2, my + 236, sl, 0x34_D3_99);
+
+                // Primary Emerald CTA button
+                let btn_w = 290isize;
+                let btn_h = 42isize;
+                let btn_x = mx + (mw - btn_w) / 2;
+                let btn_y = my + mh - 60;
+                fill_round_rect_aa(&mut srf, btn_x, btn_y, btn_w, btn_h, 8, 0x04_78_57, 255);
+                let blbl = "I AM READY  -  BEGIN EXAM";
+                let blw = font::measure_text(blbl) as isize;
+                font::draw_text(&mut srf, btn_x + (btn_w - blw) / 2, btn_y + 13, blbl, 0xFF_FF_FF);
             }
         } else { match active {
             crate::wm::AppId::System => {
@@ -1751,6 +1824,25 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
 
 /// Applies a mouse click at `(cx, cy)` when Exam Vault Kiosk mode is active.
 pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
+    if !is_pre_exam_ack() && !crate::vault::exam_snapshot().submitted {
+        let total_w = scr_w.min(MAX_W) as isize;
+        let total_h = scr_h as isize;
+        let mw = 560isize;
+        let mh = 336isize;
+        let mx = (total_w - mw) / 2;
+        let my = (total_h - mh) / 2;
+        let btn_w = 290isize;
+        let btn_h = 42isize;
+        let btn_x = mx + (mw - btn_w) / 2;
+        let btn_y = my + mh - 60;
+        let rx = cx as isize;
+        let ry = cy as isize;
+        if rx >= btn_x && rx < btn_x + btn_w && ry >= btn_y && ry < btn_y + btn_h {
+            set_pre_exam_ack(true);
+            return true;
+        }
+        return false;
+    }
     if is_submit_armed() && !crate::vault::exam_snapshot().submitted {
         let total_w = scr_w.min(MAX_W) as isize;
         let total_h = scr_h as isize;
