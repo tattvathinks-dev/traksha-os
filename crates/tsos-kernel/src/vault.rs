@@ -427,14 +427,20 @@ pub fn allow_usb_class(usb_class: u8) -> bool {
 }
 
 /// Locks Vault Mode and activates the distraction-free Exam Kiosk UI.
+/// The countdown timer stays held at full duration until `arm_exam_timer()` is called
+/// when the candidate acknowledges the Pre-Exam Instructions modal.
 pub fn start_kiosk(server_ip: [u8; 4], ts_sec: u64) -> bool {
     let newly = lock_exam(server_ip, ts_sec);
-    if EXAM_END_SOD_P1.load(Ordering::Acquire) == 0 {
-        let end_sod = ((ts_sec as u32) % 86_400 + exam_duration_secs()) % 86_400;
-        EXAM_END_SOD_P1.store(end_sod + 1, Ordering::Release);
-    }
     KIOSK_ACTIVE.store(true, Ordering::Release);
     newly
+}
+
+/// Starts the exam countdown timer once when the candidate confirms Pre-Exam Instructions.
+pub fn arm_exam_timer(now_sod: u32) {
+    if !EXAM_SUBMITTED.load(Ordering::Acquire) && EXAM_END_SOD_P1.load(Ordering::Acquire) == 0 {
+        let end_sod = ((now_sod % 86_400) + exam_duration_secs()) % 86_400;
+        EXAM_END_SOD_P1.store(end_sod + 1, Ordering::Release);
+    }
 }
 
 pub fn remaining_secs(now_sod: u32) -> u32 {

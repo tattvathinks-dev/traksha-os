@@ -102,6 +102,8 @@ fn try_auto_checkpoint_tls(mem: &mut AdaptiveMemoryManager, hhdm_offset: u64) ->
     }
 }
 
+static PREV_MOUSE_LEFT: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 fn read_input_byte(
     fb: &mut Option<&mut FbConsole>,
     last_rtc_min: &mut u8,
@@ -122,7 +124,9 @@ fn read_input_byte(
                 crate::input::InputEvent::Mouse(m) => {
                     let (scr_w, scr_h) = fb.as_deref().map(|f| (f.width(), f.height())).unwrap_or((1280, 720));
                     crate::wm::move_cursor(m.dx as isize, m.dy as isize, scr_w, scr_h);
-                    if (m.buttons & 0x01) != 0 {
+                    let left_down = (m.buttons & 0x01) != 0;
+                    let was_down = PREV_MOUSE_LEFT.swap(left_down, core::sync::atomic::Ordering::AcqRel);
+                    if left_down && !was_down {
                         let (cx, cy) = crate::wm::cursor_pos();
                         if crate::vault::is_kiosk_active() {
                             let _ = crate::desktop::kiosk_click_at(scr_w, scr_h, cx, cy);
@@ -174,7 +178,7 @@ fn read_input_byte(
         if crate::vault::is_kiosk_active() && !crate::vault::exam_snapshot().submitted {
             if sec_changed {
                 let now_sod = (now_dt.hour as u32) * 3600 + (now_dt.minute as u32) * 60 + (now_dt.second as u32);
-                if crate::vault::remaining_secs(now_sod) == 0 {
+                if crate::desktop::is_pre_exam_ack() && crate::vault::remaining_secs(now_sod) == 0 {
                     let _ = crate::vault::submit_exam(tsos_identity::VERSION);
                     if let Some(f) = fb.as_deref_mut() {
                         let _ = f.redraw_desktop();
@@ -291,6 +295,40 @@ pub fn run_shell(
         loop {
             let (b, from_serial) = read_input_byte(&mut fb, &mut last_rtc_min, &mut last_rtc_sec, mem, profile.hhdm_offset);
             if !from_serial && crate::vault::is_kiosk_active() {
+                let snap = crate::vault::exam_snapshot();
+                if !crate::desktop::is_pre_exam_ack() && !snap.submitted {
+                    if matches!(b, b'\r' | b'\n' | b' ') {
+                        crate::desktop::set_pre_exam_ack(true);
+                        let now_dt = rtc::now_utc();
+                        let now_sod = (now_dt.hour as u32) * 3600 + (now_dt.minute as u32) * 60 + (now_dt.second as u32);
+                        crate::vault::arm_exam_timer(now_sod);
+                        if let Some(f) = fb.as_deref_mut() {
+                            if !f.redraw_kiosk_fast() {
+                                let _ = f.redraw_desktop();
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if crate::desktop::is_submit_armed() && !snap.submitted {
+                    let changed = match b {
+                        0x1B => { crate::desktop::set_submit_armed(false); true }
+                        b's' | b'S' | b'\r' | b'\n' => {
+                            crate::desktop::set_submit_armed(false);
+                            let _ = crate::vault::submit_exam(tsos_identity::VERSION);
+                            true
+                        }
+                        _ => false,
+                    };
+                    if changed {
+                        if let Some(f) = fb.as_deref_mut() {
+                            if !f.redraw_kiosk_fast() {
+                                let _ = f.redraw_desktop();
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let changed = match b {
                     b'1' | b'a' | b'A' => { crate::desktop::set_submit_armed(false); crate::vault::select_answer(1) }
                     b'2' | b'b' | b'B' => { crate::desktop::set_submit_armed(false); crate::vault::select_answer(2) }

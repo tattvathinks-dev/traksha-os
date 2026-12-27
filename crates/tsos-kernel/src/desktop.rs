@@ -153,6 +153,34 @@ pub fn set_pre_exam_ack(v: bool) {
     PRE_EXAM_ACK.store(v, AOrd::Relaxed);
 }
 
+#[derive(Clone, Copy)]
+struct PreExamModalRects {
+    mx: isize,
+    my: isize,
+    mw: isize,
+    mh: isize,
+    btn_x: isize,
+    btn_y: isize,
+    btn_w: isize,
+    btn_h: isize,
+}
+
+/// Single source of truth for Pre-Exam Instructions modal & "I AM READY" button geometry
+/// (shared between `render()` drawing and `kiosk_click_at()` hit-testing).
+fn pre_exam_modal_rects(scr_w: usize, scr_h: usize) -> PreExamModalRects {
+    let total_w = scr_w.min(MAX_W) as isize;
+    let total_h = scr_h as isize;
+    let mw = 560isize.min((total_w - 24).max(300));
+    let mh = 356isize.min((total_h - 24).max(240));
+    let mx = (total_w - mw) / 2;
+    let my = (total_h - mh) / 2;
+    let btn_w = 290isize.min((mw - 48).max(160));
+    let btn_h = 42isize;
+    let btn_x = mx + (mw - btn_w) / 2;
+    let btn_y = my + mh - 60;
+    PreExamModalRects { mx, my, mw, mh, btn_x, btn_y, btn_w, btn_h }
+}
+
 /// Flicker-free Kiosk repaint: skips clearing the 1920x1080 backdrop when Kiosk is already visible.
 pub unsafe fn render_kiosk_fast(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &DashboardState) {
     KIOSK_SKIP_BACKDROP.store(true, AOrd::Release);
@@ -1040,10 +1068,11 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let total_w = ww;
                 let total_h = wh;
                 fill_round_rect_aa(&mut srf, lx, ly, total_w, total_h, 0, 0x0F_17_2A, 155);
-                let mw = 560isize;
-                let mh = 356isize;
-                let mx = lx + (total_w - mw) / 2;
-                let my = ly + (total_h - mh) / 2;
+                let pm = pre_exam_modal_rects(cw, h);
+                let mw = pm.mw;
+                let mh = pm.mh;
+                let mx = lx + pm.mx;
+                let my = ly + pm.my;
                 fill_round_rect_aa(&mut srf, mx + 2, my + 4, mw, mh, 12, 0x0F_17_2A, 60);
                 fill_round_rect_aa(&mut srf, mx, my, mw, mh, 12, 0xCB_D5_E1, 255);
                 fill_round_rect_aa(&mut srf, mx + 1, my + 1, mw - 2, mh - 2, 11, 0xFF_FF_FF, 255);
@@ -1122,12 +1151,13 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let slw = font::measure_text(sl) as isize;
                 font::draw_text(&mut srf, mx + (mw - slw) / 2, my + 269, sl, 0x34_D3_99);
 
-                // Primary Emerald CTA button
-                let btn_w = 290isize;
-                let btn_h = 42isize;
-                let btn_x = mx + (mw - btn_w) / 2;
-                let btn_y = my + mh - 60;
-                fill_round_rect_aa(&mut srf, btn_x, btn_y, btn_w, btn_h, 8, 0x04_78_57, 255);
+                // Primary Emerald CTA button with crisp Traksha Teal rim (rect shared with hit-test)
+                let btn_w = pm.btn_w;
+                let btn_h = pm.btn_h;
+                let btn_x = lx + pm.btn_x;
+                let btn_y = ly + pm.btn_y;
+                fill_round_rect_aa(&mut srf, btn_x, btn_y, btn_w, btn_h, 8, 0x14_C3_B8, 255);
+                fill_round_rect_aa(&mut srf, btn_x + 1, btn_y + 1, btn_w - 2, btn_h - 2, 7, 0x04_78_57, 255);
                 let blbl = "I AM READY  -  BEGIN EXAM";
                 let blw = font::measure_text(blbl) as isize;
                 font::draw_text(&mut srf, btn_x + (btn_w - blw) / 2, btn_y + 13, blbl, 0xFF_FF_FF);
@@ -1914,22 +1944,17 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
 /// Applies a mouse click at `(cx, cy)` when Exam Vault Kiosk mode is active.
 pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
     if !is_pre_exam_ack() && !crate::vault::exam_snapshot().submitted {
-        let total_w = scr_w.min(MAX_W) as isize;
-        let total_h = scr_h as isize;
-        let mw = 560isize;
-        let mh = 356isize;
-        let mx = (total_w - mw) / 2;
-        let my = (total_h - mh) / 2;
-        let btn_w = 290isize;
-        let btn_h = 42isize;
-        let btn_x = mx + (mw - btn_w) / 2;
-        let btn_y = my + mh - 60;
+        let pm = pre_exam_modal_rects(scr_w, scr_h);
         let rx = cx as isize;
         let ry = cy as isize;
-        if rx >= btn_x && rx < btn_x + btn_w && ry >= btn_y && ry < btn_y + btn_h {
+        if rx >= pm.btn_x && rx < pm.btn_x + pm.btn_w && ry >= pm.btn_y && ry < pm.btn_y + pm.btn_h {
             set_pre_exam_ack(true);
+            let dt = crate::hal::x86_64::rtc::now_utc();
+            let now_sod = (dt.hour as u32) * 3600 + (dt.minute as u32) * 60 + (dt.second as u32);
+            crate::vault::arm_exam_timer(now_sod);
             return true;
         }
+        // Strictly absorb all clicks outside the button while modal is open (zero click-through).
         return false;
     }
     if is_submit_armed() && !crate::vault::exam_snapshot().submitted {
