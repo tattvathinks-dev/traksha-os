@@ -7,7 +7,7 @@
 use crate::fb::DashboardState;
 use crate::font;
 use crate::gfx::{alpha_blend, Surface};
-use core::sync::atomic::{AtomicUsize, Ordering as AOrd};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering as AOrd};
 
 static TERM_ROW_X: AtomicUsize = AtomicUsize::new(0);
 static TERM_ROW_Y: AtomicUsize = AtomicUsize::new(0);
@@ -143,7 +143,19 @@ pub fn set_submit_armed(v: bool) {
     SUBMIT_ARMED.store(v, AOrd::Relaxed);
 }
 
-static PRE_EXAM_ACK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static PRE_EXAM_ACK: AtomicBool = AtomicBool::new(false);
+static CHECKIN_DONE: AtomicBool = AtomicBool::new(false);
+static CHECKIN_FOCUS: AtomicU8 = AtomicU8::new(0); // 0=Roll, 1=Name, 2=Seat
+static CHECKIN_ERR: AtomicBool = AtomicBool::new(false);
+
+#[allow(clippy::declare_interior_mutable_const)]
+const ZERO_IN_BYTE: AtomicU8 = AtomicU8::new(0);
+static CHECKIN_ROLL: [AtomicU8; crate::vault::CAND_ID_CAP] = [ZERO_IN_BYTE; crate::vault::CAND_ID_CAP];
+static CHECKIN_ROLL_LEN: AtomicUsize = AtomicUsize::new(0);
+static CHECKIN_NAME: [AtomicU8; crate::vault::CAND_NAME_CAP] = [ZERO_IN_BYTE; crate::vault::CAND_NAME_CAP];
+static CHECKIN_NAME_LEN: AtomicUsize = AtomicUsize::new(0);
+static CHECKIN_SEAT: [AtomicU8; crate::vault::CAND_SEAT_CAP] = [ZERO_IN_BYTE; crate::vault::CAND_SEAT_CAP];
+static CHECKIN_SEAT_LEN: AtomicUsize = AtomicUsize::new(0);
 
 pub fn is_pre_exam_ack() -> bool {
     PRE_EXAM_ACK.load(AOrd::Relaxed)
@@ -151,6 +163,166 @@ pub fn is_pre_exam_ack() -> bool {
 
 pub fn set_pre_exam_ack(v: bool) {
     PRE_EXAM_ACK.store(v, AOrd::Relaxed);
+}
+
+#[allow(dead_code)]
+pub fn is_checkin_done() -> bool {
+    CHECKIN_DONE.load(AOrd::Acquire)
+}
+
+fn copy_atomic_field(src: &[AtomicU8], len_atom: &AtomicUsize, dst: &mut [u8]) -> usize {
+    let n = len_atom.load(AOrd::Acquire).min(src.len()).min(dst.len());
+    let mut i = 0usize;
+    while i < n {
+        dst[i] = src[i].load(AOrd::Relaxed);
+        i += 1;
+    }
+    n
+}
+
+fn push_atomic_field(dst: &[AtomicU8], len_atom: &AtomicUsize, byte: u8) -> bool {
+    let n = len_atom.load(AOrd::Acquire);
+    if n >= dst.len() {
+        return false;
+    }
+    dst[n].store(byte, AOrd::Relaxed);
+    len_atom.store(n + 1, AOrd::Release);
+    true
+}
+
+fn pop_atomic_field(len_atom: &AtomicUsize) -> bool {
+    let n = len_atom.load(AOrd::Acquire);
+    if n == 0 {
+        return false;
+    }
+    len_atom.store(n - 1, AOrd::Release);
+    true
+}
+
+/// Pre-fills the Roll No. check-in buffer from `vault::get_candidate_id()` if empty.
+#[allow(dead_code)]
+pub fn prefill_checkin_from_vault() {
+    if CHECKIN_ROLL_LEN.load(AOrd::Acquire) > 0 {
+        return;
+    }
+    let mut vbuf = [0u8; crate::vault::CAND_ID_CAP];
+    let vn = crate::vault::get_candidate_id(&mut vbuf);
+    if vn > 0 {
+        let mut i = 0usize;
+        while i < vn && i < CHECKIN_ROLL.len() {
+            let b = vbuf[i];
+            let up = if b >= b'a' && b <= b'z' { b - 32 } else { b };
+            CHECKIN_ROLL[i].store(up, AOrd::Relaxed);
+            i += 1;
+        }
+        CHECKIN_ROLL_LEN.store(i, AOrd::Release);
+    }
+}
+
+fn try_complete_checkin() -> bool {
+    let mut rbuf = [0u8; crate::vault::CAND_ID_CAP];
+    let rlen = copy_atomic_field(&CHECKIN_ROLL, &CHECKIN_ROLL_LEN, &mut rbuf);
+    let mut nbuf = [0u8; crate::vault::CAND_NAME_CAP];
+    let nlen = copy_atomic_field(&CHECKIN_NAME, &CHECKIN_NAME_LEN, &mut nbuf);
+    if rlen == 0 || nlen == 0 {
+        CHECKIN_ERR.store(true, AOrd::Release);
+        CHECKIN_FOCUS.store(if rlen == 0 { 0 } else { 1 }, AOrd::Release);
+        return false;
+    }
+    let mut sbuf = [0u8; crate::vault::CAND_SEAT_CAP];
+    let slen = copy_atomic_field(&CHECKIN_SEAT, &CHECKIN_SEAT_LEN, &mut sbuf);
+    if let Ok(rs) = core::str::from_utf8(&rbuf[..rlen]) {
+        if !crate::vault::is_candidate_id_locked() {
+            let _ = crate::vault::set_candidate_id(rs);
+        }
+    }
+    if let Ok(ns) = core::str::from_utf8(&nbuf[..nlen]) {
+        let _ = crate::vault::set_candidate_name(ns);
+    }
+    if slen > 0 {
+        if let Ok(ss) = core::str::from_utf8(&sbuf[..slen]) {
+            let _ = crate::vault::set_candidate_seat(ss);
+        }
+    }
+    CHECKIN_ERR.store(false, AOrd::Release);
+    CHECKIN_DONE.store(true, AOrd::Release);
+    true
+}
+
+/// Handles a keyboard byte while Step 1 (Candidate Check-In) is active.
+/// Returns `0` (no change), `1` (redraw modal only), or `2` (advanced to Step 2).
+#[allow(dead_code)]
+pub fn checkin_handle_key(b: u8) -> u8 {
+    match b {
+        b'\t' => {
+            let next = (CHECKIN_FOCUS.load(AOrd::Acquire) + 1) % 3;
+            CHECKIN_FOCUS.store(next, AOrd::Release);
+            1
+        }
+        0x08 | 0x7F => {
+            let changed = match CHECKIN_FOCUS.load(AOrd::Acquire) {
+                0 => pop_atomic_field(&CHECKIN_ROLL_LEN),
+                1 => pop_atomic_field(&CHECKIN_NAME_LEN),
+                _ => pop_atomic_field(&CHECKIN_SEAT_LEN),
+            };
+            if changed {
+                CHECKIN_ERR.store(false, AOrd::Release);
+                1
+            } else {
+                0
+            }
+        }
+        b'\r' | b'\n' => {
+            if try_complete_checkin() {
+                2
+            } else {
+                1
+            }
+        }
+        _ => {
+            let focus = CHECKIN_FOCUS.load(AOrd::Acquire);
+            let pushed = match focus {
+                0 => {
+                    let up = if b >= b'a' && b <= b'z' { b - 32 } else { b };
+                    if (up >= b'A' && up <= b'Z') || (up >= b'0' && up <= b'9') || up == b'-' || up == b'_' {
+                        push_atomic_field(&CHECKIN_ROLL, &CHECKIN_ROLL_LEN, up)
+                    } else {
+                        false
+                    }
+                }
+                1 => {
+                    let is_alpha = (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z');
+                    if is_alpha {
+                        push_atomic_field(&CHECKIN_NAME, &CHECKIN_NAME_LEN, b)
+                    } else if b == b' ' {
+                        let cur_n = CHECKIN_NAME_LEN.load(AOrd::Acquire);
+                        let prev_sp = cur_n == 0 || CHECKIN_NAME[cur_n - 1].load(AOrd::Relaxed) == b' ';
+                        if !prev_sp {
+                            push_atomic_field(&CHECKIN_NAME, &CHECKIN_NAME_LEN, b' ')
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                }
+                _ => {
+                    let up = if b >= b'a' && b <= b'z' { b - 32 } else { b };
+                    if (up >= b'A' && up <= b'Z') || (up >= b'0' && up <= b'9') || up == b'-' {
+                        push_atomic_field(&CHECKIN_SEAT, &CHECKIN_SEAT_LEN, up)
+                    } else {
+                        false
+                    }
+                }
+            };
+            if pushed {
+                CHECKIN_ERR.store(false, AOrd::Release);
+                1
+            } else {
+                0
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -163,10 +335,17 @@ struct PreExamModalRects {
     btn_y: isize,
     btn_w: isize,
     btn_h: isize,
+    f_x: isize,
+    f_w: isize,
+    f_h: isize,
+    f_roll_y: isize,
+    f_name_y: isize,
+    f_seat_y: isize,
+    f_seat_w: isize,
 }
 
-/// Single source of truth for Pre-Exam Instructions modal & "I AM READY" button geometry
-/// (shared between `render()` drawing and `kiosk_click_at()` hit-testing).
+/// Single source of truth for Pre-Exam Check-In / Instructions modal & button geometry
+/// (shared between `render()`, `render_checkin_modal()`, and `kiosk_click_at()`).
 fn pre_exam_modal_rects(scr_w: usize, scr_h: usize) -> PreExamModalRects {
     let total_w = scr_w.min(MAX_W) as isize;
     let total_h = scr_h as isize;
@@ -178,7 +357,161 @@ fn pre_exam_modal_rects(scr_w: usize, scr_h: usize) -> PreExamModalRects {
     let btn_h = 42isize;
     let btn_x = mx + (mw - btn_w) / 2;
     let btn_y = my + mh - 60;
-    PreExamModalRects { mx, my, mw, mh, btn_x, btn_y, btn_w, btn_h }
+    let f_x = mx + 28;
+    let f_w = (mw - 56).max(180);
+    let f_h = 38isize;
+    let f_roll_y = my + 86;
+    let f_name_y = my + 152;
+    let f_seat_y = my + 218;
+    let f_seat_w = 220isize.min(f_w);
+    PreExamModalRects {
+        mx, my, mw, mh, btn_x, btn_y, btn_w, btn_h,
+        f_x, f_w, f_h, f_roll_y, f_name_y, f_seat_y, f_seat_w,
+    }
+}
+
+/// Renders Step 1 (Candidate Check-In) modal contents in strip-relative coordinates `(lx, ly)`.
+fn draw_checkin_modal_contents(srf: &mut Surface<'_>, lx: isize, ly: isize, pm: PreExamModalRects) {
+    let mx = lx + pm.mx;
+    let my = ly + pm.my;
+    let mw = pm.mw;
+    let mh = pm.mh;
+    let fx = lx + pm.f_x;
+
+    fill_round_rect_aa(srf, mx + 2, my + 4, mw, mh, 12, 0x0F_17_2A, 60);
+    fill_round_rect_aa(srf, mx, my, mw, mh, 12, 0xCB_D5_E1, 255);
+    fill_round_rect_aa(srf, mx + 1, my + 1, mw - 2, mh - 2, 11, 0xFF_FF_FF, 255);
+
+    // Dark navy header strip with Traksha Teal step pill
+    fill_round_rect_aa(srf, mx + 1, my + 1, mw - 2, 50, 10, 0x0F_17_2A, 255);
+    fill_round_rect_aa(srf, mx + 1, my + 36, mw - 2, 15, 0, 0x0F_17_2A, 255);
+    fill_circle_aa(srf, mx + 24, my + 26, 5, 0x14_C3_B8, 255);
+    font::draw_text(srf, mx + 38, my + 18, "CANDIDATE CHECK-IN", 0xF8_FA_FC);
+    let step_lbl = "STEP 1 / 2";
+    let slw = (font::measure_text(step_lbl) as isize) + 18;
+    fill_round_rect_aa(srf, mx + mw - slw - 20, my + 14, slw, 24, 6, 0x04_2F_2E, 255);
+    fill_round_rect_aa(srf, mx + mw - slw - 19, my + 15, slw - 2, 22, 5, 0x0F_17_2A, 255);
+    font::draw_text(srf, mx + mw - slw - 11, my + 19, step_lbl, 0x14_C3_B8);
+
+    let focus = CHECKIN_FOCUS.load(AOrd::Acquire);
+    let mut rbuf = [0u8; crate::vault::CAND_ID_CAP];
+    let rlen = copy_atomic_field(&CHECKIN_ROLL, &CHECKIN_ROLL_LEN, &mut rbuf);
+    let rstr = core::str::from_utf8(&rbuf[..rlen]).unwrap_or("");
+    let mut nbuf = [0u8; crate::vault::CAND_NAME_CAP];
+    let nlen = copy_atomic_field(&CHECKIN_NAME, &CHECKIN_NAME_LEN, &mut nbuf);
+    let nstr = core::str::from_utf8(&nbuf[..nlen]).unwrap_or("");
+    let mut sbuf = [0u8; crate::vault::CAND_SEAT_CAP];
+    let slen = copy_atomic_field(&CHECKIN_SEAT, &CHECKIN_SEAT_LEN, &mut sbuf);
+    let sstr = core::str::from_utf8(&sbuf[..slen]).unwrap_or("");
+
+    let fields: [(&str, &str, &str, isize, isize, u8); 3] = [
+        ("ROLL NO. / CANDIDATE ID *", rstr, "e.g. TSOS-2027-01", ly + pm.f_roll_y, pm.f_w, 0),
+        ("FULL NAME *", nstr, "Letters and spaces (max 28)", ly + pm.f_name_y, pm.f_w, 1),
+        ("SEAT NO. (OPTIONAL)", sstr, "e.g. A12", ly + pm.f_seat_y, pm.f_seat_w, 2),
+    ];
+
+    for (lbl, val, ph, fy, fw, fidx) in fields {
+        let is_foc = focus == fidx;
+        let lbl_col = if is_foc { 0x0F_76_6E } else { 0x47_55_69 };
+        let bdr_col = if is_foc { 0x14_C3_B8 } else { 0xCB_D5_E1 };
+        let bg_col = if is_foc { 0xF0_FD_FA } else { 0xF8_FA_FC };
+        font::draw_text(srf, fx, fy - 20, lbl, lbl_col);
+        fill_round_rect_aa(srf, fx, fy, fw, pm.f_h, 7, bdr_col, 255);
+        fill_round_rect_aa(srf, fx + (if is_foc { 2 } else { 1 }), fy + (if is_foc { 2 } else { 1 }),
+            fw - (if is_foc { 4 } else { 2 }), pm.f_h - (if is_foc { 4 } else { 2 }), 5, bg_col, 255);
+        if val.is_empty() {
+            font::draw_text(srf, fx + 12, fy + 11, ph, 0x94_A3_B8);
+            if is_foc {
+                fill_round_rect_aa(srf, fx + 11, fy + 10, 2, 18, 1, 0x14_C3_B8, 255);
+            }
+        } else {
+            font::draw_text(srf, fx + 12, fy + 11, val, 0x0F_17_2A);
+            if is_foc {
+                let vw = font::measure_text(val) as isize;
+                let cur_x = (fx + 13 + vw).min(fx + fw - 10);
+                fill_round_rect_aa(srf, cur_x, fy + 10, 2, 18, 1, 0x14_C3_B8, 255);
+            }
+        }
+    }
+
+    // Inline calm validation message or gentle keyboard hint
+    let hint_y = my + 266;
+    if CHECKIN_ERR.load(AOrd::Acquire) {
+        let err_msg = "Please enter Roll No. and Full Name to continue.";
+        let ew = font::measure_text(err_msg) as isize;
+        font::draw_text(srf, mx + (mw - ew) / 2, hint_y, err_msg, 0xB4_53_09);
+    } else {
+        let hint_msg = "Tab: switch field  |  Enter or click button below";
+        let hw = font::measure_text(hint_msg) as isize;
+        font::draw_text(srf, mx + (mw - hw) / 2, hint_y, hint_msg, 0x64_74_8B);
+    }
+
+    // Primary CTA button (shared hit-test rect)
+    let ready = rlen > 0 && nlen > 0;
+    let btn_x = lx + pm.btn_x;
+    let btn_y = ly + pm.btn_y;
+    let (rim, fill) = if ready { (0x14_C3_B8, 0x04_78_57) } else { (0x94_A3_B8, 0x47_55_69) };
+    fill_round_rect_aa(srf, btn_x, btn_y, pm.btn_w, pm.btn_h, 8, rim, 255);
+    fill_round_rect_aa(srf, btn_x + 1, btn_y + 1, pm.btn_w - 2, pm.btn_h - 2, 7, fill, 255);
+    let blbl = "CONTINUE TO INSTRUCTIONS";
+    let blw = font::measure_text(blbl) as isize;
+    font::draw_text(srf, btn_x + (pm.btn_w - blw) / 2, btn_y + 13, blbl, 0xFF_FF_FF);
+}
+
+/// Fast partial redraw strictly for the 560x356 Candidate Check-In modal (zero full-screen flicker).
+pub unsafe fn render_checkin_modal(fb_base: *mut u32, w: usize, h: usize, pitch: usize) -> bool {
+    if fb_base.is_null() || !crate::vault::is_kiosk_active() || is_checkin_done() || is_pre_exam_ack() || crate::vault::exam_snapshot().submitted {
+        return false;
+    }
+    let pm = pre_exam_modal_rects(w, h);
+    let bx = pm.mx.max(0) as usize;
+    let by = pm.my.max(0) as usize;
+    let bw = (pm.mw as usize).min(w.saturating_sub(bx)).min(MAX_W);
+    let bh = (pm.mh as usize).min(h.saturating_sub(by));
+    if bw == 0 || bh == 0 {
+        return false;
+    }
+    const STRIP_H: usize = 24;
+    let stride = pitch / 4;
+    let buf = &mut *core::ptr::addr_of_mut!(BAND_BUF);
+    let mut sy = 0usize;
+    while sy < bh {
+        let sh = STRIP_H.min(bh - sy);
+        for px in buf[..bw * sh].iter_mut() {
+            *px = 0x0F_17_2A;
+        }
+        let mut srf = Surface::new(bw, sh, &mut buf[..bw * sh]);
+        draw_checkin_modal_contents(&mut srf, -(pm.mx), -(pm.my) - (sy as isize), pm);
+        for py in 0..sh {
+            let gy = by + sy + py;
+            let row_dst = fb_base.add(gy * stride + bx);
+            let row_src = py * bw;
+            for px in 0..bw {
+                row_dst.add(px).write_volatile(buf[row_src + px]);
+            }
+        }
+        sy += sh;
+    }
+    // Keep software cursor crisp if it rests over the modal
+    let (raw_cx, raw_cy) = crate::wm::cursor_pos();
+    let cur_x = raw_cx.min(w.saturating_sub(20));
+    let cur_y = raw_cy.min(h.saturating_sub(24));
+    if cur_x + 20 > bx && cur_x < bx + bw && cur_y + 24 > by && cur_y < by + bh {
+        let cur_buf = &mut *core::ptr::addr_of_mut!(CUR_BUF);
+        for py in 0..24 {
+            for px in 0..20 {
+                cur_buf[py * 20 + px] = fb_base.add((cur_y + py) * stride + (cur_x + px)).read_volatile();
+            }
+        }
+        let mut cs = Surface::new(20, 24, cur_buf);
+        draw_cursor(&mut cs, 0, 0);
+        for py in 0..24 {
+            for px in 0..20 {
+                fb_base.add((cur_y + py) * stride + (cur_x + px)).write_volatile(cs.buf[py * 20 + px]);
+            }
+        }
+    }
+    true
 }
 
 /// Flicker-free Kiosk repaint: skips clearing the 1920x1080 backdrop when Kiosk is already visible.
@@ -1069,6 +1402,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let total_h = wh;
                 fill_round_rect_aa(&mut srf, lx, ly, total_w, total_h, 0, 0x0F_17_2A, 155);
                 let pm = pre_exam_modal_rects(cw, h);
+                if !is_checkin_done() {
+                    draw_checkin_modal_contents(&mut srf, lx, ly, pm);
+                } else {
                 let mw = pm.mw;
                 let mh = pm.mh;
                 let mx = lx + pm.mx;
@@ -1082,14 +1418,48 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, mx + 1, my + 36, mw - 2, 15, 0, 0x0F_17_2A, 255);
                 fill_circle_aa(&mut srf, mx + 24, my + 26, 5, 0x10_B9_81, 255);
                 font::draw_text(&mut srf, mx + 38, my + 18, "PRE-EXAM INSTRUCTIONS", 0xF8_FA_FC);
-                let vlbl = "VERIFIED SESSION";
+                let vlbl = "STEP 2 / 2";
                 let vlw = (font::measure_text(vlbl) as isize) + 18;
                 fill_round_rect_aa(&mut srf, mx + mw - vlw - 20, my + 14, vlw, 24, 6, 0x06_4E_3B, 255);
                 font::draw_text(&mut srf, mx + mw - vlw - 11, my + 19, vlbl, 0x6E_E7_B7);
 
+                // Candidate identity summary strip (Roll No., Name, Seat)
+                let id_bar_y = my + 56;
+                let id_bar_w = mw - 48;
+                fill_round_rect_aa(&mut srf, mx + 24, id_bar_y, id_bar_w, 26, 6, 0xF0_FD_FA, 255);
+                fill_round_rect_aa(&mut srf, mx + 24, id_bar_y, 4, 26, 2, 0x14_C3_B8, 255);
+                let mut vrb = [0u8; crate::vault::CAND_ID_CAP];
+                let vrn = crate::vault::get_candidate_id(&mut vrb);
+                let roll_show = if vrn > 0 { core::str::from_utf8(&vrb[..vrn]).unwrap_or("CAND-01") } else { cid_s };
+                let mut vnb = [0u8; crate::vault::CAND_NAME_CAP];
+                let vnn = crate::vault::get_candidate_name(&mut vnb);
+                let name_show = if vnn > 0 { core::str::from_utf8(&vnb[..vnn]).unwrap_or("-") } else { "-" };
+                let mut vsb = [0u8; crate::vault::CAND_SEAT_CAP];
+                let vsn = crate::vault::get_candidate_seat(&mut vsb);
+                let seat_show = if vsn > 0 { core::str::from_utf8(&vsb[..vsn]).unwrap_or("-") } else { "-" };
+                let id_x0 = mx + 36;
+                font::draw_text(&mut srf, id_x0, id_bar_y + 5, roll_show, 0x0F_17_2A);
+                let rw_id = font::measure_text(roll_show) as isize;
+                let seat_lbl = "SEAT:";
+                let st_lw = font::measure_text(seat_lbl) as isize;
+                let st_vw = font::measure_text(seat_show) as isize;
+                let seat_rx = mx + 24 + id_bar_w - 12 - st_vw;
+                font::draw_text(&mut srf, seat_rx - st_lw - 5, id_bar_y + 5, seat_lbl, 0x0F_76_6E);
+                font::draw_text(&mut srf, seat_rx, id_bar_y + 5, seat_show, 0x0F_17_2A);
+                let name_x0 = id_x0 + rw_id + 14;
+                let name_max_w = (seat_rx - st_lw - 18 - name_x0).max(0) as usize;
+                if name_max_w > 18 {
+                    let mut n_end = name_show.len();
+                    while n_end > 0 && font::measure_text(&name_show[..n_end]) > name_max_w {
+                        n_end -= 1;
+                    }
+                    font::draw_text(&mut srf, name_x0 - 8, id_bar_y + 5, "|", 0x94_A3_B8);
+                    font::draw_text(&mut srf, name_x0, id_bar_y + 5, &name_show[..n_end], 0x33_41_55);
+                }
+
                 // Dynamic KPI row: QUESTIONS / DURATION / MARKING
                 let kw = (mw - 72) / 3;
-                let ky = my + 66;
+                let ky = my + 90;
                 let q_tot = crate::vault::active_question_count();
                 let dur_m = (crate::vault::exam_duration_secs() / 60) as usize;
                 let mut qb = [0u8; 16]; let mut qp = 0usize; fmt_dec(q_tot, &mut qb, &mut qp); qb[qp] = b' '; qp += 1; qb[qp] = b'Q'; qp += 1;
@@ -1100,32 +1470,31 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let kpis = [("QUESTIONS", qs, 0x0F_17_2A), ("DURATION", ds, 0x03_69_A1), ("MARKING", "+4 / -1 / 0", 0x04_78_57)];
                 for (i, (lbl, val, col)) in kpis.iter().enumerate() {
                     let kx = mx + 24 + (i as isize) * (kw + 12);
-                    fill_round_rect_aa(&mut srf, kx, ky, kw, 54, 8, 0xCB_D5_E1, 255);
-                    fill_round_rect_aa(&mut srf, kx + 1, ky + 1, kw - 2, 52, 7, 0xF1_F5_F9, 255);
+                    fill_round_rect_aa(&mut srf, kx, ky, kw, 46, 8, 0xCB_D5_E1, 255);
+                    fill_round_rect_aa(&mut srf, kx + 1, ky + 1, kw - 2, 44, 7, 0xF1_F5_F9, 255);
                     fill_round_rect_aa(&mut srf, kx + 1, ky + 1, kw - 2, 3, 2, *col, 255);
                     let lw = font::measure_text(lbl) as isize;
                     let vw = font::measure_text(val) as isize;
-                    font::draw_text(&mut srf, kx + (kw - lw) / 2, ky + 11, lbl, 0x47_55_69);
-                    font::draw_text(&mut srf, kx + (kw - vw) / 2, ky + 30, val, *col);
-                    font::draw_text(&mut srf, kx + (kw - vw) / 2 + 1, ky + 30, val, *col);
+                    font::draw_text(&mut srf, kx + (kw - lw) / 2, ky + 7, lbl, 0x47_55_69);
+                    font::draw_text(&mut srf, kx + (kw - vw) / 2, ky + 24, val, *col);
+                    font::draw_text(&mut srf, kx + (kw - vw) / 2 + 1, ky + 24, val, *col);
                 }
 
                 // Tabulated Controls Guide (KEY | ACTION bordered grid)
                 let tx0 = mx + 24;
-                let ty0 = my + 132;
+                let ty0 = my + 144;
                 let tw = mw - 48;
                 let col_x = tx0 + 132;
-                let hdr_rh = 24isize;
-                let row_h = 24isize;
+                let hdr_rh = 22isize;
+                let row_h = 22isize;
                 let tbl_h = hdr_rh + 4 * row_h;
 
-                // Outer border & header row
                 fill_round_rect_aa(&mut srf, tx0, ty0, tw, tbl_h, 7, 0xCB_D5_E1, 255);
                 fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 1, tw - 2, tbl_h - 2, 6, 0xFF_FF_FF, 255);
                 fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 1, tw - 2, hdr_rh - 1, 5, 0xE2_E8_F0, 255);
-                fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 14, tw - 2, hdr_rh - 14, 0, 0xE2_E8_F0, 255);
-                font::draw_text(&mut srf, tx0 + 16, ty0 + 6, "CONTROL", 0x0F_17_2A);
-                font::draw_text(&mut srf, col_x + 16, ty0 + 6, "ACTION", 0x0F_17_2A);
+                fill_round_rect_aa(&mut srf, tx0 + 1, ty0 + 13, tw - 2, hdr_rh - 13, 0, 0xE2_E8_F0, 255);
+                font::draw_text(&mut srf, tx0 + 16, ty0 + 4, "CONTROL", 0x0F_17_2A);
+                font::draw_text(&mut srf, col_x + 16, ty0 + 4, "ACTION", 0x0F_17_2A);
 
                 let rows = [
                     ("Click A-D",    "Select or change your answer"),
@@ -1139,17 +1508,16 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     fill_round_rect_aa(&mut srf, tx0 + 1, ry, tw - 2, row_h - 1, 0, rbg, 255);
                     fill_round_rect_aa(&mut srf, tx0 + 1, ry, tw - 2, 1, 0, 0xE2_E8_F0, 255);
                     let kw_t = font::measure_text(key_lbl) as isize;
-                    font::draw_text(&mut srf, tx0 + (132 - kw_t) / 2, ry + 5, key_lbl, 0x03_69_A1);
-                    font::draw_text(&mut srf, col_x + 16, ry + 5, act_lbl, 0x33_41_55);
+                    font::draw_text(&mut srf, tx0 + (132 - kw_t) / 2, ry + 4, key_lbl, 0x03_69_A1);
+                    font::draw_text(&mut srf, col_x + 16, ry + 4, act_lbl, 0x33_41_55);
                 }
-                // Crisp vertical column divider
                 fill_round_rect_aa(&mut srf, col_x, ty0 + 1, 1, tbl_h - 2, 0, 0xCB_D5_E1, 255);
 
                 // Security Lock strip
-                fill_round_rect_aa(&mut srf, mx + 24, my + 262, mw - 48, 28, 6, 0x0F_17_2A, 255);
+                fill_round_rect_aa(&mut srf, mx + 24, my + 262, mw - 48, 24, 6, 0x0F_17_2A, 255);
                 let sl = "RO=ON NVMe Guard   |   TLS 1.3 Pinned   |   No USB / Egress";
                 let slw = font::measure_text(sl) as isize;
-                font::draw_text(&mut srf, mx + (mw - slw) / 2, my + 269, sl, 0x34_D3_99);
+                font::draw_text(&mut srf, mx + (mw - slw) / 2, my + 267, sl, 0x34_D3_99);
 
                 // Primary Emerald CTA button with crisp Traksha Teal rim (rect shared with hit-test)
                 let btn_w = pm.btn_w;
@@ -1161,6 +1529,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let blbl = "I AM READY  -  BEGIN EXAM";
                 let blw = font::measure_text(blbl) as isize;
                 font::draw_text(&mut srf, btn_x + (btn_w - blw) / 2, btn_y + 13, blbl, 0xFF_FF_FF);
+                }
             }
         } else { match active {
             crate::wm::AppId::System => {
@@ -1947,6 +2316,26 @@ pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
         let pm = pre_exam_modal_rects(scr_w, scr_h);
         let rx = cx as isize;
         let ry = cy as isize;
+        if !is_checkin_done() {
+            if rx >= pm.f_x && rx < pm.f_x + pm.f_w && ry >= pm.f_roll_y && ry < pm.f_roll_y + pm.f_h {
+                CHECKIN_FOCUS.store(0, AOrd::Release);
+                return true;
+            }
+            if rx >= pm.f_x && rx < pm.f_x + pm.f_w && ry >= pm.f_name_y && ry < pm.f_name_y + pm.f_h {
+                CHECKIN_FOCUS.store(1, AOrd::Release);
+                return true;
+            }
+            if rx >= pm.f_x && rx < pm.f_x + pm.f_seat_w && ry >= pm.f_seat_y && ry < pm.f_seat_y + pm.f_h {
+                CHECKIN_FOCUS.store(2, AOrd::Release);
+                return true;
+            }
+            if rx >= pm.btn_x && rx < pm.btn_x + pm.btn_w && ry >= pm.btn_y && ry < pm.btn_y + pm.btn_h {
+                let _ = try_complete_checkin();
+                return true;
+            }
+            // Strictly swallow all clicks outside fields/button during Step 1.
+            return false;
+        }
         if rx >= pm.btn_x && rx < pm.btn_x + pm.btn_w && ry >= pm.btn_y && ry < pm.btn_y + pm.btn_h {
             set_pre_exam_ack(true);
             let dt = crate::hal::x86_64::rtc::now_utc();
@@ -1954,7 +2343,7 @@ pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
             crate::vault::arm_exam_timer(now_sod);
             return true;
         }
-        // Strictly absorb all clicks outside the button while modal is open (zero click-through).
+        // Strictly absorb all clicks outside the button while Step 2 modal is open (zero click-through).
         return false;
     }
     if is_submit_armed() && !crate::vault::exam_snapshot().submitted {

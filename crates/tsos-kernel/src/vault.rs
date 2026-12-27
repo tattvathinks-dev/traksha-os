@@ -705,6 +705,83 @@ pub fn get_candidate_id(out: &mut [u8; CAND_ID_CAP]) -> usize {
     n
 }
 
+pub const CAND_NAME_CAP: usize = 28;
+pub const CAND_SEAT_CAP: usize = 8;
+static CAND_NAME_BUF: [core::sync::atomic::AtomicU8; CAND_NAME_CAP] = [ZERO_BYTE; CAND_NAME_CAP];
+static CAND_NAME_LEN: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static CAND_SEAT_BUF: [core::sync::atomic::AtomicU8; CAND_SEAT_CAP] = [ZERO_BYTE; CAND_SEAT_CAP];
+static CAND_SEAT_LEN: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+#[allow(dead_code)]
+pub fn set_candidate_name(raw: &str) -> usize {
+    let mut n = 0usize;
+    let mut prev_space = true;
+    for b in raw.bytes() {
+        if n >= CAND_NAME_CAP {
+            break;
+        }
+        let is_alpha = (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z');
+        if is_alpha {
+            CAND_NAME_BUF[n].store(b, Ordering::Relaxed);
+            n += 1;
+            prev_space = false;
+        } else if b == b' ' && !prev_space {
+            CAND_NAME_BUF[n].store(b' ', Ordering::Relaxed);
+            n += 1;
+            prev_space = true;
+        }
+    }
+    while n > 0 && CAND_NAME_BUF[n - 1].load(Ordering::Relaxed) == b' ' {
+        n -= 1;
+    }
+    CAND_NAME_LEN.store(n, Ordering::Release);
+    n
+}
+
+#[allow(dead_code)]
+pub fn get_candidate_name(out: &mut [u8; CAND_NAME_CAP]) -> usize {
+    let n = CAND_NAME_LEN.load(Ordering::Acquire);
+    let mut i = 0;
+    while i < n && i < CAND_NAME_CAP {
+        out[i] = CAND_NAME_BUF[i].load(Ordering::Relaxed);
+        i += 1;
+    }
+    n
+}
+
+#[allow(dead_code)]
+pub fn set_candidate_seat(raw: &str) -> usize {
+    let mut n = 0usize;
+    for b in raw.bytes() {
+        if n >= CAND_SEAT_CAP {
+            break;
+        }
+        let up = if b >= b'a' && b <= b'z' { b - 32 } else { b };
+        if (up >= b'A' && up <= b'Z') || (up >= b'0' && up <= b'9') || up == b'-' {
+            CAND_SEAT_BUF[n].store(up, Ordering::Relaxed);
+            n += 1;
+        }
+    }
+    CAND_SEAT_LEN.store(n, Ordering::Release);
+    n
+}
+
+#[allow(dead_code)]
+pub fn get_candidate_seat(out: &mut [u8; CAND_SEAT_CAP]) -> usize {
+    let n = CAND_SEAT_LEN.load(Ordering::Acquire);
+    let mut i = 0;
+    while i < n && i < CAND_SEAT_CAP {
+        out[i] = CAND_SEAT_BUF[i].load(Ordering::Relaxed);
+        i += 1;
+    }
+    n
+}
+
+#[allow(dead_code)]
+pub fn has_candidate_checkin() -> bool {
+    CAND_ID_LEN.load(Ordering::Acquire) > 0 && CAND_NAME_LEN.load(Ordering::Acquire) > 0
+}
+
 pub fn is_paper_loaded() -> bool {
     LIVE_PAPER_READY.load(Ordering::Acquire)
 }

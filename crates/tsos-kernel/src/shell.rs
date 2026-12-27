@@ -297,6 +297,24 @@ pub fn run_shell(
             if !from_serial && crate::vault::is_kiosk_active() {
                 let snap = crate::vault::exam_snapshot();
                 if !crate::desktop::is_pre_exam_ack() && !snap.submitted {
+                    if !crate::desktop::is_checkin_done() {
+                        match crate::desktop::checkin_handle_key(b) {
+                            1 => {
+                                if let Some(f) = fb.as_deref_mut() {
+                                    let _ = f.redraw_checkin_modal();
+                                }
+                            }
+                            2 => {
+                                if let Some(f) = fb.as_deref_mut() {
+                                    if !f.redraw_kiosk_fast() {
+                                        let _ = f.redraw_desktop();
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
                     if matches!(b, b'\r' | b'\n' | b' ') {
                         crate::desktop::set_pre_exam_ack(true);
                         let now_dt = rtc::now_utc();
@@ -376,6 +394,7 @@ pub fn run_shell(
                 let dt = rtc::now_utc();
                 let ts = (dt.hour as u64) * 3600 + (dt.minute as u64) * 60 + (dt.second as u64);
                 let _ = crate::vault::start_kiosk([10, 0, 2, 2], ts);
+                crate::desktop::prefill_checkin_from_vault();
                 if let Some(f) = fb.as_deref_mut() {
                     let _ = f.redraw_desktop();
                 }
@@ -1592,6 +1611,7 @@ pub fn run_shell(
                     let dt = rtc::now_utc();
                     let ts = (dt.hour as u64) * 3600 + (dt.minute as u64) * 60 + (dt.second as u64);
                     let _ = crate::vault::start_kiosk(target, ts);
+                    crate::desktop::prefill_checkin_from_vault();
                     let _ = writeln!(serial, "[VAULT] KIOSK=ACTIVE | ALLOWED_IP={}.{}.{}.{} | USB_MASS_STORAGE=BLOCKED", target[0], target[1], target[2], target[3]);
                     let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                 } else if let Some(rest) = arg.strip_prefix("ans") {

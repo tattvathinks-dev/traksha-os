@@ -56,7 +56,7 @@ This document captures the non-negotiable engineering rules and the post-`v34.12
 - **`ERR-NIC-04` boot codes:** Implemented in `v34.17.0` (`ERR-NIC-04`, `ERR-TLS-02`, `ERR-PKG-03` constants + `vault::diag_code_label()`, wired into `shell.rs` NIC/TLS error paths).
 - **Human fingerprint words:** Implemented in `tools/authoring_portal.py` (`fingerprint_words()`, phone-friendly `word-place-NN-nature` badges alongside SHA-256 / `.tsospkg` hex tags).
 - **Optional Daylight Lab light toggle:** High-contrast light theme option for bright exam halls alongside the default vibrant dark-accented palette. *(Queued)*
-- **Status:** `v34.15.0` DONE (`31b033a`). `v34.16.0` DONE (`09f4b65`). `v34.17.0` DONE (`0069f9e`). `v34.17.1` P0 Pre-Exam Instructions modal fix implemented (`vault.rs`, `desktop.rs`, `shell.rs` — hold countdown timer until BEGIN, unified `pre_exam_modal_rects()`, mouse press-edge latch, strict modal click/key gating); run 3-arch verify, ISO sync, commit, tag, and push on WSL2.
+- **Status:** `v34.15.0` DONE (`31b033a`). `v34.16.0` DONE (`09f4b65`). `v34.17.0` DONE (`0069f9e`). `v34.17.1` DONE (`7b2aa07`). `v34.18.0` Candidate Check-In implemented (`vault.rs`, `desktop.rs`, `fb.rs`, `shell.rs` — Step 1 Roll No./Name/Seat No. modal -> Step 2 Pre-Exam Instructions with candidate summary -> timer armed only on BEGIN, modal-only `redraw_checkin_modal()` while typing, strict click/key gating); run 3-arch verify, ISO sync, commit, tag, and push on WSL2.
 
 ### 5. Stage 2 Pivot — Non-ATM Kiosk & Thin-Client Fleet
 - Expand beyond Exam Vault into adjacent high-integrity, read-only institutional endpoints (explicitly **not** cash-dispensing ATMs):
