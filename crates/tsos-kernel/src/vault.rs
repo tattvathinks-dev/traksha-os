@@ -137,6 +137,139 @@ static EXAM_END_SOD_P1: core::sync::atomic::AtomicU32 = core::sync::atomic::Atom
 pub const EXAM_DURATION_SECS: u32 = 180;
 static ACTIVE_DURATION_SECS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(EXAM_DURATION_SECS);
 
+/// Default auto-checkpoint interval: 30 seconds at 100 Hz PIT tick rate.
+pub const AUTO_CHECKPOINT_INTERVAL_TICKS: u64 = 3_000;
+static ANSWERS_DIRTY: AtomicBool = AtomicBool::new(false);
+static CHECKPOINT_LAST_TICK: AtomicU64 = AtomicU64::new(0);
+static CHECKPOINT_TARGET_SET: AtomicBool = AtomicBool::new(false);
+static CHECKPOINT_TARGET_IP: AtomicU32 = AtomicU32::new(0);
+static CHECKPOINT_TARGET_PORT: core::sync::atomic::AtomicU16 = core::sync::atomic::AtomicU16::new(8443);
+static CHECKPOINT_HAS_PIN: AtomicBool = AtomicBool::new(false);
+static CHECKPOINT_PIN: [core::sync::atomic::AtomicU8; 32] = [ZERO_BYTE; 32];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckpointTarget {
+    pub ip: [u8; 4],
+    pub port: u16,
+    pub pin: Option<[u8; 32]>,
+}
+
+/// Records the active TLS checkpoint server target (set on `fetchtls` / `savetls` success).
+pub fn set_checkpoint_target(ip: [u8; 4], port: u16, pin: Option<[u8; 32]>) {
+    if is_exam_submitted() || port == 0 {
+        return;
+    }
+    CHECKPOINT_TARGET_IP.store(u32::from_be_bytes(ip), Ordering::Release);
+    CHECKPOINT_TARGET_PORT.store(port, Ordering::Release);
+    match pin {
+        Some(p) => {
+            let mut i = 0usize;
+            while i < 32 {
+                CHECKPOINT_PIN[i].store(p[i], Ordering::Relaxed);
+                i += 1;
+            }
+            CHECKPOINT_HAS_PIN.store(true, Ordering::Release);
+        }
+        None => {
+            CHECKPOINT_HAS_PIN.store(false, Ordering::Release);
+        }
+    }
+    CHECKPOINT_TARGET_SET.store(true, Ordering::Release);
+}
+
+/// Returns the active TLS checkpoint target, or `None` if unset or exam already submitted.
+pub fn checkpoint_target() -> Option<CheckpointTarget> {
+    if !CHECKPOINT_TARGET_SET.load(Ordering::Acquire) || is_exam_submitted() {
+        return None;
+    }
+    let ip = CHECKPOINT_TARGET_IP.load(Ordering::Acquire).to_be_bytes();
+    let port = CHECKPOINT_TARGET_PORT.load(Ordering::Acquire);
+    if port == 0 {
+        return None;
+    }
+    let pin = if CHECKPOINT_HAS_PIN.load(Ordering::Acquire) {
+        let mut p = [0u8; 32];
+        let mut i = 0usize;
+        while i < 32 {
+            p[i] = CHECKPOINT_PIN[i].load(Ordering::Relaxed);
+            i += 1;
+        }
+        Some(p)
+    } else {
+        None
+    };
+    Some(CheckpointTarget { ip, port, pin })
+}
+
+/// Clears the active TLS checkpoint target (called on exam submit / reset).
+pub fn clear_checkpoint_target() {
+    CHECKPOINT_TARGET_SET.store(false, Ordering::Release);
+    CHECKPOINT_TARGET_IP.store(0, Ordering::Release);
+    CHECKPOINT_TARGET_PORT.store(8443, Ordering::Release);
+    CHECKPOINT_HAS_PIN.store(false, Ordering::Release);
+    let mut i = 0usize;
+    while i < 32 {
+        CHECKPOINT_PIN[i].store(0, Ordering::Relaxed);
+        i += 1;
+    }
+}
+
+pub fn is_answers_dirty() -> bool {
+    ANSWERS_DIRTY.load(Ordering::Acquire)
+}
+
+/// Records the tick of a checkpoint attempt without clearing `ANSWERS_DIRTY` (backs off on error).
+pub fn mark_checkpoint_attempt(now_ticks: u64) {
+    CHECKPOINT_LAST_TICK.store(now_ticks, Ordering::Release);
+}
+
+/// Clears `ANSWERS_DIRTY` and records the sync tick after a verified server checkpoint ACK.
+pub fn mark_checkpoint_synced(now_ticks: u64) {
+    ANSWERS_DIRTY.store(false, Ordering::Release);
+    CHECKPOINT_LAST_TICK.store(now_ticks, Ordering::Release);
+}
+
+/// Pure `#![no_std]` eligibility helper for periodic auto-checkpointing.
+pub const fn checkpoint_needed_raw(
+    dirty: bool,
+    submitted: bool,
+    has_target: bool,
+    now_ticks: u64,
+    last_ticks: u64,
+    interval_ticks: u64,
+) -> bool {
+    if !dirty || submitted || !has_target || interval_ticks == 0 {
+        return false;
+    }
+    now_ticks.saturating_sub(last_ticks) >= interval_ticks
+}
+
+/// Returns `true` when answers are dirty, exam is unsubmitted, a TLS checkpoint target
+/// is active, and at least `interval_ticks` have elapsed since the last attempt.
+pub fn checkpoint_tick_needed(now_ticks: u64, interval_ticks: u64) -> bool {
+    checkpoint_needed_raw(
+        ANSWERS_DIRTY.load(Ordering::Acquire),
+        EXAM_SUBMITTED.load(Ordering::Acquire),
+        CHECKPOINT_TARGET_SET.load(Ordering::Acquire),
+        now_ticks,
+        CHECKPOINT_LAST_TICK.load(Ordering::Acquire),
+        interval_ticks,
+    )
+}
+
+/// Side-effect-free unit self-test covering dirty flag, cooldown, submitted, and target guards.
+pub fn selftest_auto_checkpoint() -> bool {
+    let clean_skip = !checkpoint_needed_raw(false, false, true, 10_000, 0, AUTO_CHECKPOINT_INTERVAL_TICKS);
+    let sub_guard = !checkpoint_needed_raw(true, true, true, 10_000, 0, AUTO_CHECKPOINT_INTERVAL_TICKS);
+    let target_guard = !checkpoint_needed_raw(true, false, false, 10_000, 0, AUTO_CHECKPOINT_INTERVAL_TICKS);
+    let zero_iv = !checkpoint_needed_raw(true, false, true, 10_000, 0, 0);
+    let cooldown_wait = !checkpoint_needed_raw(true, false, true, 3_999, 1_000, AUTO_CHECKPOINT_INTERVAL_TICKS)
+        && !checkpoint_needed_raw(true, false, true, 500, 1_000, AUTO_CHECKPOINT_INTERVAL_TICKS);
+    let fires_exact = checkpoint_needed_raw(true, false, true, 4_000, 1_000, AUTO_CHECKPOINT_INTERVAL_TICKS);
+    let fires_after = checkpoint_needed_raw(true, false, true, 9_500, 1_000, AUTO_CHECKPOINT_INTERVAL_TICKS);
+    clean_skip && sub_guard && target_guard && zero_iv && cooldown_wait && fires_exact && fires_after
+}
+
 pub fn set_exam_duration_secs(secs: u32) {
     let clamped = secs.clamp(60, 43_200);
     ACTIVE_DURATION_SECS.store(clamped, Ordering::Release);
@@ -172,6 +305,9 @@ pub fn restore_all_answers(ans: &[u8]) -> usize {
             }
         }
         i += 1;
+    }
+    if n > 0 {
+        ANSWERS_DIRTY.store(false, Ordering::Release);
     }
     restored
 }
@@ -289,7 +425,25 @@ pub fn select_answer(choice: u8) -> bool {
     }
     let n = active_question_count();
     let idx = (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % n;
-    EXAM_ANS[idx].store(choice, Ordering::Release);
+    let prev = EXAM_ANS[idx].swap(choice, Ordering::AcqRel);
+    if prev != choice {
+        ANSWERS_DIRTY.store(true, Ordering::Release);
+    }
+    true
+}
+
+/// Clears the currently selected answer and marks `ANSWERS_DIRTY` if it changed.
+pub fn clear_answer() -> bool {
+    if EXAM_SUBMITTED.load(Ordering::Acquire) {
+        DENY_COUNT.fetch_add(1, Ordering::Relaxed);
+        return false;
+    }
+    let n = active_question_count();
+    let idx = (EXAM_Q_INDEX.load(Ordering::Relaxed) as usize) % n;
+    let prev = EXAM_ANS[idx].swap(0, Ordering::AcqRel);
+    if prev != 0 {
+        ANSWERS_DIRTY.store(true, Ordering::Release);
+    }
     true
 }
 
@@ -304,6 +458,8 @@ pub fn move_question(delta: isize) -> usize {
 /// Freezes candidate answers and returns a FIPS 180-4 SHA-256 receipt binding Vault state + answers.
 pub fn submit_exam(version: &str) -> [u8; 32] {
     EXAM_SUBMITTED.store(true, Ordering::Release);
+    ANSWERS_DIRTY.store(false, Ordering::Release);
+    clear_checkpoint_target();
     let st = status();
     let ex = exam_snapshot();
     let mut payload = [0u8; 128];

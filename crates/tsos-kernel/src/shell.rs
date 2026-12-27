@@ -11,7 +11,95 @@ use crate::usermode;
 use crate::vfs::Vfs;
 use crate::HEAP;
 
-fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8, last_rtc_sec: &mut u8) -> (u8, bool) {
+fn try_auto_checkpoint_tls(mem: &mut AdaptiveMemoryManager, hhdm_offset: u64) {
+    let now_ticks = timer::ticks();
+    crate::vault::mark_checkpoint_attempt(now_ticks);
+    let Some(tgt) = crate::vault::checkpoint_target() else {
+        return;
+    };
+    let mut serial = SerialPort;
+    if !crate::vault::allow_ip(tgt.ip) {
+        let _ = writeln!(serial, "[EXAM-AUTOCKPT] Blocked target {}.{}.{}.{}", tgt.ip[0], tgt.ip[1], tgt.ip[2], tgt.ip[3]);
+        return;
+    }
+    let Some(st) = crate::hal::x86_64::e1000::live_state() else {
+        return;
+    };
+    let mut path_buf = [0u8; 384];
+    let prefix = b"/checkpoint?ans=";
+    path_buf[..prefix.len()].copy_from_slice(prefix);
+    let mut ppos = prefix.len();
+    let mut all_ans = [0u8; 256];
+    let ans_n = crate::vault::copy_all_answers(&mut all_ans);
+    for &a in &all_ans[..ans_n] {
+        path_buf[ppos] = b'0' + (a.min(9));
+        ppos += 1;
+    }
+    let mut cid_buf = [0u8; crate::vault::CAND_ID_CAP];
+    let cid_n = crate::vault::get_candidate_id(&mut cid_buf).min(crate::vault::CAND_ID_CAP);
+    if cid_n > 0 {
+        let itag = b"&id=";
+        path_buf[ppos..ppos + itag.len()].copy_from_slice(itag);
+        ppos += itag.len();
+        path_buf[ppos..ppos + cid_n].copy_from_slice(&cid_buf[..cid_n]);
+        ppos += cid_n;
+    }
+    let path_str = core::str::from_utf8(&path_buf[..ppos]).unwrap_or("/checkpoint");
+    let c_rand = csprng_bytes32(b"TSOS-AUTOCKPT-CRAND");
+    let c_sec = csprng_bytes32(b"TSOS-AUTOCKPT-X25519");
+    let mut resp = [0u8; 1024];
+    match unsafe {
+        crate::hal::x86_64::e1000::https_get_live(
+            st.mmio_base,
+            st.mac,
+            st.gw_mac,
+            st.ip,
+            tgt.ip,
+            tgt.port,
+            "exam.local",
+            path_str,
+            &c_rand,
+            &c_sec,
+            &mut resp,
+            mem,
+            hhdm_offset,
+        )
+    } {
+        Ok(n) => {
+            if let Some(pin_expected) = tgt.pin {
+                let fp = crate::hal::x86_64::e1000::last_tls_leaf_sha256();
+                let mut diff = 0u8;
+                for i in 0..32 {
+                    diff |= fp[i] ^ pin_expected[i];
+                }
+                if diff != 0 {
+                    crate::vault::record_deny();
+                    let _ = writeln!(serial, "[VAULT-DENY] Auto-checkpoint TLS pin MISMATCH! Dirty flag retained.");
+                    return;
+                }
+            }
+            let text = core::str::from_utf8(&resp[..n]).unwrap_or("");
+            if text.contains("CHECKPOINT_OK") {
+                crate::vault::mark_checkpoint_synced(now_ticks);
+                let body_line = text.lines().last().unwrap_or("");
+                let _ = writeln!(serial, "[EXAM-AUTOCKPT] OK ({} B) | {}", n, body_line);
+            } else {
+                let _ = writeln!(serial, "[EXAM-AUTOCKPT] Unexpected reply ({} B); dirty retained", n);
+            }
+        }
+        Err(e) => {
+            let _ = writeln!(serial, "[EXAM-AUTOCKPT] ERR: {} (dirty retained, will retry)", e);
+        }
+    }
+}
+
+fn read_input_byte(
+    fb: &mut Option<&mut FbConsole>,
+    last_rtc_min: &mut u8,
+    last_rtc_sec: &mut u8,
+    mem: &mut AdaptiveMemoryManager,
+    hhdm_offset: u64,
+) -> (u8, bool) {
     loop {
         if let Some(b) = SerialPort::try_read_byte() {
             return (b, true);
@@ -70,9 +158,12 @@ fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8, last_
             }
         }
         let now_dt = rtc::now_utc();
+        let sec_changed = now_dt.second != *last_rtc_sec;
+        if sec_changed {
+            *last_rtc_sec = now_dt.second;
+        }
         if crate::vault::is_kiosk_active() && !crate::vault::exam_snapshot().submitted {
-            if now_dt.second != *last_rtc_sec {
-                *last_rtc_sec = now_dt.second;
+            if sec_changed {
                 let now_sod = (now_dt.hour as u32) * 3600 + (now_dt.minute as u32) * 60 + (now_dt.second as u32);
                 if crate::vault::remaining_secs(now_sod) == 0 {
                     let _ = crate::vault::submit_exam(tsos_identity::VERSION);
@@ -92,6 +183,9 @@ fn read_input_byte(fb: &mut Option<&mut FbConsole>, last_rtc_min: &mut u8, last_
                     let _ = f.redraw_desktop();
                 }
             }
+        }
+        if sec_changed && crate::vault::checkpoint_tick_needed(timer::ticks(), crate::vault::AUTO_CHECKPOINT_INTERVAL_TICKS) {
+            try_auto_checkpoint_tls(mem, hhdm_offset);
         }
         core::hint::spin_loop();
     }
@@ -182,7 +276,7 @@ pub fn run_shell(
         let mut len: usize = 0;
 
         loop {
-            let (b, from_serial) = read_input_byte(&mut fb, &mut last_rtc_min, &mut last_rtc_sec);
+            let (b, from_serial) = read_input_byte(&mut fb, &mut last_rtc_min, &mut last_rtc_sec, mem, profile.hhdm_offset);
             if !from_serial && crate::vault::is_kiosk_active() {
                 let changed = match b {
                     b'1' | b'a' | b'A' => { crate::desktop::set_submit_armed(false); crate::vault::select_answer(1) }
@@ -1389,6 +1483,15 @@ pub fn run_shell(
                     let p_st = if crate::vault::is_paper_loaded() { "LOADED" } else { "NONE" };
                     let sub_s = if ex.submitted { "YES" } else { "NO" };
                     let _ = writeln!(serial, "[VAULT-AUDIT] ID={} | ID_LOCK={} | PAPER={} | SUBMITTED={}", id_s, id_lk, p_st, sub_s);
+                    let ckpt_state = if crate::vault::checkpoint_target().is_none() {
+                        "OFF"
+                    } else if crate::vault::is_answers_dirty() {
+                        "DIRTY"
+                    } else {
+                        "SYNCED"
+                    };
+                    let ckpt_st = if crate::vault::selftest_auto_checkpoint() { "PASS" } else { "FAIL" };
+                    let _ = writeln!(serial, "[VAULT-CKPT] AUTO={} | AUTOCKPT_ST={}", ckpt_state, ckpt_st);
                 } else if arg == "receipt" {
                     let dig = crate::vault::session_receipt(VERSION);
                     let mut hex = [0u8; 64];
@@ -1455,6 +1558,13 @@ pub fn run_shell(
                         let _ = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                     } else {
                         let _ = writeln!(serial, "[EXAM] Answer rejected (submitted or invalid; use A/B/C/D)");
+                    }
+                } else if arg == "clear" {
+                    if crate::vault::clear_answer() {
+                        let ex = crate::vault::exam_snapshot();
+                        let _ = writeln!(serial, "[EXAM] Q{} cleared", ex.q_idx + 1);
+                    } else {
+                        let _ = writeln!(serial, "[EXAM] Clear rejected (already submitted)");
                     }
                 } else if arg == "next" {
                     let q = crate::vault::move_question(1);
@@ -1586,6 +1696,9 @@ pub fn run_shell(
                                     }
                                 }
                                 let (dig, stored_n) = crate::vault::store_fetched_paper(&resp[..n]);
+                                let pin_opt = if has_pin { Some(pin_expected) } else { None };
+                                crate::vault::set_checkpoint_target(target, port, pin_opt);
+                                crate::vault::mark_checkpoint_attempt(timer::ticks());
                                 let mut bhex = [0u8; 16];
                                 let bhs = if crate::vault::live_paper_hash_prefix(&mut bhex) {
                                     core::str::from_utf8(&bhex).unwrap_or("err")
@@ -1782,6 +1895,11 @@ pub fn run_shell(
                                 }
                                 let text = core::str::from_utf8(&resp[..n]).unwrap_or("");
                                 let body_line = text.lines().last().unwrap_or("");
+                                let pin_opt = if has_pin { Some(pin_expected) } else { None };
+                                crate::vault::set_checkpoint_target(target, port, pin_opt);
+                                if text.contains("CHECKPOINT_OK") {
+                                    crate::vault::mark_checkpoint_synced(timer::ticks());
+                                }
                                 let _ = writeln!(serial, "[EXAM-SAVE-TLS] OK ({} B) | {}", n, body_line);
                             }
                             Err(e) => { let _ = writeln!(serial, "[EXAM-SAVE-TLS] ERR: {}", e); }
