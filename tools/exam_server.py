@@ -16,6 +16,7 @@ import json
 import time
 import os
 import re
+import secrets
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -27,6 +28,9 @@ from urllib.parse import parse_qs, urlparse
 HOST = "0.0.0.0"
 PORT = 8080
 LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "exam_submissions.jsonl")
+GENESIS_RECEIPT_HASH = "0" * 64
+RECEIPT_LOG_FILE = os.environ.get("TSOS_RECEIPT_LOG", "/tmp/tsos_receipts.jsonl")
+RECEIPT_KEY = os.environ.get("TSOS_RECEIPT_KEY") or None
 
 LIVE_PAPER = (
     "Q1: Which CPU ring runs the Traksha OS kernel?\n"
@@ -226,6 +230,67 @@ def append_submission(record: dict):
         f.write(json.dumps(record) + "\n")
 
 
+def canonical_receipt_json(payload: dict) -> bytes:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+def _ensure_receipt_key() -> str:
+    global RECEIPT_KEY
+    if not RECEIPT_KEY:
+        RECEIPT_KEY = secrets.token_hex(32)
+        print(f"[RECEIPT] Generated ephemeral TSOS_RECEIPT_KEY={RECEIPT_KEY}", flush=True)
+    return RECEIPT_KEY
+
+
+def append_receipt(record: dict) -> dict:
+    """Atomically append a hash-chained, HMAC-SHA256-signed audit receipt to TSOS_RECEIPT_LOG."""
+    log_path = RECEIPT_LOG_FILE
+    parent = os.path.dirname(os.path.abspath(log_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    existing_raw = b""
+    prev_hash = GENESIS_RECEIPT_HASH
+    next_seq = 1
+    if os.path.exists(log_path):
+        with open(log_path, "rb") as rf:
+            existing_raw = rf.read()
+        non_empty = [ln.strip() for ln in existing_raw.splitlines() if ln.strip()]
+        if non_empty:
+            last_rec = json.loads(non_empty[-1].decode("utf-8"))
+            prev_hash = str(last_rec.get("entry_hash", GENESIS_RECEIPT_HASH))
+            next_seq = int(last_rec.get("seq", len(non_empty))) + 1
+    payload = {
+        "seq": next_seq,
+        "ts": record.get("ts", ""),
+        "id": record.get("id", "UNKNOWN"),
+        "ans": record.get("ans", ""),
+        "score": record.get("score", ""),
+        "paper": record.get("paper", ""),
+        "sha256": record.get("sha256", ""),
+        "denies": str(record.get("denies", "0")),
+        "prev_hash": prev_hash,
+    }
+    canon = canonical_receipt_json(payload)
+    entry_hash = hashlib.sha256(canon).hexdigest()
+    key = _ensure_receipt_key()
+    entry_hmac = hmac.new(key.encode("utf-8"), canon, hashlib.sha256).hexdigest()
+    entry = dict(payload)
+    entry["entry_hash"] = entry_hash
+    entry["hmac"] = entry_hmac
+    new_line = (json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode("utf-8")
+    tmp_path = log_path + ".tmp"
+    with open(tmp_path, "wb") as wf:
+        if existing_raw:
+            wf.write(existing_raw)
+            if not existing_raw.endswith(b"\n"):
+                wf.write(b"\n")
+        wf.write(new_line)
+        wf.flush()
+        os.fsync(wf.fileno())
+    os.replace(tmp_path, log_path)
+    return entry
+
+
 class ExamHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -255,7 +320,9 @@ class ExamHandler(BaseHTTPRequestHandler):
         }
         record["sig"] = sign_record(record)
         append_submission(record)
+        receipt = append_receipt(record)
         print(f"[EXAM-SUBMIT] {json.dumps(record)}", flush=True)
+        print(f"[EXAM-RECEIPT] seq={receipt['seq']} id={receipt['id']} entry_hash={receipt['entry_hash'][:16]}", flush=True)
         self._send(200, f"ACCEPTED_LIVE sig={record['sig']}\n".encode("utf-8"))
 
     def do_GET(self):
@@ -435,6 +502,12 @@ if __name__ == "__main__":
                 SEALED_ANSWER_MAP = json.load(akf).get("answers", {})
     load_existing_submissions()
     SIGNING_SECRET = args.secret
+    if os.environ.get("TSOS_RECEIPT_KEY"):
+        RECEIPT_KEY = os.environ["TSOS_RECEIPT_KEY"]
+        print(f"[RECEIPT] Audit receipt log={RECEIPT_LOG_FILE} (key loaded from TSOS_RECEIPT_KEY)", flush=True)
+    else:
+        _ensure_receipt_key()
+        print(f"[RECEIPT] Audit receipt log={RECEIPT_LOG_FILE}", flush=True)
     httpd = HTTPServer((HOST, PORT), ExamHandler)
     scheme = "http"
     if args.tls_cert and args.tls_key:
