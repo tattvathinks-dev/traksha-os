@@ -153,11 +153,11 @@ pub extern "C" fn _start() -> ! {
     }
 
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "Traksha OS v{}  |  Architecture: x86_64", VERSION);
-        let _ = writeln!(f, "Boot Profile : {}", profile.boot_mode.as_str());
-        let _ = writeln!(f, "System Devices Detected : {}", pci_count);
+        let _ = writeln!(f, "VERSION : {} - ARCH: X86_64", VERSION);
+        let _ = writeln!(f, "POLICY  : {}", profile.boot_mode.as_str());
+        let _ = writeln!(f, "PCI BUS : {} DEVICES DETECTED", pci_count);
         let _ = writeln!(f, "");
-        let _ = writeln!(f, "Hardware Inventory");
+        let _ = writeln!(f, "=== AUTO-BOOT HARDWARE MAP (NO KEYBOARD NEEDED) ===");
         for d in pci_devs {
             let tag = match (d.class_id, d.subclass_id) {
                 (0x01, 0x08) => "NVME SSD",
@@ -181,7 +181,7 @@ pub extern "C" fn _start() -> ! {
             );
         }
         let _ = writeln!(f, "");
-        let _ = writeln!(f, "Device Verification (Read-Only)");
+        let _ = writeln!(f, "=== LIVE MMIO PROBES (READ-ONLY) ===");
         for d in pci_devs {
             if d.class_id == 0x01 && d.subclass_id == 0x08 {
                 let bar = d.read_bar64(0);
@@ -241,15 +241,15 @@ pub extern "C" fn _start() -> ! {
             if tsos_vm::sha256::verify_bytes(bytes, expected) { tsvm_ok += 1; }
         }
         let _ = writeln!(f, "");
-        let _ = writeln!(f, "Integrity Check: SHA-256 {}  |  Runtime {}/3  |  Status: {}",
-            if nist_ok { "Verified" } else { "Pending" },
+        let _ = writeln!(f, "[CERT] SHA-256={}  TSVM={}/3  STATUS={}",
+            if nist_ok { "PASS" } else { "FAIL" },
             tsvm_ok,
-            if nist_ok && tsvm_ok == 3 { "Ready" } else { "Review" }
+            if nist_ok && tsvm_ok == 3 { "READY" } else { "CHECK" }
         );
-        let _ = writeln!(f, "Initialization Complete - Developed by Tattvashila Labs");
+        let _ = writeln!(f, "=== END REPORT (HOLD POWER 5S TO RETURN TO WINDOWS) ===");
         if let Some(ref dev) = nic {
             let m = dev.mac;
-            let _ = writeln!(f, "Network Online : 10.0.2.15 (MAC {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X})", m[0], m[1], m[2], m[3], m[4], m[5]);
+            let _ = writeln!(f, "NET UP  : 10.0.2.15 (MAC {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X})", m[0], m[1], m[2], m[3], m[4], m[5]);
         }
         let mut nvme_c = 0usize;
         let mut xhci_c = 0usize;

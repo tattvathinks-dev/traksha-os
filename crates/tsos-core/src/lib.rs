@@ -173,7 +173,7 @@ where
 
         match cmd {
             "help" => {
-                let _ = writeln!(w, "Commands: sysinfo | mode | arch | apps | run <calc|adapt|sysinfo> | selftest | about | clear | halt");
+                let _ = writeln!(w, "Commands: sysinfo | mode | arch | apps | run <calc|adapt|sysinfo> | about | clear | halt");
             }
             "sysinfo" => {
                 let _ = writeln!(w, "Identity : {}", ATTRIBUTION_BANNER);
