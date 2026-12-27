@@ -54,9 +54,9 @@ This document captures the non-negotiable engineering rules and the post-`v34.12
 - **Spatial Row × Seat `:8095` map:** Live proctor seat-grid view (`tools/proctor_dashboard.py`, configurable `--cols`, default `8`) with `All`/`Active`/`Stale`/`Submitted` filter pills and `--pubkey` Ed25519 / HMAC / `TAMPER_ALERT` receipt integrity badges.
 - **Calm LAN-drop banner:** Non-panicking transient connectivity banner instructing candidates that answers remain safe during brief link interruptions. *(Queued)*
 - **`ERR-NIC-04` boot codes:** Clear, structured diagnostic codes on boot/network failures (e.g., unsupported or missing NIC) for fast floor triage. *(Queued)*
-- **Human fingerprint words:** Pronounceable word-list encoding of TLS leaf certificate / receipt fingerprints for rapid visual verification by proctors. *(Queued)*
+- **Human fingerprint words:** Implemented in `tools/authoring_portal.py` (`fingerprint_words()`, phone-friendly `word-place-NN-nature` badges alongside SHA-256 / `.tsospkg` hex tags).
 - **Optional Daylight Lab light toggle:** High-contrast light theme option for bright exam halls alongside the default vibrant dark-accented palette. *(Queued)*
-- **Status:** `v34.15.0` implemented for `:8095` Proctor Fleet Monitor (`tools/proctor_dashboard.py` + `tools/proctor_dashboard_selftest.py`); run selftest on WSL2 to verify and tag. Remaining Exam Vault kernel/client UX items queued.
+- **Status:** `v34.15.0` DONE (`31b033a`). `v34.16.0` host-side toolchain polish implemented (`tools/authoring_portal.py` human fingerprint words + `tools/exam_hall_demo.sh` / `tools/exam_hall_demo_selftest.sh` Ed25519 auto-wiring); run selftests on WSL2 to verify, tag, and push. Remaining Exam Vault kernel/client UX items queued.
 
 ### 5. Stage 2 Pivot — Non-ATM Kiosk & Thin-Client Fleet
 - Expand beyond Exam Vault into adjacent high-integrity, read-only institutional endpoints (explicitly **not** cash-dispensing ATMs):

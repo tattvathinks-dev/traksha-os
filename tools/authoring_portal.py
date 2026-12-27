@@ -23,6 +23,46 @@ SEAL_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tsos_pap
 os.makedirs(OUT_DIR, exist_ok=True)
 DRAFTS = {}
 
+_FP_ADJ = (
+    "amber", "azure", "birch", "bright", "calm", "cedar", "clear", "cobalt",
+    "coral", "crisp", "dawn", "dusk", "fern", "flint", "gold", "indigo",
+    "jade", "linen", "maple", "mint", "mist", "opal", "pearl", "pine",
+    "quiet", "sage", "silver", "solar", "teal", "umber", "vivid", "warm",
+)
+_FP_PLACE = (
+    "arch", "basin", "bay", "bridge", "brook", "canyon", "cliff", "coast",
+    "cove", "creek", "crest", "delta", "dune", "field", "fjord", "ford",
+    "glen", "harbor", "hill", "island", "lake", "meadow", "pass", "peak",
+    "plain", "pond", "ridge", "river", "shore", "slope", "trail", "valley",
+)
+_FP_NATURE = (
+    "acorn", "alder", "ash", "bamboo", "bloom", "breeze", "cloud", "clover",
+    "crane", "cypress", "ember", "falcon", "feather", "finch", "frost", "grain",
+    "heron", "iris", "jasmine", "larch", "laurel", "lotus", "moss", "olive",
+    "orchid", "pebble", "petal", "reed", "robin", "spruce", "stone", "willow",
+)
+
+
+def fingerprint_words(hex_digest: str) -> str:
+    """Map the first 4 bytes of a hex digest/tag to 4 memorable phone-friendly tokens.
+
+    Example output: 'amber-river-72-lotus'. Returns '' if fewer than 8 hex chars.
+    """
+    cleaned = str(hex_digest or "").strip().lower()
+    if cleaned.startswith("0x"):
+        cleaned = cleaned[2:]
+    if len(cleaned) < 8:
+        return ""
+    try:
+        raw = bytes.fromhex(cleaned[:8])
+    except ValueError:
+        return ""
+    w0 = _FP_ADJ[raw[0] % len(_FP_ADJ)]
+    w1 = _FP_PLACE[raw[1] % len(_FP_PLACE)]
+    n2 = f"{raw[2] % 100:02d}"
+    w3 = _FP_NATURE[raw[3] % len(_FP_NATURE)]
+    return f"{w0}-{w1}-{n2}-{w3}"
+
 
 def log_audit(event: str, **fields):
     rec = {"ts": int(time.time()), "event": event, **fields}
@@ -51,6 +91,7 @@ def validate_bank(raw_bytes: bytes):
         "duration_secs": dur,
         "subjects": subjects,
         "sha256": sha,
+        "fingerprint_words": fingerprint_words(sha),
     }
 
 
@@ -60,6 +101,11 @@ def render_page(msg_html: str = "", body_extra: str = "") -> bytes:
         status = d["status"]
         badge_col = "#047857" if status == "SEALED" else ("#1d4ed8" if status == "APPROVED" else "#b45309")
         subj_str = ", ".join(f"{k}: {v}" for k, v in d["meta"]["subjects"].items())
+        draft_words = d["meta"].get("fingerprint_words") or fingerprint_words(d["meta"].get("sha256", ""))
+        fp_pill = (
+            f'<br><span class="fp-pill">{html.escape(draft_words)}</span>'
+            if draft_words else ""
+        )
         actions = ""
         if status == "DRAFT":
             actions = f'''
@@ -75,10 +121,13 @@ def render_page(msg_html: str = "", body_extra: str = "") -> bytes:
               <button type="submit" style="background:#047857;color:#fff;border:0;padding:6px 14px;border-radius:6px;cursor:pointer;font-weight:600">1-Click Seal .tsospkg</button>
             </form>'''
         else:
-            actions = f'<span style="font-family:monospace;font-size:12px;color:#065f46">tag={html.escape(d.get("tag",""))}</span>'
+            tag_val = d.get("tag", "")
+            tag_words = d.get("tag_words") or fingerprint_words(tag_val)
+            tw_html = f'<br><span class="fp-pill">{html.escape(tag_words)}</span>' if tag_words else ""
+            actions = f'<span style="font-family:monospace;font-size:12px;color:#065f46">tag={html.escape(tag_val)}</span>{tw_html}'
         rows.append(f"""
         <tr>
-          <td style="font-family:monospace">{html.escape(did)}</td>
+          <td style="font-family:monospace">{html.escape(did)}{fp_pill}</td>
           <td><b>{d['meta']['count']} Q</b><br><span style="font-size:12px;color:#475569">{html.escape(subj_str)}</span></td>
           <td>{d['meta']['duration_secs']//60} min</td>
           <td><span style="background:{badge_col};color:#fff;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600">{html.escape(status)}</span></td>
@@ -102,6 +151,7 @@ def render_page(msg_html: str = "", body_extra: str = "") -> bytes:
   textarea {{ width:100%; height:140px; font-family:monospace; font-size:12px; padding:10px; border:1px solid #cbd5e1; border-radius:8px; box-sizing:border-box; }}
   .btn {{ background:#047857; color:#fff; border:0; padding:10px 18px; border-radius:8px; font-weight:600; cursor:pointer; }}
   .pill {{ background:#064e3b; color:#6ee7b7; padding:4px 10px; border-radius:6px; font-size:12px; font-weight:600; }}
+  .fp-pill {{ display:inline-block; margin-top:3px; background:#e6fffa; color:#0f766e; border:1px solid #14C3B8; padding:1px 7px; border-radius:999px; font-family:ui-monospace,SFMono-Regular,monospace; font-size:11px; font-weight:600; }}
 </style></head>
 <body>
 <header>
@@ -171,8 +221,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with open(saved, "wb") as f:
                     f.write(raw)
                 DRAFTS[did] = {"maker": maker, "status": "DRAFT", "path": saved, "meta": meta}
-                log_audit("DRAFT_CREATED", draft_id=did, maker=maker, count=meta["count"], sha256=meta["sha256"])
-                msg = f'<div class="card" style="border-color:#047857;background:#ecfdf5">Draft <b>{did}</b> validated: {meta["count"]} Q, SHA256={meta["sha256"][:16]}...</div>'
+                log_audit("DRAFT_CREATED", draft_id=did, maker=maker, count=meta["count"], sha256=meta["sha256"], fp_words=meta["fingerprint_words"])
+                msg = (
+                    f'<div class="card" style="border-color:#047857;background:#ecfdf5">'
+                    f'Draft <b>{html.escape(did)}</b> validated: {meta["count"]} Q, '
+                    f'SHA256=<code>{html.escape(meta["sha256"][:16])}...</code> '
+                    f'<span class="fp-pill">{html.escape(meta["fingerprint_words"])}</span>'
+                    f'</div>'
+                )
                 self._send(200, render_page(msg))
             except Exception as e:
                 msg = f'<div class="card" style="border-color:#b91c1c;background:#fef2f2">Validation error: {html.escape(str(e))}</div>'
@@ -192,8 +248,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             d["checker"] = checker
             d["status"] = "APPROVED"
-            log_audit("DRAFT_APPROVED", draft_id=did, maker=d["maker"], checker=checker)
-            self._send(200, render_page(f'<div class="card" style="border-color:#1d4ed8;background:#eff6ff">Draft <b>{html.escape(did)}</b> approved by <b>{html.escape(checker)}</b>. Ready to seal.</div>'))
+            draft_words = d["meta"].get("fingerprint_words") or fingerprint_words(d["meta"].get("sha256", ""))
+            log_audit("DRAFT_APPROVED", draft_id=did, maker=d["maker"], checker=checker, fp_words=draft_words)
+            self._send(200, render_page(f'<div class="card" style="border-color:#1d4ed8;background:#eff6ff">Draft <b>{html.escape(did)}</b> approved by <b>{html.escape(checker)}</b> (<span class="fp-pill">{html.escape(draft_words)}</span>). Ready to seal.</div>'))
             return
 
         if self.path == "/seal":
@@ -215,7 +272,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             info = json.loads(res.stdout)
             d["status"] = "SEALED"
             d["tag"] = info.get("tag", "")
-            log_audit("PACKAGE_SEALED", draft_id=did, pkg=out_pkg, tag=d["tag"], questions=info.get("questions"))
+            d["tag_words"] = fingerprint_words(d["tag"])
+            log_audit("PACKAGE_SEALED", draft_id=did, pkg=out_pkg, tag=d["tag"], fp_words=d["tag_words"], questions=info.get("questions"))
             cmd = (
                 f'python3 tools/exam_server.py --port 8443 --tls-cert /tmp/tsos_exam_cert.pem '
                 f'--tls-key /tmp/tsos_exam_key.pem --sealed-pkg {out_pkg} '
@@ -225,6 +283,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f'<div class="card" style="border-color:#047857;background:#ecfdf5">'
                 f'<h3 style="margin-top:0;color:#065f46">Sealed Package Ready ({html.escape(did)})</h3>'
                 f'<p><b>Package:</b> <code>{html.escape(out_pkg)}</code> (tag=<code>{html.escape(d["tag"])}</code>)<br>'
+                f'<b>Phone Verification Words:</b> <span class="fp-pill">{html.escape(d["tag_words"])}</span><br>'
                 f'<b>Server-Only Key File (chmod 600):</b> <code>{html.escape(key_file)}</code><br>'
                 f'<b>Answer Key (DO NOT copy to exam PCs):</b> <code>{html.escape(info.get("answer_key",""))}</code></p>'
                 f'<pre style="background:#0f172a;color:#34d399;padding:12px;border-radius:8px;overflow-x:auto">{html.escape(cmd)}</pre></div>'
