@@ -21,6 +21,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import parametric_exam
+import tsos_ed25519
 import tsos_paper_seal
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -31,6 +32,8 @@ LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "exam_submis
 GENESIS_RECEIPT_HASH = "0" * 64
 RECEIPT_LOG_FILE = os.environ.get("TSOS_RECEIPT_LOG", "/tmp/tsos_receipts.jsonl")
 RECEIPT_KEY = os.environ.get("TSOS_RECEIPT_KEY") or None
+RECEIPT_ED25519_PRIV_SEED = None
+RECEIPT_ED25519_PUB_BYTES = None
 
 LIVE_PAPER = (
     "Q1: Which CPU ring runs the Traksha OS kernel?\n"
@@ -242,8 +245,27 @@ def _ensure_receipt_key() -> str:
     return RECEIPT_KEY
 
 
+def configure_ed25519_from_env():
+    """Load optional Ed25519 signing key from TSOS_RECEIPT_ED25519_PRIV_KEY path.
+
+    Returns the 16-hex public-key fingerprint if enabled, else None.
+    Never prints or logs private key material.
+    """
+    global RECEIPT_ED25519_PRIV_SEED, RECEIPT_ED25519_PUB_BYTES
+    key_path = os.environ.get("TSOS_RECEIPT_ED25519_PRIV_KEY") or ""
+    if not key_path:
+        RECEIPT_ED25519_PRIV_SEED = None
+        RECEIPT_ED25519_PUB_BYTES = None
+        return None
+    seed = tsos_ed25519.load_private_key_file(key_path)
+    pub = tsos_ed25519.public_key_from_seed(seed)
+    RECEIPT_ED25519_PRIV_SEED = seed
+    RECEIPT_ED25519_PUB_BYTES = pub
+    return tsos_ed25519.pubkey_fingerprint(pub)
+
+
 def append_receipt(record: dict) -> dict:
-    """Atomically append a hash-chained, HMAC-SHA256-signed audit receipt to TSOS_RECEIPT_LOG."""
+    """Atomically append a hash-chained audit receipt (HMAC-SHA256 and/or Ed25519) to TSOS_RECEIPT_LOG."""
     log_path = RECEIPT_LOG_FILE
     parent = os.path.dirname(os.path.abspath(log_path))
     if parent:
@@ -272,11 +294,22 @@ def append_receipt(record: dict) -> dict:
     }
     canon = canonical_receipt_json(payload)
     entry_hash = hashlib.sha256(canon).hexdigest()
-    key = _ensure_receipt_key()
-    entry_hmac = hmac.new(key.encode("utf-8"), canon, hashlib.sha256).hexdigest()
+    ed_seed = RECEIPT_ED25519_PRIV_SEED
+    ed_pub = RECEIPT_ED25519_PUB_BYTES
+    if ed_seed is not None and ed_pub is None:
+        ed_pub = tsos_ed25519.public_key_from_seed(ed_seed)
+    if RECEIPT_KEY or ed_seed is None:
+        key = _ensure_receipt_key()
+        entry_hmac = hmac.new(key.encode("utf-8"), canon, hashlib.sha256).hexdigest()
+    else:
+        entry_hmac = ""
     entry = dict(payload)
     entry["entry_hash"] = entry_hash
     entry["hmac"] = entry_hmac
+    if ed_seed is not None and ed_pub is not None:
+        entry["sig_alg"] = "ed25519"
+        entry["ed25519_sig"] = tsos_ed25519.sign(ed_seed, canon).hex()
+        entry["ed25519_pub"] = tsos_ed25519.pubkey_fingerprint(ed_pub)
     new_line = (json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode("utf-8")
     tmp_path = log_path + ".tmp"
     with open(tmp_path, "wb") as wf:
@@ -502,10 +535,13 @@ if __name__ == "__main__":
                 SEALED_ANSWER_MAP = json.load(akf).get("answers", {})
     load_existing_submissions()
     SIGNING_SECRET = args.secret
+    ed_pub_fp = configure_ed25519_from_env()
+    if ed_pub_fp:
+        print(f"[RECEIPT] Ed25519 signing enabled (pub_fp={ed_pub_fp}, log={RECEIPT_LOG_FILE})", flush=True)
     if os.environ.get("TSOS_RECEIPT_KEY"):
         RECEIPT_KEY = os.environ["TSOS_RECEIPT_KEY"]
         print(f"[RECEIPT] Audit receipt log={RECEIPT_LOG_FILE} (key loaded from TSOS_RECEIPT_KEY)", flush=True)
-    else:
+    elif not ed_pub_fp:
         _ensure_receipt_key()
         print(f"[RECEIPT] Audit receipt log={RECEIPT_LOG_FILE}", flush=True)
     httpd = HTTPServer((HOST, PORT), ExamHandler)

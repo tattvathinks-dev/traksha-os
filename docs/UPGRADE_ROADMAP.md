@@ -34,7 +34,7 @@ This document captures the non-negotiable engineering rules and the post-`v34.12
 - **Deliverables:**
   - `tools/hw_survey.sh` — strictly read-only host hardware survey (`bash -euo pipefail`, `--out <path>`, `--selftest`) collecting architecture, UEFI vs Legacy BIOS mode, Secure Boot state, Ethernet/Network PCI IDs (`lspci -nn` with `/sys/class/net` fallback, flagging non-`e1000` NICs), storage controllers, RAM, and display/`fb0` details.
   - `tools/pxe/PXE_BOOT_GUIDE.md` — add **Pre-Pilot Hardware Survey**, **UEFI Secure Boot BIOS-Prep SOP** (Dell `F2`/`F12`, HP `F10`/`F9`, Lenovo `F1`/`F12`, Acer `F2`/`F12`, plus multi-VLAN PXE relay note), and exact wording clarifying **atomic server-side disk store via pinned TLS 1.3** and `dnsmasq` as **external host-side provisioning**.
-- **Status:** In progress / implemented in `v34.13.0` (script execution / `chmod +x` verification required on a host shell if sandboxed).
+- **Status:** DONE (`2f1626e`).
 
 ### 2. Real Lab NIC Drivers
 - Add native `#![no_std]` zero-GPL kernel NIC drivers targeting real Indian/global exam-lab desktops:
@@ -42,9 +42,11 @@ This document captures the non-negotiable engineering rules and the post-`v34.12
   - **`e1000e`** — Intel I219-V / I217 / I218 PCIe Gigabit Ethernet family (e.g., Dell/HP/Lenovo OptiPlex, EliteDesk, ThinkCentre).
 - Maintain `x86_64` / `aarch64` / `riscv64` compile parity and gate rollout using `tools/hw_survey.sh` reports from target pilot labs.
 
-### 3. Ed25519 Upgrade for Audit Receipts
-- Upgrade audit receipt signing and offline verification across `tools/exam_server.py` and `tools/verify_receipt.py` from optional symmetric HMAC-SHA256 to asymmetric **Ed25519** signatures (while preserving SHA-256 hash-chain continuity across `seq` / `prev_hash` / `entry_hash`).
-- Enables independent third-party verification using only the proctor server's published public key (zero shared-secret exposure).
+### 3. `v34.14.0` — Ed25519 Upgrade for Audit Receipts
+- Upgrade audit receipt signing and offline verification across `tools/exam_server.py` and `tools/verify_receipt.py` from optional symmetric HMAC-SHA256 to asymmetric **Ed25519** signatures (while preserving SHA-256 hash-chain continuity across `seq` / `prev_hash` / `entry_hash` and 100% HMAC-SHA256 backward compatibility).
+- Pure-Python stdlib RFC 8032 helper (`tools/tsos_ed25519.py`) supports PKCS#8/SPKI PEM and 64-hex/raw 32-byte keys with zero new dependencies and zero GPL code.
+- Enables independent third-party verification using only the proctor server's published public key (`--pubkey <path>`), with zero shared-secret exposure.
+- **Status:** Implemented (`v34.14.0`; run `python3 tools/verify_receipt_selftest.py` on WSL2 to verify and tag).
 
 ### 4. Exam Vault UX Polish
 - **Glyph + color palette:** Accessible dual-encoded status indicators (never color-only), anchored by Traksha Teal (`#14C3B8`).
