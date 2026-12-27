@@ -386,36 +386,36 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
 
-    let clk_x = (cw as isize) - clkw - 32;
+    let clk_x = (cw as isize) - clkw - 48;
     fill_round_rect_aa(&mut bar, clk_x - 10, 5, clkw + 20, 24, 6, theme::BG_ELEVATED, 255);
     font::draw_text(&mut bar, clk_x, 8, clk_str, theme::TEXT_PRIMARY);
 
     if !crate::vault::is_kiosk_active() {
-    let rx_bar = clk_x - rw - 24;
+    let rx_bar = clk_x - rw - 32;
     font::draw_text(&mut bar, rx_bar, 8, status_right, theme::TEXT_SECONDARY);
 
-    let nx_bar = rx_bar - nw - 22;
+    let nx_bar = rx_bar - nw - 32;
     fill_round_rect_aa(&mut bar, nx_bar - 8, 6, nw + 16, 22, 6, if s.nvme_id_ok { theme::STATUS_OK_BG } else { theme::BG_ELEVATED }, 255);
     font::draw_text(&mut bar, nx_bar, 8, nv_txt, if s.nvme_id_ok { theme::STATUS_OK_FG } else { theme::TEXT_MUTED });
 
     let net_up = crate::wm::net_online();
     let net_txt = if net_up { "NET OK" } else { "NET --" };
     let net_w = font::measure_text(net_txt) as isize;
-    let net_x = nx_bar - net_w - 25;
+    let net_x = nx_bar - net_w - 34;
     fill_round_rect_aa(&mut bar, net_x - 8, 6, net_w + 16, 22, 6, if net_up { theme::STATUS_OK_BG } else { theme::BG_ELEVATED }, 255);
     font::draw_text(&mut bar, net_x, 8, net_txt, if net_up { theme::STATUS_OK_FG } else { theme::TEXT_MUTED });
 
     let v_locked = crate::vault::is_locked();
     let v_txt = if v_locked { "VAULT LOCK" } else { "VAULT OPEN" };
     let v_w = font::measure_text(v_txt) as isize;
-    let v_x = net_x - v_w - 25;
+    let v_x = net_x - v_w - 34;
     fill_round_rect_aa(&mut bar, v_x - 8, 6, v_w + 16, 22, 6, if v_locked { theme::STATUS_WARN_BG } else { theme::BG_ELEVATED }, 255);
     font::draw_text(&mut bar, v_x, 8, v_txt, if v_locked { theme::STATUS_WARN_FG } else { theme::TEXT_MUTED });
 
     let ro_on = crate::hal::STORAGE_READ_ONLY_ENFORCED;
     let ro_txt = if ro_on { "RO=ON" } else { "RO=OFF" };
     let ro_w = font::measure_text(ro_txt) as isize;
-    let ro_x = v_x - ro_w - 25;
+    let ro_x = v_x - ro_w - 34;
     fill_round_rect_aa(&mut bar, ro_x - 8, 6, ro_w + 16, 22, 6, if ro_on { theme::STATUS_OK_BG } else { theme::STATUS_ERR_BG }, 255);
     font::draw_text(&mut bar, ro_x, 8, ro_txt, if ro_on { theme::STATUS_OK_FG } else { theme::STATUS_ERR_FG });
     }
@@ -1066,12 +1066,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, mx + 1, my + 1, mw - 2, 50, 10, theme::BG_CHROME, 255);
                 fill_round_rect_aa(&mut srf, mx + 1, my + 36, mw - 2, 15, 0, theme::BG_CHROME, 255);
                 fill_round_rect_aa(&mut srf, mx + 1, my + 50, mw - 2, 1, 0, theme::BORDER_SUBTLE, 255);
-                fill_circle_aa(&mut srf, mx + 24, my + 26, 4, theme::ACCENT_TEAL, 255);
+                fill_circle_aa(&mut srf, mx + 24, my + 26, 4, theme::ACCENT_SOLID, 255);
                 font::draw_text(&mut srf, mx + 38, my + 18, "Pre-Exam Instructions", theme::TEXT_PRIMARY);
                 let vlbl = "Verified Session";
                 let vlw = (font::measure_text(vlbl) as isize) + 18;
-                fill_round_rect_aa(&mut srf, mx + mw - vlw - 20, my + 14, vlw, 24, 6, theme::STATUS_OK_BG, 255);
-                font::draw_text(&mut srf, mx + mw - vlw - 11, my + 19, vlbl, theme::STATUS_OK_FG);
+                fill_round_rect_aa(&mut srf, mx + mw - vlw - 20, my + 14, vlw, 24, 6, theme::BG_ELEVATED, 255);
+                font::draw_text(&mut srf, mx + mw - vlw - 11, my + 19, vlbl, theme::TEXT_SECONDARY);
 
                 // Dynamic KPI row: Questions / Duration / Marking
                 let kw = (mw - 72) / 3;
@@ -1088,12 +1088,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     let kx = mx + 24 + (i as isize) * (kw + 12);
                     fill_round_rect_aa(&mut srf, kx, ky, kw, 54, 8, theme::BORDER_SUBTLE, 255);
                     fill_round_rect_aa(&mut srf, kx + 1, ky + 1, kw - 2, 52, 7, theme::BG_ELEVATED, 255);
-                    fill_round_rect_aa(&mut srf, kx + 1, ky + 1, kw - 2, 3, 2, theme::ACCENT_TEAL, 255);
+                    fill_round_rect_aa(&mut srf, kx + 1, ky + 1, kw - 2, 2, 1, theme::BORDER_STRONG, 255);
                     let lw = font::measure_text(lbl) as isize;
                     let vw = font::measure_text(val) as isize;
-                    font::draw_text(&mut srf, kx + (kw - lw) / 2, ky + 11, lbl, theme::TEXT_SECONDARY);
-                    font::draw_text(&mut srf, kx + (kw - vw) / 2, ky + 30, val, theme::STATUS_OK_FG);
-                    font::draw_text(&mut srf, kx + (kw - vw) / 2 + 1, ky + 30, val, theme::STATUS_OK_FG);
+                    font::draw_text(&mut srf, kx + (kw - lw) / 2, ky + 11, lbl, theme::TEXT_MUTED);
+                    font::draw_text(&mut srf, kx + (kw - vw) / 2, ky + 30, val, theme::TEXT_PRIMARY);
+                    font::draw_text(&mut srf, kx + (kw - vw) / 2 + 1, ky + 30, val, theme::TEXT_PRIMARY);
                 }
 
                 // Tabulated Controls Guide (CONTROL | ACTION bordered grid)
@@ -1124,24 +1124,23 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     fill_round_rect_aa(&mut srf, tx0 + 1, ry, tw - 2, row_h - 1, 0, rbg, 255);
                     fill_round_rect_aa(&mut srf, tx0 + 1, ry, tw - 2, 1, 0, theme::BORDER_SUBTLE, 255);
                     let kw_t = font::measure_text(key_lbl) as isize;
-                    font::draw_text(&mut srf, tx0 + (132 - kw_t) / 2, ry + 5, key_lbl, theme::STATUS_OK_FG);
+                    font::draw_text(&mut srf, tx0 + (132 - kw_t) / 2, ry + 5, key_lbl, theme::TEXT_PRIMARY);
                     font::draw_text(&mut srf, col_x + 16, ry + 5, act_lbl, theme::TEXT_SECONDARY);
                 }
                 fill_round_rect_aa(&mut srf, col_x, ty0 + 1, 1, tbl_h - 2, 0, theme::BORDER_SUBTLE, 255);
 
-                // Security posture strip (RO=ON / NET OK signature pill)
-                fill_round_rect_aa(&mut srf, mx + 24, my + 262, mw - 48, 28, 6, theme::BORDER_SUBTLE, 255);
-                fill_round_rect_aa(&mut srf, mx + 25, my + 263, mw - 50, 26, 5, theme::STATUS_OK_BG, 255);
+                // Security posture strip
+                fill_round_rect_aa(&mut srf, mx + 24, my + 262, mw - 48, 28, 6, theme::BG_CHROME, 255);
                 let sl = "Host Storage Read-Only  |  TLS 1.3 Pinned  |  USB & Egress Locked";
                 let slw = font::measure_text(sl) as isize;
-                font::draw_text(&mut srf, mx + (mw - slw) / 2, my + 269, sl, theme::STATUS_OK_FG);
+                font::draw_text(&mut srf, mx + (mw - slw) / 2, my + 269, sl, theme::TEXT_SECONDARY);
 
                 // Primary Monochrome CTA button (exact hit-test rect preserved)
                 let btn_w = 290isize;
                 let btn_h = 42isize;
                 let btn_x = mx + (mw - btn_w) / 2;
                 let btn_y = my + mh - 60;
-                fill_round_rect_aa(&mut srf, btn_x, btn_y, btn_w, btn_h, 8, theme::ACCENT_TEAL, 255);
+                fill_round_rect_aa(&mut srf, btn_x, btn_y, btn_w, btn_h, 8, theme::ACCENT_SOLID, 255);
                 let blbl = "Begin Examination";
                 let blw = font::measure_text(blbl) as isize;
                 font::draw_text(&mut srf, btn_x + (btn_w - blw) / 2, btn_y + 13, blbl, theme::TEXT_INVERSE);
@@ -1158,9 +1157,11 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, bar_x, ly + 134, pci_fill.max(12), 7, 3, theme::TEXT_SECONDARY, 255);
 
                 font::draw_text(&mut srf, tx, ly + 158, "Storage Guard", theme::TEXT_SECONDARY);
-                font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Read-Only" } else { "Protected" }, theme::STATUS_OK_FG);
+                font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Read-Only" } else { "Protected" }, if s.nvme_id_ok { theme::STATUS_OK_FG } else { theme::TEXT_MUTED });
                 fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, theme::BG_ELEVATED, 255);
-                fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, theme::ACCENT_TEAL, 255);
+                if s.nvme_id_ok {
+                    fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, theme::ACCENT_TEAL, 255);
+                }
 
                 let mut nb3 = [0u8; 16];
                 let usb_s = write_u32_buf(s.usb_connected, &mut nb3);
