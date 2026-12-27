@@ -205,7 +205,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             bar.buf[row + px] = alpha_blend(bg, 0x0B_11_20, 210);
         }
     }
-    bar.fill_rect_alpha(0, BAR_H - 1, cw, 1, 0x94_A3_B8, 36);
+    bar.fill_rect_alpha(0, BAR_H - 1, cw, 1, 0x14_C3_B8, 95);
     fill_circle_aa(&mut bar, 20, 17, 6, 0x14_C3_B8, 255);
     font::draw_text(&mut bar, 34, 8, "Traksha OS", 0xF8_FA_FC);
     if crate::vault::is_kiosk_active() {
@@ -219,7 +219,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let mlw = font::measure_text(ml) as isize;
             font::draw_text(&mut bar, mx, 8, ml, col);
             if mi == menu_active {
-                fill_round_rect_aa(&mut bar, mx, 27, mlw, 2, 1, 0x38_BD_F8, 235);
+                fill_round_rect_aa(&mut bar, mx, 27, mlw, 2, 1, 0x14_C3_B8, 235);
             }
             mx += mlw + 22;
         }
@@ -455,7 +455,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let kclk_w = font::measure_text(kclk_s) as isize;
             let clk_pill_x = lx + ww - kclk_w - 40;
             fill_round_rect_aa(&mut srf, clk_pill_x, ly + 17, kclk_w + 20, 26, 6, 0x1E_29_3B, 255);
-            font::draw_text(&mut srf, clk_pill_x + 10, ly + 22, kclk_s, 0x38_BD_F8);
+            font::draw_text(&mut srf, clk_pill_x + 10, ly + 22, kclk_s, 0x14_C3_B8);
 
             let now_sod = (kdt.hour as u32) * 3600 + (kdt.minute as u32) * 60 + (kdt.second as u32);
             let rem_s = crate::vault::remaining_secs(now_sod);
@@ -596,7 +596,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let hbox_y = ry0 + 168;
                 fill_round_rect_aa(&mut srf, card_x + 28, hbox_y, card_w - 56, 56, 8, 0x0F_17_2A, 255);
                 font::draw_text(&mut srf, card_x + 44, hbox_y + 10, "SHA-256 RECEIPT HASH", 0x94_A3_B8);
-                font::draw_text(&mut srf, card_x + 44, hbox_y + 30, r_32, 0x38_BD_F8);
+                font::draw_text(&mut srf, card_x + 44, hbox_y + 30, r_32, 0x14_C3_B8);
             } else {
                 let mut live_qbuf = [0u8; 512];
                 let live_parsed = crate::vault::parse_live_question_ranges(ex.q_idx, &mut live_qbuf);
@@ -926,7 +926,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, side_x + pad_s + 12, sec_y + 34, inner_w - 24, 1, 0, 0x1E_29_3B, 255);
                 let srows = [
                     ("NVMe Guard", "RO=ON", 0x34_D3_99u32),
-                    ("TLS 1.3", "VERIFIED", 0x38_BD_F8u32),
+                    ("TLS 1.3", "VERIFIED", 0x14_C3_B8u32),
                     ("CSPRNG", "RDRAND", 0xA7_F3_D0u32),
                     ("Net Egress", "LOCKED", 0xFB_BF_24u32),
                 ];
@@ -1101,7 +1101,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx, ly + 128, "Hardware Found", 0xCB_D5_E1);
                 font::draw_text(&mut srf, rx, ly + 128, pci_s, 0xE2_E8_F0);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 134, bar_w, 7, 3, 0x33_41_55, 190);
-                fill_round_rect_aa(&mut srf, bar_x, ly + 134, pci_fill.max(12), 7, 3, 0x38_BD_F8, 235);
+                fill_round_rect_aa(&mut srf, bar_x, ly + 134, pci_fill.max(12), 7, 3, 0x14_C3_B8, 235);
 
                 font::draw_text(&mut srf, tx, ly + 158, "Disk Protection", 0xCB_D5_E1);
                 font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Locked Safe" } else { "Protected" }, if s.nvme_id_ok { 0x34_D3_99 } else { 0x94_A3_B8 });
@@ -1235,7 +1235,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     live = &live[1..];
                 }
                 let live_w = font::measure_text(live) as isize;
-                font::draw_text(&mut srf, tx + 6, ly + 226, "tsos>", 0x38_BD_F8);
+                font::draw_text(&mut srf, tx + 6, ly + 226, "tsos>", 0x14_C3_B8);
                 if !live.is_empty() {
                     font::draw_text(&mut srf, tx + 56, ly + 226, live, 0xF8_FA_FC);
                 }
@@ -1290,7 +1290,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let op_t = crate::calc::op_str();
                 font::draw_text(&mut srf, pad_x + 12, ly + 98, op_t, 0xF5_9E_0B);
                 let dw = font::measure_text(dtxt) as isize;
-                font::draw_text(&mut srf, pad_x + disp_w - dw - 14, ly + 98, dtxt, 0x38_BD_F8);
+                font::draw_text(&mut srf, pad_x + disp_w - dw - 14, ly + 98, dtxt, 0x14_C3_B8);
 
                 let rows: [[&str; 4]; 4] = [
                     ["7", "8", "9", "/"],
@@ -1371,7 +1371,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                             } else {
                                 0
                             };
-                            font::draw_text(&mut srf, ed_x + 48 + cw_off, ed_y + 12 + (li as isize) * line_h, "_", 0x38_BD_F8);
+                            font::draw_text(&mut srf, ed_x + 48 + cw_off, ed_y + 12 + (li as isize) * line_h, "_", 0x14_C3_B8);
                             break;
                         }
                         start = end + 1;
@@ -1429,7 +1429,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     fill_round_rect_aa(&mut dk, 18, 1, dw as isize - 36, 1, 0, 0xFF_FF_FF, 30);
     let labels = ["Files", "Term", "Sys", "Set", "Calc", "Notes"];
     let colors = [
-        0x38_BD_F8u32,
+        0x14_C3_B8u32,
         0x34_D3_99u32,
         0xF5_9E_0Bu32,
         0x94_A3_B8u32,
@@ -1997,7 +1997,7 @@ pub unsafe fn render_term_input(fb: *mut u32, w: usize, h: usize, pitch: usize) 
         live = &live[1..];
     }
     let live_w = font::measure_text(live) as isize;
-    font::draw_text(&mut srf, 12, 2, "tsos>", 0x38_BD_F8);
+    font::draw_text(&mut srf, 12, 2, "tsos>", 0x14_C3_B8);
     if !live.is_empty() {
         font::draw_text(&mut srf, 62, 2, live, 0xF8_FA_FC);
     }
@@ -2081,7 +2081,7 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
     let kclk_w = font::measure_text(kclk_s) as isize;
     let clk_pill_x = (ww as isize) - kclk_w - 40;
     fill_round_rect_aa(&mut srf, clk_pill_x, 0, kclk_w + 20, 26, 6, 0x1E_29_3B, 255);
-    font::draw_text(&mut srf, clk_pill_x + 10, 5, kclk_s, 0x38_BD_F8);
+    font::draw_text(&mut srf, clk_pill_x + 10, 5, kclk_s, 0x14_C3_B8);
 
     let now_sod = (kdt.hour as u32) * 3600 + (kdt.minute as u32) * 60 + (kdt.second as u32);
     let rem_s = crate::vault::remaining_secs(now_sod);
