@@ -1,0 +1,63 @@
+# Traksha OS (TSOS) — Upgrade Roadmap & Standing Rules
+
+**Traksha OS (TSOS) — Developed by Tattvashila Labs**  
+*Entity notice: Tattvashila Labs is unincorporated until after April 1, 2027.*
+
+This document captures the non-negotiable engineering rules and the post-`v34.12.0` upgrade queue for Traksha OS (TSOS). All future releases, drivers, tooling, and documentation must conform to these standing rules.
+
+---
+
+## 1. Attribution
+
+- Standard header across code, scripts, docs, and generated reports:
+  > `Traksha OS (TSOS) — Developed by Tattvashila Labs`
+- Legal/entity status: **Unincorporated until after April 1, 2027.** Do not imply incorporation (e.g., Pvt Ltd, LLC, Inc.) prior to that date.
+
+---
+
+## 2. Non-Negotiables
+
+| Rule | Requirement |
+|---|---|
+| **Read-Only Host Storage** | `STORAGE_READ_ONLY_ENFORCED=true` at all times. TSOS must never mutate client NVMe/SATA/host disks. |
+| **Zero GPL in Kernel / Runtime** | No GPL-licensed code in the TSOS kernel or runtime image. `dnsmasq` is strictly **external host-side provisioning** on the LAN boot server. |
+| **3-Arch Parity** | Maintain `x86_64`, `aarch64`, and `riscv64` build and verification parity (0 warnings / 0 errors across all three targets). |
+| **Single ISO Output** | Canonical Windows mirror output is strictly `/mnt/c/Users/Dell/TrakshaOS-ISO/traksha-os-latest.iso` (repo build: `~/traksha-os/tsos.iso`). Never scatter versioned ISO copies across Desktop/Downloads or staging folders. |
+| **Zero-Flicker UI** | Kiosk and shell rendering must remain flicker-free (partial/dirty redraw paths; avoid full-screen backdrop clears on routine input/navigation). |
+| **Vibrant UI Signature** | Maintain a vibrant, legible interface anchored by **Traksha Teal (`#14C3B8`)** as the focal signature color — **never** flat dark monochrome. |
+
+---
+
+## 3. Post-`v34.12.0` Upgrade Queue
+
+### 1. `v34.13.0` — Real Hardware Readiness
+- **Deliverables:**
+  - `tools/hw_survey.sh` — strictly read-only host hardware survey (`bash -euo pipefail`, `--out <path>`, `--selftest`) collecting architecture, UEFI vs Legacy BIOS mode, Secure Boot state, Ethernet/Network PCI IDs (`lspci -nn` with `/sys/class/net` fallback, flagging non-`e1000` NICs), storage controllers, RAM, and display/`fb0` details.
+  - `tools/pxe/PXE_BOOT_GUIDE.md` — add **Pre-Pilot Hardware Survey**, **UEFI Secure Boot BIOS-Prep SOP** (Dell `F2`/`F12`, HP `F10`/`F9`, Lenovo `F1`/`F12`, Acer `F2`/`F12`, plus multi-VLAN PXE relay note), and exact wording clarifying **atomic server-side disk store via pinned TLS 1.3** and `dnsmasq` as **external host-side provisioning**.
+- **Status:** In progress / implemented in `v34.13.0` (script execution / `chmod +x` verification required on a host shell if sandboxed).
+
+### 2. Real Lab NIC Drivers
+- Add native `#![no_std]` zero-GPL kernel NIC drivers targeting real Indian/global exam-lab desktops:
+  - **`r8169`** — Realtek RTL8111/8168 Gigabit Ethernet family (PCI `10ec:8168` / `8169` / `8161` / `8136` / `8125`).
+  - **`e1000e`** — Intel I219-V / I217 / I218 PCIe Gigabit Ethernet family (e.g., Dell/HP/Lenovo OptiPlex, EliteDesk, ThinkCentre).
+- Maintain `x86_64` / `aarch64` / `riscv64` compile parity and gate rollout using `tools/hw_survey.sh` reports from target pilot labs.
+
+### 3. Ed25519 Upgrade for Audit Receipts
+- Upgrade audit receipt signing and offline verification across `tools/exam_server.py` and `tools/verify_receipt.py` from optional symmetric HMAC-SHA256 to asymmetric **Ed25519** signatures (while preserving SHA-256 hash-chain continuity across `seq` / `prev_hash` / `entry_hash`).
+- Enables independent third-party verification using only the proctor server's published public key (zero shared-secret exposure).
+
+### 4. Exam Vault UX Polish
+- **Glyph + color palette:** Accessible dual-encoded status indicators (never color-only), anchored by Traksha Teal (`#14C3B8`).
+- **Pre-rendered Indic / math bitmap tiles in `.tsospkg`:** Offline, deterministic rendering of regional-language scripts and mathematical notation inside `#![no_std]` without runtime font-engine bloat.
+- **Spatial Row × Seat `:8095` map:** Live proctor seat-grid view for exam halls showing check-in, sync, heartbeat, and alert states by physical seat.
+- **Calm LAN-drop banner:** Non-panicking transient connectivity banner instructing candidates that answers remain safe during brief link interruptions.
+- **`ERR-NIC-04` boot codes:** Clear, structured diagnostic codes on boot/network failures (e.g., unsupported or missing NIC) for fast floor triage.
+- **Human fingerprint words:** Pronounceable word-list encoding of TLS leaf certificate / receipt fingerprints for rapid visual verification by proctors.
+- **Optional Daylight Lab light toggle:** High-contrast light theme option for bright exam halls alongside the default vibrant dark-accented palette.
+
+### 5. Stage 2 Pivot — Non-ATM Kiosk & Thin-Client Fleet
+- Expand beyond Exam Vault into adjacent high-integrity, read-only institutional endpoints (explicitly **not** cash-dispensing ATMs):
+  - **BC / branch kiosks** (banking correspondent & assisted branch terminals)
+  - **Passbook printers** (dedicated read-only kiosk hosts)
+  - **CSC / e-Mitra / hospital token kiosks**
+  - **Managed thin-clients** requiring immutable boot, zero-USB provisioning, and read-only host storage

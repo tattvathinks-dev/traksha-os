@@ -4,7 +4,7 @@
 Runbook for booting **100+ exam-hall PCs with zero USB sticks** from a single LAN server using ProxyDHCP (`dnsmasq`), TFTP, and read-only HTTP delivery.
 
 > **Single ISO Rule:** Always serve `~/traksha-os/tsos.iso` (Windows mirror: `/mnt/c/Users/Dell/TrakshaOS-ISO/traksha-os-latest.iso`). Never create versioned ISO copies or place ISOs in Desktop/Downloads.  
-> **Zero-GPL Runtime Posture:** `dnsmasq`, `python3`, and `nginx` run strictly on the host LAN server. No GPL code is added to the TSOS kernel or runtime.
+> **Zero-GPL Runtime Posture:** `dnsmasq` is strictly **external host-side provisioning** (alongside host `python3` and optional `nginx` on the LAN server). Zero GPL code is added to the TSOS kernel or runtime.
 
 ---
 
@@ -29,7 +29,26 @@ Runbook for booting **100+ exam-hall PCs with zero USB sticks** from a single LA
   - Set `TSOS_CHECKPOINT_FILE` to durable storage (e.g. `/var/lib/tsos/checkpoints.json`; default is `/tmp/tsos_checkpoints.json`)
 - **Client PCs:**
   - Wired Ethernet on the exam VLAN with PXE/Network Boot enabled in BIOS/UEFI
-  - Supported live NIC path in TSOS shell (`e1000` for HTTPS/TLS exam commands; `rtl8169` probe also present)
+  - Supported live NIC path in TSOS shell (`e1000` for HTTPS/TLS exam commands; `r8169` and `e1000e` native drivers are queued in `docs/UPGRADE_ROADMAP.md` — run `tools/hw_survey.sh` first to flag non-`e1000` lab NICs)
+
+---
+
+## 1.5 Pre-Pilot Hardware Survey
+
+Before deploying to a real exam hall, run the strictly read-only hardware readiness survey on representative lab PCs (one per hardware batch/model) using [`tools/hw_survey.sh`](../hw_survey.sh):
+
+```bash
+# Verify survey script logic (mock NIC + fallback + live read-only scan)
+./tools/hw_survey.sh --selftest
+
+# Collect a read-only report for a pilot PC
+./tools/hw_survey.sh --out /tmp/tsos_hw_survey_$(hostname).txt
+```
+
+`hw_survey.sh` never writes to NVMe/SATA disks, EFI variables, or network state. It records:
+- CPU architecture, Firmware Mode (**UEFI vs Legacy BIOS**), and **Secure Boot state**
+- **RAM**, **storage controllers**, and **display / `fb0`** framebuffer info
+- **Ethernet / Network PCI IDs** via `lspci -nn` (with `/sys/class/net` fallback), explicitly flagging **non-`e1000` NICs** (such as Realtek `r8169` RTL8111/8168 and Intel `e1000e` I219-V) so driver readiness is verified before exam day
 
 ---
 
@@ -109,7 +128,7 @@ sudo ufw allow in on eth0 from 192.168.50.0/24 to any port 8000 proto tcp   # Re
 
 ## 4. BIOS vs UEFI PXE Notes
 
-`dnsmasq.conf` classifies clients using RFC 4578 DHCP option 93 (`client-arch`):
+`dnsmasq.conf` (strictly **external host-side provisioning**) classifies clients using RFC 4578 DHCP option 93 (`client-arch`):
 
 | Firmware Mode | DHCP Option 93 | Boot File Served | Notes |
 |---|---|---|---|
@@ -119,6 +138,26 @@ sudo ufw allow in on eth0 from 192.168.50.0/24 to any port 8000 proto tcp   # Re
 - Both modes read `limine.conf` (`path: boot():/boot/tsos-kernel`) from the TFTP root.
 - ProxyDHCP **does not assign IP addresses** (`dhcp-range=<subnet>.0,proxy`), so the exam hall's existing DHCP router stays authoritative and zero address conflicts occur.
 - `port=0` disables DNS in `dnsmasq` so the hall DNS resolver is untouched.
+
+### UEFI Secure Boot BIOS-Prep SOP
+
+Use these vendor keys to configure lab PCs prior to PXE rollout:
+
+| Vendor | BIOS/UEFI Setup Key | One-Time Boot Menu Key | Notes |
+|---|---|---|---|
+| **Dell** | `F2` | `F12` | Enable *UEFI Network Stack* under *Integrated NIC* |
+| **HP** | `F10` | `F9` | Enable *Network (PXE) Boot* and *IPv4 UEFI* |
+| **Lenovo** | `F1` | `F12` | Some consumer IdeaPad models use `F2` / Novo button |
+| **Acer** | `F2` | `F12` | Enable *F12 Boot Menu* in BIOS Setup if disabled |
+
+Per-PC checklist:
+1. Run `tools/hw_survey.sh` first to confirm UEFI mode, Secure Boot state, and wired NIC PCI ID.
+2. Enter BIOS/UEFI Setup and **enable UEFI IPv4 Network Stack / PXE Boot** (disable Fast Boot so the NIC option ROM initializes reliably).
+3. **Disable Secure Boot** (or enroll your lab's authorized UEFI signing key if institutional policy requires Secure Boot to stay enabled).
+4. Set a BIOS/UEFI administrator password after prep so candidates cannot alter boot order or re-enable USB boot during the exam.
+5. Verify one canary boot per hardware batch using the one-time boot menu key above.
+
+> **Multi-VLAN PXE Relay Note:** ProxyDHCP/DHCP broadcast discovery (`UDP 67` / `UDP 4011`) does **not** cross Layer-3 VLAN boundaries by default. For multi-VLAN exam halls, either run an external host-side provisioning interface per exam VLAN or configure switch/router DHCP relay (`ip helper-address`) forwarding `UDP 67` to the ProxyDHCP server IP, and permit `UDP 4011` (unicast ProxyDHCP), `UDP 69` (TFTP), `TCP 8000` (read-only HTTP ISO), and `TCP 8443` (pinned TLS 1.3 `exam_server.py`) in inter-VLAN ACLs while keeping client-to-client east-west traffic blocked and zero WAN routing.
 
 ---
 
@@ -152,7 +191,7 @@ TSOS supports TLS 1.3 checkpoint/resume against `exam_server.py` (with optional 
    ```text
    exam savetls <server-ip> 8443 <64-hex-leaf-cert-pin>
    ```
-   This calls `GET /checkpoint?ans=<digits>&id=<candidate-id>` over TLS and writes an atomic checkpoint to `TSOS_CHECKPOINT_FILE` on the server.
+   This calls `GET /checkpoint?ans=<digits>&id=<candidate-id>` and persists the checkpoint to an **atomic server-side disk store via pinned TLS 1.3** (`TSOS_CHECKPOINT_FILE`, using write-temp + `os.replace`).
 
 2. **After a power cut or hardware failure (spare PC):**
    1. PXE-boot any clean spare PC on the exam VLAN (zero USB stick needed).
