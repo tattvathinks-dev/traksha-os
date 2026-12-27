@@ -25,6 +25,13 @@ pub mod theme {
     pub const TEXT_MUTED: u32 = 0x6E_76_85;
     pub const ACCENT_SOLID: u32 = 0xE2_E8_F0;
     pub const ACCENT_MUTED: u32 = 0x30_37_44;
+    pub const ACCENT_TEAL: u32 = 0x14_C3_B8;
+    pub const STATUS_OK_BG: u32 = 0x0A_24_24;
+    pub const STATUS_OK_FG: u32 = 0x5E_EA_D4;
+    pub const STATUS_WARN_BG: u32 = 0x26_20_15;
+    pub const STATUS_WARN_FG: u32 = 0xD9_B7_7E;
+    pub const STATUS_ERR_BG: u32 = 0x2A_17_19;
+    pub const STATUS_ERR_FG: u32 = 0xF8_71_71;
     pub const TEXT_INVERSE: u32 = 0x0B_0D_10;
     pub const SHADOW_SOFT: u32 = 0x05_06_08;
 }
@@ -339,10 +346,10 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         }
     }
     bar.fill_rect_alpha(0, BAR_H - 1, cw, 1, theme::BORDER_SUBTLE, 255);
-    fill_circle_aa(&mut bar, 20, 17, 5, theme::ACCENT_SOLID, 255);
+    fill_circle_aa(&mut bar, 20, 17, 5, theme::ACCENT_TEAL, 255);
     font::draw_text(&mut bar, 34, 8, "Traksha OS", theme::TEXT_PRIMARY);
     if crate::vault::is_kiosk_active() {
-        font::draw_text(&mut bar, 148, 8, "Exam Mode", theme::TEXT_SECONDARY);
+        font::draw_text(&mut bar, 148, 8, "Exam Mode", theme::STATUS_OK_FG);
     } else {
         let menu_items = ["Files", "Terminal", "System", "Settings", "Calc", "Notes"];
         let menu_active = crate::wm::active_app().index();
@@ -352,7 +359,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let mlw = font::measure_text(ml) as isize;
             font::draw_text(&mut bar, mx, 8, ml, col);
             if mi == menu_active {
-                fill_round_rect_aa(&mut bar, mx, 27, mlw, 2, 1, theme::ACCENT_SOLID, 235);
+                fill_round_rect_aa(&mut bar, mx, 27, mlw, 2, 1, theme::ACCENT_TEAL, 255);
             }
             mx += mlw + 22;
         }
@@ -384,33 +391,33 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     font::draw_text(&mut bar, clk_x, 8, clk_str, theme::TEXT_PRIMARY);
 
     if !crate::vault::is_kiosk_active() {
-    let rx_bar = clk_x - rw - 28;
+    let rx_bar = clk_x - rw - 32;
     font::draw_text(&mut bar, rx_bar, 8, status_right, theme::TEXT_SECONDARY);
 
-    let nx_bar = rx_bar - nw - 26;
-    fill_round_rect_aa(&mut bar, nx_bar - 8, 6, nw + 16, 22, 6, if s.nvme_id_ok { theme::ACCENT_MUTED } else { theme::BG_ELEVATED }, 255);
-    font::draw_text(&mut bar, nx_bar, 8, nv_txt, if s.nvme_id_ok { theme::TEXT_PRIMARY } else { theme::TEXT_MUTED });
+    let nx_bar = rx_bar - nw - 32;
+    fill_round_rect_aa(&mut bar, nx_bar - 8, 6, nw + 16, 22, 6, if s.nvme_id_ok { theme::STATUS_OK_BG } else { theme::BG_ELEVATED }, 255);
+    font::draw_text(&mut bar, nx_bar, 8, nv_txt, if s.nvme_id_ok { theme::STATUS_OK_FG } else { theme::TEXT_MUTED });
 
     let net_up = crate::wm::net_online();
     let net_txt = if net_up { "NET OK" } else { "NET --" };
     let net_w = font::measure_text(net_txt) as isize;
-    let net_x = nx_bar - net_w - 28;
-    fill_round_rect_aa(&mut bar, net_x - 8, 6, net_w + 16, 22, 6, if net_up { theme::ACCENT_MUTED } else { theme::BG_ELEVATED }, 255);
-    font::draw_text(&mut bar, net_x, 8, net_txt, if net_up { theme::TEXT_PRIMARY } else { theme::TEXT_MUTED });
+    let net_x = nx_bar - net_w - 34;
+    fill_round_rect_aa(&mut bar, net_x - 8, 6, net_w + 16, 22, 6, if net_up { theme::STATUS_OK_BG } else { theme::BG_ELEVATED }, 255);
+    font::draw_text(&mut bar, net_x, 8, net_txt, if net_up { theme::STATUS_OK_FG } else { theme::TEXT_MUTED });
 
     let v_locked = crate::vault::is_locked();
     let v_txt = if v_locked { "VAULT LOCK" } else { "VAULT OPEN" };
     let v_w = font::measure_text(v_txt) as isize;
-    let v_x = net_x - v_w - 28;
-    fill_round_rect_aa(&mut bar, v_x - 8, 6, v_w + 16, 22, 6, if v_locked { theme::ACCENT_SOLID } else { theme::BG_ELEVATED }, 255);
-    font::draw_text(&mut bar, v_x, 8, v_txt, if v_locked { theme::TEXT_INVERSE } else { theme::TEXT_MUTED });
+    let v_x = net_x - v_w - 34;
+    fill_round_rect_aa(&mut bar, v_x - 8, 6, v_w + 16, 22, 6, if v_locked { theme::STATUS_WARN_BG } else { theme::BG_ELEVATED }, 255);
+    font::draw_text(&mut bar, v_x, 8, v_txt, if v_locked { theme::STATUS_WARN_FG } else { theme::TEXT_MUTED });
 
     let ro_on = crate::hal::STORAGE_READ_ONLY_ENFORCED;
     let ro_txt = if ro_on { "RO=ON" } else { "RO=OFF" };
     let ro_w = font::measure_text(ro_txt) as isize;
-    let ro_x = v_x - ro_w - 28;
-    fill_round_rect_aa(&mut bar, ro_x - 8, 6, ro_w + 16, 22, 6, if ro_on { theme::ACCENT_MUTED } else { theme::ACCENT_SOLID }, 255);
-    font::draw_text(&mut bar, ro_x, 8, ro_txt, if ro_on { theme::TEXT_PRIMARY } else { theme::TEXT_INVERSE });
+    let ro_x = v_x - ro_w - 34;
+    fill_round_rect_aa(&mut bar, ro_x - 8, 6, ro_w + 16, 22, 6, if ro_on { theme::STATUS_OK_BG } else { theme::STATUS_ERR_BG }, 255);
+    font::draw_text(&mut bar, ro_x, 8, ro_txt, if ro_on { theme::STATUS_OK_FG } else { theme::STATUS_ERR_FG });
     }
     bar.dirty.include(0, 0, cw, BAR_H);
     bar.present_dirty(fb, w, h, stride);
@@ -1141,7 +1148,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         } else { match active {
             crate::wm::AppId::System => {
                 font::draw_text(&mut srf, tx, ly + 62, "Traksha OS", theme::TEXT_PRIMARY);
-                font::draw_text(&mut srf, tx, ly + 86, "Exam Vault Ready  |  Protected Workstation", theme::TEXT_SECONDARY);
+                font::draw_text(&mut srf, tx, ly + 86, "Exam Vault Ready  |  Protected Workstation", theme::STATUS_OK_FG);
                 let pci_s = write_u32_buf(s.pci_count, &mut nb);
                 let pci_fill = ((s.pci_count.min(64) as isize) * bar_w) / 64;
                 font::draw_text(&mut srf, tx, ly + 128, "Hardware Found", theme::TEXT_SECONDARY);
@@ -1149,11 +1156,11 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, bar_x, ly + 134, bar_w, 7, 3, theme::BG_ELEVATED, 255);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 134, pci_fill.max(12), 7, 3, theme::TEXT_SECONDARY, 255);
 
-                font::draw_text(&mut srf, tx, ly + 158, "Host Storage Protection", theme::TEXT_SECONDARY);
-                font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Read-Only Enforced" } else { "Protected" }, if s.nvme_id_ok { theme::TEXT_PRIMARY } else { theme::TEXT_MUTED });
+                font::draw_text(&mut srf, tx, ly + 158, "Storage Guard", theme::TEXT_SECONDARY);
+                font::draw_text(&mut srf, rx, ly + 158, if s.nvme_id_ok { "Read-Only" } else { "Protected" }, if s.nvme_id_ok { theme::STATUS_OK_FG } else { theme::TEXT_MUTED });
                 fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, theme::BG_ELEVATED, 255);
                 if s.nvme_id_ok {
-                    fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, theme::ACCENT_SOLID, 255);
+                    fill_round_rect_aa(&mut srf, bar_x, ly + 164, bar_w, 7, 3, theme::ACCENT_TEAL, 255);
                 }
 
                 let mut nb3 = [0u8; 16];
@@ -1164,19 +1171,19 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, bar_x, ly + 194, bar_w, 7, 3, theme::BG_ELEVATED, 255);
                 fill_round_rect_aa(&mut srf, bar_x, ly + 194, usb_fill.max(10), 7, 3, theme::TEXT_SECONDARY, 255);
 
-                font::draw_text(&mut srf, tx, ly + 218, "Integrity Check", theme::TEXT_SECONDARY);
-                font::draw_text(&mut srf, rx, ly + 218, if s.nist_ok && s.tsvm_ok == 3 { "Integrity Verified (3/3)" } else { "Checking" }, if s.nist_ok && s.tsvm_ok == 3 { theme::TEXT_PRIMARY } else { theme::TEXT_MUTED });
+                font::draw_text(&mut srf, tx, ly + 218, "Integrity", theme::TEXT_SECONDARY);
+                font::draw_text(&mut srf, rx, ly + 218, if s.nist_ok && s.tsvm_ok == 3 { "Verified (3/3)" } else { "Checking" }, if s.nist_ok && s.tsvm_ok == 3 { theme::STATUS_OK_FG } else { theme::TEXT_MUTED });
                 let sec_fill = ((s.tsvm_ok.min(3) as isize) * bar_w) / 3;
                 fill_round_rect_aa(&mut srf, bar_x, ly + 224, bar_w, 7, 3, theme::BG_ELEVATED, 255);
-                fill_round_rect_aa(&mut srf, bar_x, ly + 224, sec_fill.max(10), 7, 3, theme::ACCENT_SOLID, 255);
+                fill_round_rect_aa(&mut srf, bar_x, ly + 224, sec_fill.max(10), 7, 3, theme::ACCENT_TEAL, 255);
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + win_h as isize - 38, win_w as isize - 48, 26, 6, theme::BORDER_SUBTLE, 255);
-                fill_round_rect_aa(&mut srf, tx - 7, ly + win_h as isize - 37, win_w as isize - 50, 24, 5, theme::BG_ELEVATED, 255);
-                font::draw_text(&mut srf, tx + 6, ly + win_h as isize - 33, "1-4 Views  |  5 Exam Vault  |  6 Calc  |  7 Notes", theme::TEXT_SECONDARY);
+                fill_round_rect_aa(&mut srf, tx - 7, ly + win_h as isize - 37, win_w as isize - 50, 24, 5, theme::STATUS_OK_BG, 255);
+                font::draw_text(&mut srf, tx + 6, ly + win_h as isize - 33, "1-4 Views  |  5 Exam Vault  |  6 Calc  |  7 Notes", theme::STATUS_OK_FG);
             }
             crate::wm::AppId::Files => {
                 font::draw_text(&mut srf, tx, ly + 62, "Vault Files", theme::TEXT_PRIMARY);
-                font::draw_text(&mut srf, tx, ly + 86, "Host Storage Protection  |  Read-Only Enforced", theme::TEXT_SECONDARY);
+                font::draw_text(&mut srf, tx, ly + 86, "Storage Guard  |  Read-Only Enforced", theme::TEXT_SECONDARY);
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 114, win_w as isize - 48, 26, 6, theme::BG_ELEVATED, 255);
                 font::draw_text(&mut srf, tx + 4, ly + 118, "Volume", theme::TEXT_MUTED);
                 font::draw_text(&mut srf, tx + 168, ly + 118, "Type", theme::TEXT_MUTED);
@@ -1204,21 +1211,21 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     font::draw_text(&mut srf, tx + 4, ly + 157, ename, theme::TEXT_PRIMARY);
                     fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, theme::ACCENT_MUTED, 255);
                     font::draw_text(&mut srf, tx + 174, ly + 157, "FILE", theme::TEXT_PRIMARY);
-                    font::draw_text(&mut srf, tx + 274, ly + 157, sz_s, theme::TEXT_PRIMARY);
+                    font::draw_text(&mut srf, tx + 274, ly + 157, sz_s, theme::STATUS_OK_FG);
                     font::draw_text(&mut srf, tx + 394, ly + 157, "VFS Live", theme::TEXT_SECONDARY);
                 } else {
                     font::draw_text(&mut srf, tx + 4, ly + 157, "EFI System", theme::TEXT_PRIMARY);
                     fill_round_rect_aa(&mut srf, tx + 164, ly + 155, 62, 22, 6, theme::ACCENT_MUTED, 255);
                     font::draw_text(&mut srf, tx + 178, ly + 157, "EFI", theme::TEXT_PRIMARY);
-                    font::draw_text(&mut srf, tx + 274, ly + 157, "Read-Only", theme::TEXT_PRIMARY);
+                    font::draw_text(&mut srf, tx + 274, ly + 157, "Read-Only", theme::STATUS_OK_FG);
                     font::draw_text(&mut srf, tx + 394, ly + 157, "GPT LBA 2", theme::TEXT_SECONDARY);
                 }
 
                 let (vfs_cnt, vfs_ro) = crate::wm::fs_ui_state();
                 let (vfs_mode_txt, vfs_mode_col) = if vfs_ro {
-                    ("Read-Only", theme::TEXT_PRIMARY)
+                    ("Read-Only", theme::STATUS_OK_FG)
                 } else {
-                    ("RW Test", theme::TEXT_SECONDARY)
+                    ("RW Test", theme::STATUS_WARN_FG)
                 };
                 let mut fcb = [b' '; 8];
                 fcb[0] = b'F';
@@ -1233,20 +1240,25 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 192, win_w as isize - 48, 36, 7, theme::BORDER_SUBTLE, 255);
                 fill_round_rect_aa(&mut srf, tx - 7, ly + 193, win_w as isize - 50, 34, 6, theme::BG_ELEVATED, 255);
                 font::draw_text(&mut srf, tx + 4, ly + 201, "Exam Session", theme::TEXT_PRIMARY);
-                fill_round_rect_aa(&mut srf, tx + 164, ly + 199, 62, 22, 6, theme::ACCENT_MUTED, 255);
-                font::draw_text(&mut srf, tx + 172, ly + 201, "VAULT", theme::TEXT_PRIMARY);
+                fill_round_rect_aa(&mut srf, tx + 164, ly + 199, 62, 22, 6, theme::STATUS_OK_BG, 255);
+                font::draw_text(&mut srf, tx + 172, ly + 201, "VAULT", theme::STATUS_OK_FG);
                 font::draw_text(&mut srf, tx + 274, ly + 201, vfs_mode_txt, vfs_mode_col);
                 font::draw_text(&mut srf, tx + 394, ly + 201, fc_str, theme::TEXT_SECONDARY);
 
-                fill_round_rect_aa(&mut srf, tx - 8, ly + 236, win_w as isize - 48, 28, 6, theme::BG_CHROME, 255);
+                fill_round_rect_aa(&mut srf, tx - 8, ly + 236, win_w as isize - 48, 28, 6, theme::BORDER_SUBTLE, 255);
+                fill_round_rect_aa(&mut srf, tx - 7, ly + 237, win_w as isize - 50, 26, 5, theme::BG_CHROME, 255);
                 let mut nbuf = [0u8; 16];
                 let nch = write_u32_buf(crate::notes::char_count(), &mut nbuf);
-                let nst = if crate::notes::is_saved() { "notes.txt Saved" } else { "notes.txt Modified" };
-                font::draw_text(&mut srf, tx + 6, ly + 241, "Read-Only Enforced  |  ", theme::TEXT_SECONDARY);
-                font::draw_text(&mut srf, tx + 214, ly + 241, nst, theme::TEXT_PRIMARY);
+                let (nst, nst_col) = if crate::notes::is_saved() {
+                    ("notes.txt Saved", theme::STATUS_OK_FG)
+                } else {
+                    ("notes.txt Modified", theme::STATUS_WARN_FG)
+                };
+                font::draw_text(&mut srf, tx + 6, ly + 241, "Read-Only  |", theme::TEXT_SECONDARY);
+                font::draw_text(&mut srf, tx + 114, ly + 241, nst, nst_col);
                 let nch_w = font::measure_text(nch) as isize;
-                font::draw_text(&mut srf, tx + 388, ly + 241, nch, theme::TEXT_PRIMARY);
-                font::draw_text(&mut srf, tx + 388 + nch_w + 2, ly + 241, "B", theme::TEXT_MUTED);
+                font::draw_text(&mut srf, tx + 310, ly + 241, nch, theme::TEXT_PRIMARY);
+                font::draw_text(&mut srf, tx + 310 + nch_w + 2, ly + 241, "B", theme::TEXT_MUTED);
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "1-4 Views  |  5 Exam Vault  |  6 Calc  |  7 Notes", theme::TEXT_MUTED);
             }
             crate::wm::AppId::Terminal => {
@@ -1289,7 +1301,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     font::draw_text(&mut srf, tx + 56, ly + 226, live, theme::TEXT_PRIMARY);
                 }
                 let cur_end = (tx + 58 + live_w).min(tx + win_w as isize - 62);
-                fill_round_rect_aa(&mut srf, cur_end, ly + 229, 9, 15, 2, theme::ACCENT_SOLID, 240);
+                fill_round_rect_aa(&mut srf, cur_end, ly + 229, 9, 15, 2, theme::ACCENT_TEAL, 240);
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Type 'help'  |  1-4 Views  |  5 Exam  |  6 Calc  |  7 Notes", theme::TEXT_MUTED);
             }
             crate::wm::AppId::Settings => {
@@ -1300,31 +1312,36 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 116, row_w, 29, 6, theme::BG_ELEVATED, 255);
                 font::draw_text(&mut srf, tx + 4, ly + 121, "Host Storage Protection (Read-Only)", theme::TEXT_PRIMARY);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 121, 42, 20, 10, theme::ACCENT_SOLID, 255);
-                fill_circle_aa(&mut srf, tog_x + 31, ly + 131, 7, theme::TEXT_INVERSE, 255);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 121, 42, 20, 10, theme::ACCENT_TEAL, 255);
+                fill_round_rect_aa(&mut srf, tog_x + 1, ly + 122, 40, 18, 9, theme::STATUS_OK_BG, 255);
+                fill_circle_aa(&mut srf, tog_x + 31, ly + 131, 6, theme::STATUS_OK_FG, 255);
 
                 let (_, s_ro) = crate::wm::fs_ui_state();
                 let s_net = crate::wm::net_online();
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 149, row_w, 29, 6, theme::BG_ELEVATED, 235);
                 font::draw_text(&mut srf, tx + 4, ly + 154, "Temporary Storage Lock", theme::TEXT_SECONDARY);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 154, 42, 20, 10, if s_ro { theme::ACCENT_SOLID } else { theme::BORDER_SUBTLE }, 255);
-                fill_circle_aa(&mut srf, tog_x + if s_ro { 31 } else { 11 }, ly + 164, 7, if s_ro { theme::TEXT_INVERSE } else { theme::TEXT_MUTED }, 255);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 154, 42, 20, 10, if s_ro { theme::ACCENT_TEAL } else { theme::BORDER_SUBTLE }, 255);
+                fill_round_rect_aa(&mut srf, tog_x + 1, ly + 155, 40, 18, 9, if s_ro { theme::STATUS_OK_BG } else { theme::BG_SURFACE }, 255);
+                fill_circle_aa(&mut srf, tog_x + if s_ro { 31 } else { 11 }, ly + 164, 6, if s_ro { theme::STATUS_OK_FG } else { theme::TEXT_MUTED }, 255);
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 182, row_w, 29, 6, theme::BG_ELEVATED, 235);
                 font::draw_text(&mut srf, tx + 4, ly + 187, "Network Interface", theme::TEXT_SECONDARY);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 187, 42, 20, 10, if s_net { theme::ACCENT_SOLID } else { theme::BORDER_SUBTLE }, 255);
-                fill_circle_aa(&mut srf, tog_x + if s_net { 31 } else { 11 }, ly + 197, 7, if s_net { theme::TEXT_INVERSE } else { theme::TEXT_MUTED }, 255);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 187, 42, 20, 10, if s_net { theme::ACCENT_TEAL } else { theme::BORDER_SUBTLE }, 255);
+                fill_round_rect_aa(&mut srf, tog_x + 1, ly + 188, 40, 18, 9, if s_net { theme::STATUS_OK_BG } else { theme::BG_SURFACE }, 255);
+                fill_circle_aa(&mut srf, tog_x + if s_net { 31 } else { 11 }, ly + 197, 6, if s_net { theme::STATUS_OK_FG } else { theme::TEXT_MUTED }, 255);
 
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 215, row_w, 29, 6, theme::BG_CHROME, 255);
                 font::draw_text(&mut srf, tx + 4, ly + 220, "Disk Write Access (Disabled)", theme::TEXT_MUTED);
                 fill_round_rect_aa(&mut srf, tog_x, ly + 220, 42, 20, 10, theme::BORDER_SUBTLE, 255);
-                fill_circle_aa(&mut srf, tog_x + 11, ly + 230, 7, theme::TEXT_MUTED, 255);
+                fill_round_rect_aa(&mut srf, tog_x + 1, ly + 221, 40, 18, 9, theme::BG_INPUT, 255);
+                fill_circle_aa(&mut srf, tog_x + 11, ly + 230, 6, theme::TEXT_MUTED, 255);
 
                 let s_vlock = crate::vault::is_locked();
                 fill_round_rect_aa(&mut srf, tx - 8, ly + 248, row_w, 29, 6, theme::BG_ELEVATED, 235);
                 font::draw_text(&mut srf, tx + 4, ly + 253, "Exam Vault USB Lock", theme::TEXT_SECONDARY);
-                fill_round_rect_aa(&mut srf, tog_x, ly + 253, 42, 20, 10, if s_vlock { theme::ACCENT_SOLID } else { theme::BORDER_SUBTLE }, 255);
-                fill_circle_aa(&mut srf, tog_x + if s_vlock { 31 } else { 11 }, ly + 263, 7, if s_vlock { theme::TEXT_INVERSE } else { theme::TEXT_MUTED }, 255);
+                fill_round_rect_aa(&mut srf, tog_x, ly + 253, 42, 20, 10, if s_vlock { theme::STATUS_WARN_FG } else { theme::BORDER_SUBTLE }, 255);
+                fill_round_rect_aa(&mut srf, tog_x + 1, ly + 254, 40, 18, 9, if s_vlock { theme::STATUS_WARN_BG } else { theme::BG_SURFACE }, 255);
+                fill_circle_aa(&mut srf, tog_x + if s_vlock { 31 } else { 11 }, ly + 263, 6, if s_vlock { theme::STATUS_WARN_FG } else { theme::TEXT_MUTED }, 255);
 
                 font::draw_text(&mut srf, tx, ly + win_h as isize - 29, "Traksha OS (TSOS)  |  Developed by Tattvashila Labs", theme::TEXT_MUTED);
             }
@@ -1337,7 +1354,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let mut dbuf = [0u8; 24];
                 let dtxt = crate::calc::format_display(&mut dbuf);
                 let op_t = crate::calc::op_str();
-                font::draw_text(&mut srf, pad_x + 14, ly + 98, op_t, theme::TEXT_SECONDARY);
+                font::draw_text(&mut srf, pad_x + 14, ly + 98, op_t, theme::ACCENT_TEAL);
                 let dw = font::measure_text(dtxt) as isize;
                 font::draw_text(&mut srf, pad_x + disp_w - dw - 14, ly + 98, dtxt, theme::TEXT_PRIMARY);
 
@@ -1355,9 +1372,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                     for (ci, lbl) in r.iter().enumerate() {
                         let bx_btn = pad_x + (ci as isize) * (btn_w + btn_gap);
                         let (bdr, bg, fg) = match *lbl {
-                            "=" => (theme::ACCENT_SOLID, theme::ACCENT_SOLID, theme::TEXT_INVERSE),
-                            "C" => (theme::BORDER_STRONG, theme::ACCENT_MUTED, theme::TEXT_PRIMARY),
-                            "+" | "-" | "*" | "/" => (theme::BORDER_STRONG, theme::BG_SURFACE, theme::TEXT_PRIMARY),
+                            "=" => (theme::ACCENT_TEAL, theme::ACCENT_TEAL, theme::TEXT_INVERSE),
+                            "C" => (theme::STATUS_ERR_BG, theme::STATUS_ERR_BG, theme::STATUS_ERR_FG),
+                            "+" | "-" | "*" | "/" => (theme::BORDER_STRONG, theme::BG_SURFACE, theme::STATUS_OK_FG),
                             _ => (theme::BORDER_SUBTLE, theme::BG_ELEVATED, theme::TEXT_PRIMARY),
                         };
                         fill_round_rect_aa(&mut srf, bx_btn, by_btn, btn_w, btn_h, 7, bdr, 255);
@@ -1372,9 +1389,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, tx, ly + 56, "Notes Editor", theme::TEXT_PRIMARY);
                 let saved = crate::notes::is_saved();
                 let (badge_bdr, badge_bg, badge_fg, badge_txt) = if saved {
-                    (theme::BORDER_SUBTLE, theme::ACCENT_MUTED, theme::TEXT_PRIMARY, "Saved")
+                    (theme::ACCENT_TEAL, theme::STATUS_OK_BG, theme::STATUS_OK_FG, "Saved")
                 } else {
-                    (theme::ACCENT_SOLID, theme::ACCENT_SOLID, theme::TEXT_INVERSE, "Modified")
+                    (theme::STATUS_WARN_FG, theme::STATUS_WARN_BG, theme::STATUS_WARN_FG, "Modified")
                 };
                 let bbw = 98isize;
                 let bbx = lx + win_w as isize - bbw - 24;
@@ -1382,8 +1399,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let b_tw = font::measure_text(badge_txt) as isize;
                 let c_tw = font::measure_text("Clear") as isize;
                 fill_round_rect_aa(&mut srf, cbx, ly + 52, 62, 22, 6, theme::BORDER_SUBTLE, 255);
-                fill_round_rect_aa(&mut srf, cbx + 1, ly + 53, 60, 20, 5, theme::BG_ELEVATED, 255);
-                font::draw_text(&mut srf, cbx + (62 - c_tw) / 2, ly + 55, "Clear", theme::TEXT_SECONDARY);
+                fill_round_rect_aa(&mut srf, cbx + 1, ly + 53, 60, 20, 5, theme::STATUS_ERR_BG, 255);
+                font::draw_text(&mut srf, cbx + (62 - c_tw) / 2, ly + 55, "Clear", theme::STATUS_ERR_FG);
                 fill_round_rect_aa(&mut srf, bbx, ly + 52, bbw, 22, 6, badge_bdr, 255);
                 fill_round_rect_aa(&mut srf, bbx + 1, ly + 53, bbw - 2, 20, 5, badge_bg, 255);
                 font::draw_text(&mut srf, bbx + (bbw - b_tw) / 2, ly + 55, badge_txt, badge_fg);
@@ -1424,7 +1441,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                             } else {
                                 0
                             };
-                            font::draw_text(&mut srf, ed_x + 48 + cw_off, ed_y + 12 + (li as isize) * line_h, "_", theme::ACCENT_SOLID);
+                            font::draw_text(&mut srf, ed_x + 48 + cw_off, ed_y + 12 + (li as isize) * line_h, "_", theme::ACCENT_TEAL);
                             break;
                         }
                         start = end + 1;
@@ -1554,7 +1571,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         let lw = font::measure_text(labels[i]) as isize;
         font::draw_text(&mut dk, (i * step) as isize + (step as isize - lw) / 2, 42, labels[i], if is_act { theme::TEXT_PRIMARY } else { theme::TEXT_SECONDARY });
         if is_act {
-            fill_round_rect_aa(&mut dk, (i * step + step / 2) as isize - 7, 64, 14, 2, 1, theme::ACCENT_SOLID, 255);
+            fill_round_rect_aa(&mut dk, (i * step + step / 2) as isize - 7, 64, 14, 2, 1, theme::ACCENT_TEAL, 255);
         }
     }
     for py in 0..dock_h {
@@ -2060,7 +2077,7 @@ pub unsafe fn render_term_input(fb: *mut u32, w: usize, h: usize, pitch: usize) 
         font::draw_text(&mut srf, 56, 2, live, theme::TEXT_PRIMARY);
     }
     let cur_x = (58 + live_w).min((dw as isize) - 12).max(56);
-    fill_round_rect_aa(&mut srf, cur_x, 5, 9, 15, 2, theme::ACCENT_SOLID, 240);
+    fill_round_rect_aa(&mut srf, cur_x, 5, 9, 15, 2, theme::ACCENT_TEAL, 240);
     for py in 0..dh {
         let row_dst = fb.add((ry + py) * stride + rx);
         let row_src = py * dw;
