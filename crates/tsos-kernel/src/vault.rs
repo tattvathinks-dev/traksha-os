@@ -137,9 +137,50 @@ static EXAM_END_SOD_P1: core::sync::atomic::AtomicU32 = core::sync::atomic::Atom
 pub const EXAM_DURATION_SECS: u32 = 180;
 static ACTIVE_DURATION_SECS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(EXAM_DURATION_SECS);
 
+/// Concise floor-triage diagnostic codes (v34.17.0).
+#[allow(dead_code)]
+pub const ERR_TLS_PIN_MISMATCH: &str = "ERR-TLS-02";
+#[allow(dead_code)]
+pub const ERR_PKG_SEAL_INVALID: &str = "ERR-PKG-03";
+#[allow(dead_code)]
+pub const ERR_NIC_UNSUPPORTED: &str = "ERR-NIC-04";
+
+/// Returns a concise operator-facing label for a known TSOS diagnostic code.
+#[allow(dead_code)]
+pub const fn diag_code_label(code: &str) -> &'static str {
+    let b = code.as_bytes();
+    if b.len() == 10 && b[0] == b'E' && b[1] == b'R' && b[2] == b'R' && b[3] == b'-' {
+        if b[4] == b'T' && b[5] == b'L' && b[6] == b'S' && b[7] == b'-' && b[8] == b'0' && b[9] == b'2' {
+            return "TLS pin mismatch";
+        }
+        if b[4] == b'P' && b[5] == b'K' && b[6] == b'G' && b[7] == b'-' && b[8] == b'0' && b[9] == b'3' {
+            return "Invalid package seal";
+        }
+        if b[4] == b'N' && b[5] == b'I' && b[6] == b'C' && b[7] == b'-' && b[8] == b'0' && b[9] == b'4' {
+            return "Unsupported/missing NIC";
+        }
+    }
+    "Unknown diagnostic"
+}
+
+/// Single-char ASCII glyph for Question Palette tiles & legend (no color-only reliance).
+#[allow(dead_code)]
+pub const fn palette_glyph(is_current: bool, is_review: bool, is_answered: bool) -> u8 {
+    if is_current {
+        b'>'
+    } else if is_review {
+        b'!'
+    } else if is_answered {
+        b'*'
+    } else {
+        b'.'
+    }
+}
+
 /// Default auto-checkpoint interval: 30 seconds at 100 Hz PIT tick rate.
 pub const AUTO_CHECKPOINT_INTERVAL_TICKS: u64 = 3_000;
 static ANSWERS_DIRTY: AtomicBool = AtomicBool::new(false);
+static CHECKPOINT_LAST_FAILED: AtomicBool = AtomicBool::new(false);
 static CHECKPOINT_LAST_TICK: AtomicU64 = AtomicU64::new(0);
 static CHECKPOINT_TARGET_SET: AtomicBool = AtomicBool::new(false);
 static CHECKPOINT_TARGET_IP: AtomicU32 = AtomicU32::new(0);
@@ -207,6 +248,7 @@ pub fn clear_checkpoint_target() {
     CHECKPOINT_TARGET_IP.store(0, Ordering::Release);
     CHECKPOINT_TARGET_PORT.store(8443, Ordering::Release);
     CHECKPOINT_HAS_PIN.store(false, Ordering::Release);
+    CHECKPOINT_LAST_FAILED.store(false, Ordering::Release);
     let mut i = 0usize;
     while i < 32 {
         CHECKPOINT_PIN[i].store(0, Ordering::Relaxed);
@@ -223,9 +265,37 @@ pub fn mark_checkpoint_attempt(now_ticks: u64) {
     CHECKPOINT_LAST_TICK.store(now_ticks, Ordering::Release);
 }
 
+/// Records that the last auto-checkpoint TLS sync failed while keeping `ANSWERS_DIRTY` for retry.
+#[allow(dead_code)]
+pub fn mark_checkpoint_failed(now_ticks: u64) {
+    CHECKPOINT_LAST_FAILED.store(true, Ordering::Release);
+    CHECKPOINT_LAST_TICK.store(now_ticks, Ordering::Release);
+}
+
+#[allow(dead_code)]
+pub fn is_checkpoint_failed() -> bool {
+    CHECKPOINT_LAST_FAILED.load(Ordering::Acquire)
+}
+
+/// Returns a calm Exam Vault header sync pill `(label, is_retry)` when auto-save is active.
+#[allow(dead_code)]
+pub fn checkpoint_sync_badge() -> Option<(&'static str, bool)> {
+    if EXAM_SUBMITTED.load(Ordering::Acquire) || !CHECKPOINT_TARGET_SET.load(Ordering::Acquire) {
+        return None;
+    }
+    if CHECKPOINT_LAST_FAILED.load(Ordering::Acquire) && ANSWERS_DIRTY.load(Ordering::Acquire) {
+        Some(("SYNC RETRY", true))
+    } else if ANSWERS_DIRTY.load(Ordering::Acquire) {
+        Some(("SAVING...", false))
+    } else {
+        None
+    }
+}
+
 /// Clears `ANSWERS_DIRTY` and records the sync tick after a verified server checkpoint ACK.
 pub fn mark_checkpoint_synced(now_ticks: u64) {
     ANSWERS_DIRTY.store(false, Ordering::Release);
+    CHECKPOINT_LAST_FAILED.store(false, Ordering::Release);
     CHECKPOINT_LAST_TICK.store(now_ticks, Ordering::Release);
 }
 
@@ -308,6 +378,7 @@ pub fn restore_all_answers(ans: &[u8]) -> usize {
     }
     if n > 0 {
         ANSWERS_DIRTY.store(false, Ordering::Release);
+        CHECKPOINT_LAST_FAILED.store(false, Ordering::Release);
     }
     restored
 }

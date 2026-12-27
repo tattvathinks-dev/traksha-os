@@ -428,14 +428,29 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, st_x + 11, ly + 22, st_txt, st_fg);
             }
 
-            // Center: Exam Paper Name (when horizontal space permits)
+            // Center: Calm LAN-drop auto-save pill OR Exam Paper Name
             let exam_title = if crate::vault::has_live_paper() {
                 "LIVE EXAM PAPER"
             } else {
                 "DEMO CBT ASSESSMENT"
             };
             let et_w = font::measure_text(exam_title) as isize;
-            if ww >= 1180 {
+            let left_guard = if ww >= 860 { st_x + st_w + 26 } else { ev_x + ev_w + 20 };
+            let right_guard = lx + ww - 390;
+            if let Some((sync_txt, is_retry)) = crate::vault::checkpoint_sync_badge() {
+                let sw_p = (font::measure_text(sync_txt) as isize) + 22;
+                let sx_p = lx + (ww - sw_p) / 2;
+                if sx_p > left_guard && sx_p + sw_p < right_guard {
+                    let (s_bg, s_bdr, s_fg) = if is_retry {
+                        (0x45_1A_03, 0xF5_9E_0B, 0xFB_BF_24)
+                    } else {
+                        (0x04_2F_2E, 0x14_C3_B8, 0x14_C3_B8)
+                    };
+                    fill_round_rect_aa(&mut srf, sx_p, ly + 17, sw_p, 26, 6, s_bdr, 255);
+                    fill_round_rect_aa(&mut srf, sx_p + 1, ly + 18, sw_p - 2, 24, 5, s_bg, 255);
+                    font::draw_text(&mut srf, sx_p + 11, ly + 22, sync_txt, s_fg);
+                }
+            } else if ww >= 1180 {
                 font::draw_text(&mut srf, lx + (ww - et_w) / 2, ly + 22, exam_title, 0xE2_E8_F0);
             }
 
@@ -843,15 +858,21 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 let row = local_i / use_cols;
                 let qx = side_x + pad_s + (col as isize) * (tile_w + tile_gap);
                 let qy = pal_hdr_y + 28 + (row as isize) * (tile_h + row_gap);
-                let (q_bg, q_bdr, q_fg) = if qi == ex.q_idx {
-                    (0x0F_17_2A, 0x0F_17_2A, 0xFF_FF_FF)
-                } else if crate::vault::question_review(qi) {
+                let is_cur = qi == ex.q_idx;
+                let is_rev = crate::vault::question_review(qi);
+                let is_ans = crate::vault::question_answer(qi) != 0;
+                let (q_bg, q_bdr, q_fg) = if is_cur {
+                    (0x0F_17_2A, 0x14_C3_B8, 0xFF_FF_FF)
+                } else if is_rev {
                     (0xD9_77_06, 0xB4_53_09, 0xFF_FF_FF)
-                } else if crate::vault::question_answer(qi) != 0 {
+                } else if is_ans {
                     (0x04_78_57, 0x06_5F_46, 0xFF_FF_FF)
                 } else {
                     (0xFF_FF_FF, 0xCB_D5_E1, 0x33_41_55)
                 };
+                let g_ch = crate::vault::palette_glyph(is_cur, is_rev, is_ans);
+                let g_buf = [g_ch];
+                let g_str = core::str::from_utf8(&g_buf).unwrap_or(".");
                 let mut lbuf = [0u8; 6];
                 let mut lp = 0usize;
                 if q_total <= 9 { lbuf[lp] = b'Q'; lp += 1; }
@@ -860,7 +881,17 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 fill_round_rect_aa(&mut srf, qx, qy, tile_w, tile_h, 6, q_bdr, 255);
                 fill_round_rect_aa(&mut srf, qx + 1, qy + 1, tile_w - 2, tile_h - 2, 5, q_bg, 255);
                 let qlw = font::measure_text(q_lbl) as isize;
-                font::draw_text(&mut srf, qx + (tile_w - qlw) / 2, qy + (tile_h - 14) / 2, q_lbl, q_fg);
+                let glw = font::measure_text(g_str) as isize;
+                let g_fg = if is_cur { 0x14_C3_B8 } else { q_fg };
+                if tile_w >= glw + qlw + 10 {
+                    let tot_w = glw + 2 + qlw;
+                    let tx_q = qx + (tile_w - tot_w) / 2;
+                    font::draw_text(&mut srf, tx_q, qy + (tile_h - 14) / 2, g_str, g_fg);
+                    font::draw_text(&mut srf, tx_q + glw + 2, qy + (tile_h - 14) / 2, q_lbl, q_fg);
+                } else {
+                    font::draw_text(&mut srf, qx + 3, qy + 1, g_str, g_fg);
+                    font::draw_text(&mut srf, qx + (tile_w - qlw) / 2, qy + (tile_h - 14) / 2, q_lbl, q_fg);
+                }
             }
 
             let mut after_grid_y = pal_hdr_y + 28 + (grid_rows as isize) * (tile_h + row_gap) + 6;
@@ -880,15 +911,24 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 after_grid_y += 22;
             }
 
-            // 2x2 Compact Legend
+            // 2x2 Compact Legend (color + ASCII glyph markers; no color-only reliance)
             let leg_y = after_grid_y + 14;
             let half_w = inner_w / 2;
-            let leg_items = [
-                (0x04_78_57u32, 0x06_5F_46u32, "Answered"),
-                (0x0F_17_2Au32, 0x0F_17_2Au32, "Current"),
-                (0xB4_53_09u32, 0xB4_53_09u32, "Review"),
-                (0xFF_FF_FFu32, 0x94_A3_B8u32, "Unvisited"),
-            ];
+            let leg_items = if half_w >= 118 {
+                [
+                    (0x04_78_57u32, 0x06_5F_46u32, "* Answered"),
+                    (0x0F_17_2Au32, 0x14_C3_B8u32, "> Current"),
+                    (0xB4_53_09u32, 0xB4_53_09u32, "! Review"),
+                    (0xFF_FF_FFu32, 0x94_A3_B8u32, ". Unvisited"),
+                ]
+            } else {
+                [
+                    (0x04_78_57u32, 0x06_5F_46u32, "* Ans"),
+                    (0x0F_17_2Au32, 0x14_C3_B8u32, "> Cur"),
+                    (0xB4_53_09u32, 0xB4_53_09u32, "! Rev"),
+                    (0xFF_FF_FFu32, 0x94_A3_B8u32, ". New"),
+                ]
+            };
             if leg_y + 54 < cta_y - 12 {
                 for (li, (bg_c, bdr_c, lbl)) in leg_items.iter().enumerate() {
                     let lx_c = side_x + pad_s + ((li % 2) as isize) * half_w;
@@ -2054,14 +2094,29 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
         font::draw_text(&mut srf, st_x + 11, 5, st_txt, 0xFB_BF_24);
     }
 
-    // Center: Exam Paper Name (keep visible across 1s ticks)
+    // Center: Calm LAN-drop auto-save pill OR Exam Paper Name (keep visible across 1s ticks)
     let exam_title = if crate::vault::has_live_paper() {
         "LIVE EXAM PAPER"
     } else {
         "DEMO CBT ASSESSMENT"
     };
     let et_w = font::measure_text(exam_title) as isize;
-    if ww >= 1180 {
+    let left_guard = if ww >= 860 { st_x + st_w + 26 } else { ev_x + ev_w + 20 };
+    let right_guard = (ww as isize) - 390;
+    if let Some((sync_txt, is_retry)) = crate::vault::checkpoint_sync_badge() {
+        let sw_p = (font::measure_text(sync_txt) as isize) + 22;
+        let sx_p = ((ww as isize) - sw_p) / 2;
+        if sx_p > left_guard && sx_p + sw_p < right_guard {
+            let (s_bg, s_bdr, s_fg) = if is_retry {
+                (0x45_1A_03, 0xF5_9E_0B, 0xFB_BF_24)
+            } else {
+                (0x04_2F_2E, 0x14_C3_B8, 0x14_C3_B8)
+            };
+            fill_round_rect_aa(&mut srf, sx_p, 0, sw_p, 26, 6, s_bdr, 255);
+            fill_round_rect_aa(&mut srf, sx_p + 1, 1, sw_p - 2, 24, 5, s_bg, 255);
+            font::draw_text(&mut srf, sx_p + 11, 5, sync_txt, s_fg);
+        }
+    } else if ww >= 1180 {
         font::draw_text(&mut srf, ((ww as isize) - et_w) / 2, 5, exam_title, 0xE2_E8_F0);
     }
 

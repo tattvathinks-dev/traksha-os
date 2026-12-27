@@ -11,19 +11,22 @@ use crate::usermode;
 use crate::vfs::Vfs;
 use crate::HEAP;
 
-fn try_auto_checkpoint_tls(mem: &mut AdaptiveMemoryManager, hhdm_offset: u64) {
+fn try_auto_checkpoint_tls(mem: &mut AdaptiveMemoryManager, hhdm_offset: u64) -> bool {
     let now_ticks = timer::ticks();
     crate::vault::mark_checkpoint_attempt(now_ticks);
     let Some(tgt) = crate::vault::checkpoint_target() else {
-        return;
+        return false;
     };
     let mut serial = SerialPort;
     if !crate::vault::allow_ip(tgt.ip) {
+        crate::vault::mark_checkpoint_failed(now_ticks);
         let _ = writeln!(serial, "[EXAM-AUTOCKPT] Blocked target {}.{}.{}.{}", tgt.ip[0], tgt.ip[1], tgt.ip[2], tgt.ip[3]);
-        return;
+        return true;
     }
     let Some(st) = crate::hal::x86_64::e1000::live_state() else {
-        return;
+        crate::vault::mark_checkpoint_failed(now_ticks);
+        let _ = writeln!(serial, "[EXAM-AUTOCKPT] {} ({})", crate::vault::ERR_NIC_UNSUPPORTED, crate::vault::diag_code_label(crate::vault::ERR_NIC_UNSUPPORTED));
+        return true;
     };
     let mut path_buf = [0u8; 384];
     let prefix = b"/checkpoint?ans=";
@@ -74,8 +77,9 @@ fn try_auto_checkpoint_tls(mem: &mut AdaptiveMemoryManager, hhdm_offset: u64) {
                 }
                 if diff != 0 {
                     crate::vault::record_deny();
-                    let _ = writeln!(serial, "[VAULT-DENY] Auto-checkpoint TLS pin MISMATCH! Dirty flag retained.");
-                    return;
+                    crate::vault::mark_checkpoint_failed(now_ticks);
+                    let _ = writeln!(serial, "[VAULT-DENY] {} Auto-checkpoint TLS pin MISMATCH! Dirty flag retained.", crate::vault::ERR_TLS_PIN_MISMATCH);
+                    return true;
                 }
             }
             let text = core::str::from_utf8(&resp[..n]).unwrap_or("");
@@ -83,12 +87,17 @@ fn try_auto_checkpoint_tls(mem: &mut AdaptiveMemoryManager, hhdm_offset: u64) {
                 crate::vault::mark_checkpoint_synced(now_ticks);
                 let body_line = text.lines().last().unwrap_or("");
                 let _ = writeln!(serial, "[EXAM-AUTOCKPT] OK ({} B) | {}", n, body_line);
+                true
             } else {
+                crate::vault::mark_checkpoint_failed(now_ticks);
                 let _ = writeln!(serial, "[EXAM-AUTOCKPT] Unexpected reply ({} B); dirty retained", n);
+                true
             }
         }
         Err(e) => {
+            crate::vault::mark_checkpoint_failed(now_ticks);
             let _ = writeln!(serial, "[EXAM-AUTOCKPT] ERR: {} (dirty retained, will retry)", e);
+            true
         }
     }
 }
@@ -185,7 +194,11 @@ fn read_input_byte(
             }
         }
         if sec_changed && crate::vault::checkpoint_tick_needed(timer::ticks(), crate::vault::AUTO_CHECKPOINT_INTERVAL_TICKS) {
-            try_auto_checkpoint_tls(mem, hhdm_offset);
+            if try_auto_checkpoint_tls(mem, hhdm_offset) {
+                if let Some(f) = fb.as_deref_mut() {
+                    let _ = f.redraw_kiosk_header();
+                }
+            }
         }
         core::hint::spin_loop();
     }
@@ -995,7 +1008,7 @@ pub fn run_shell(
                         }
                     }
                 } else {
-                    let _ = writeln!(serial, "[TSOS-TLS13] No active NIC detected.");
+                    let _ = writeln!(serial, "[TSOS-TLS13] No active NIC detected ({}).", crate::vault::ERR_NIC_UNSUPPORTED);
                 }
             }
             "httpsget" => {
@@ -1047,7 +1060,7 @@ pub fn run_shell(
                         }
                     }
                 } else {
-                    let _ = writeln!(serial, "[TSOS-HTTPS] No active e1000 NIC.");
+                    let _ = writeln!(serial, "[TSOS-HTTPS] No active e1000 NIC ({}).", crate::vault::ERR_NIC_UNSUPPORTED);
                 }
             }
             "http" => {
@@ -1680,7 +1693,7 @@ pub fn run_shell(
                                     for i in 0..32 { diff |= fp[i] ^ pin_expected[i]; }
                                     if diff != 0 {
                                         crate::vault::record_deny();
-                                        let _ = writeln!(serial, "[VAULT-DENY] TLS leaf cert pin MISMATCH! Paper REJECTED.");
+                                        let _ = writeln!(serial, "[VAULT-DENY] {} TLS leaf cert pin MISMATCH! Paper REJECTED.", crate::vault::ERR_TLS_PIN_MISMATCH);
                                         continue;
                                     }
                                     let _ = writeln!(serial, "[EXAM-TLS] Leaf Cert Pin VERIFIED (64-hex exact match)");
@@ -1716,7 +1729,7 @@ pub fn run_shell(
                             }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-TLS] No live e1000 interface");
+                        let _ = writeln!(serial, "[EXAM-TLS] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
                     }
                 } else if let Some(rest) = arg.strip_prefix("fetch") {
                     if crate::vault::is_paper_loaded() {
@@ -1800,7 +1813,7 @@ pub fn run_shell(
                             }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-FETCH] No live e1000 interface");
+                        let _ = writeln!(serial, "[EXAM-FETCH] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
                     }
                 } else if let Some(rest) = arg.strip_prefix("savetls") {
                     if crate::vault::is_exam_submitted() {
@@ -1888,7 +1901,7 @@ pub fn run_shell(
                                     for i in 0..32 { diff |= fp[i] ^ pin_expected[i]; }
                                     if diff != 0 {
                                         crate::vault::record_deny();
-                                        let _ = writeln!(serial, "[VAULT-DENY] TLS leaf cert pin MISMATCH! Checkpoint NOT trusted.");
+                                        let _ = writeln!(serial, "[VAULT-DENY] {} TLS leaf cert pin MISMATCH! Checkpoint NOT trusted.", crate::vault::ERR_TLS_PIN_MISMATCH);
                                         continue;
                                     }
                                     let _ = writeln!(serial, "[EXAM-SAVE-TLS] Leaf Cert Pin VERIFIED (64-hex exact match)");
@@ -1905,7 +1918,7 @@ pub fn run_shell(
                             Err(e) => { let _ = writeln!(serial, "[EXAM-SAVE-TLS] ERR: {}", e); }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-SAVE-TLS] No live e1000 interface");
+                        let _ = writeln!(serial, "[EXAM-SAVE-TLS] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
                     }
                 } else if let Some(rest) = arg.strip_prefix("resumetls") {
                     if crate::vault::is_exam_submitted() {
@@ -1984,7 +1997,7 @@ pub fn run_shell(
                                     for i in 0..32 { diff |= fp[i] ^ pin_expected[i]; }
                                     if diff != 0 {
                                         crate::vault::record_deny();
-                                        let _ = writeln!(serial, "[VAULT-DENY] TLS leaf cert pin MISMATCH! Resume aborted.");
+                                        let _ = writeln!(serial, "[VAULT-DENY] {} TLS leaf cert pin MISMATCH! Resume aborted.", crate::vault::ERR_TLS_PIN_MISMATCH);
                                         continue;
                                     }
                                     let _ = writeln!(serial, "[EXAM-RESUME-TLS] Leaf Cert Pin VERIFIED (64-hex exact match)");
@@ -2012,7 +2025,7 @@ pub fn run_shell(
                             Err(e) => { let _ = writeln!(serial, "[EXAM-RESUME-TLS] ERR: {}", e); }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-RESUME-TLS] No live e1000 interface");
+                        let _ = writeln!(serial, "[EXAM-RESUME-TLS] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
                     }
                 } else if let Some(rest) = arg.strip_prefix("uploadtls") {
                     if crate::vault::is_exam_submitted() {
@@ -2153,7 +2166,7 @@ pub fn run_shell(
                                     for i in 0..32 { diff |= fp[i] ^ pin_expected[i]; }
                                     if diff != 0 {
                                         crate::vault::record_deny();
-                                        let _ = writeln!(serial, "[VAULT-DENY] TLS leaf cert pin MISMATCH! Receipt NOT trusted.");
+                                        let _ = writeln!(serial, "[VAULT-DENY] {} TLS leaf cert pin MISMATCH! Receipt NOT trusted.", crate::vault::ERR_TLS_PIN_MISMATCH);
                                         continue;
                                     }
                                     let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] Leaf Cert Pin VERIFIED (64-hex exact match)");
@@ -2167,7 +2180,7 @@ pub fn run_shell(
                             }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] No live e1000 interface");
+                        let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
                     }
                 } else if let Some(rest) = arg.strip_prefix("upload") {
                     if crate::vault::is_exam_submitted() {
@@ -2262,7 +2275,7 @@ pub fn run_shell(
                             }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-UPLOAD] No live e1000 interface");
+                        let _ = writeln!(serial, "[EXAM-UPLOAD] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
                     }
                 } else if let Some(rest) = arg.strip_prefix("id ") {
                     match crate::vault::set_candidate_id(rest.trim()) {
@@ -2328,7 +2341,7 @@ pub fn run_shell(
                         }
                     }
                     crate::wm::sync_net_ui(e1k > 0);
-                    crate::wm::push_term_out(if e1k > 0 { "[NET] Intel e1000 NIC detected" } else { "[NET] No active NIC detected" });
+                    crate::wm::push_term_out(if e1k > 0 { "[NET] Intel e1000 NIC detected" } else { "[NET] No NIC (ERR-NIC-04)" });
                     let redrawn = match fb.as_deref_mut() { Some(f) => f.redraw_desktop(), None => false };
                     let ring_ok = crate::hal::x86_64::e1000::ring_self_test();
                     let q_ok = crate::hal::x86_64::e1000::queue_self_test();
