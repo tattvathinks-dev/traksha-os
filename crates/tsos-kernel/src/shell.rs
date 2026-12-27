@@ -158,9 +158,10 @@ pub fn run_shell(
     mut fb: Option<&mut FbConsole>,
 ) -> ! {
     let mut serial = SerialPort;
-    let _ = writeln!(serial, "\n[TSOS-SH]   v32.1.0 Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.");
+    let _ = writeln!(serial, "\n[TSOS-SH]   {} | v{} Ready (TCP/HTTP + DNS/UDP + TSVM). Type 'help'.", ATTRIBUTION_BANNER, VERSION);
     if let Some(ref mut f) = fb {
-        let _ = writeln!(f, "\n[TSOS-SH] V13.1.0 READY (TCP/HTTP + DNS). TYPE 'HELP'.");
+        let _ = writeln!(f, "\nTraksha OS (TSOS) - Developed by Tattvashila Labs");
+        let _ = writeln!(f, "Shell v{} Ready (TCP/HTTP + DNS). Type 'help'.", VERSION);
     }
 
     crate::wm::reset_fs_entries();

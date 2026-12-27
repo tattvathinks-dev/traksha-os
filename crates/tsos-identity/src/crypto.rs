@@ -281,6 +281,43 @@ mod tests {
     }
 
     #[test]
+    fn test_fips_sha256_multiblock_and_streaming() {
+        // 0-byte empty vector
+        assert!(ct_eq(
+            &sha256(b""),
+            &hex32("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        ));
+
+        // 56-byte (448-bit) exact two-block padding boundary (FIPS 180-4)
+        let msg56 = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+        assert_eq!(msg56.len(), 56);
+        assert!(ct_eq(
+            &sha256(msg56),
+            &hex32("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"),
+        ));
+
+        // 112-byte (896-bit) multi-block vector (FIPS 180-4)
+        let msg112 = b"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu";
+        assert_eq!(msg112.len(), 112);
+        let exp112 = hex32("cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1");
+        assert!(ct_eq(&sha256(msg112), &exp112));
+
+        // 372-byte (5 full blocks + 52-byte tail) one-shot vs streaming chunk parity
+        let mut msg372 = [0u8; 372];
+        for (i, b) in msg372.iter_mut().enumerate() {
+            *b = (i as u8).wrapping_mul(31).wrapping_add(7);
+        }
+        let oneshot = sha256(&msg372);
+        for chunk_sz in [1usize, 17, 37, 64, 100] {
+            let mut h = Sha256::new();
+            for chunk in msg372.chunks(chunk_sz) {
+                h.update(chunk);
+            }
+            assert!(ct_eq(&h.finalize(), &oneshot));
+        }
+    }
+
+    #[test]
     fn test_rfc4231_hmac_sha256_tc2_and_tc6() {
         let got2 = hmac_sha256(b"Jefe", b"what do ya want for nothing?");
         let exp2 = hex32("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");

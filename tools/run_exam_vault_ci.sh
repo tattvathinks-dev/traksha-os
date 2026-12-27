@@ -12,7 +12,7 @@ sleep 1
   timeout 20 qemu-system-x86_64 -m 512M -cdrom tsos.iso -display none -serial stdio -monitor none > /tmp/tsos_ci_qemu.log 2>&1 || true
 
 EXPECTED="8f99675dfa5e6411"
-CI_EXPECTED="$(python3 -c 'import hashlib,sys; sys.path.insert(0,"tools"); import parametric_exam, exam_server; p=parametric_exam.generate_paper("TSOS-2027-S1","CI-2026"); print(hashlib.sha256(exam_server.render_parametric_paper(p).encode()).hexdigest()[:16])')"
+CI_EXPECTED="$(python3 -c 'import hashlib,sys; sys.path.insert(0,"tools"); import parametric_exam, exam_server; p=parametric_exam.generate_paper("TSOS-2027-S1","CI-2026"); print(hashlib.sha256(exam_server.render_pipe_paper(p).encode()).hexdigest()[:16])')"
 CI_SCORE="$(python3 -c 'import sys; sys.path.insert(0,"tools"); import parametric_exam; p=parametric_exam.generate_paper("TSOS-2027-S1","CI-2026"); print("PASS (1/1)" if p["answer_key"][0]=="B" else "0/1 (0%)")')"
 grep -q "BODY_SHA256=${CI_EXPECTED}" /tmp/tsos_ci_qemu.log || { echo "FAIL: kernel BODY_SHA256 mismatch (expected ${CI_EXPECTED})"; cat /tmp/tsos_ci_qemu.log; exit 1; }
 grep -q "ACCEPTED_LIVE" /tmp/tsos_ci_qemu.log || { echo "FAIL: upload not accepted"; cat /tmp/tsos_ci_qemu.log; exit 1; }

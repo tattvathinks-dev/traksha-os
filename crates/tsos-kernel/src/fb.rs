@@ -1,5 +1,6 @@
 use core::fmt;
 use core::sync::atomic::{AtomicPtr, Ordering};
+use crate::desktop::theme;
 
 #[repr(C)]
 struct FramebufferRequest {
@@ -165,8 +166,8 @@ impl FbConsole {
                 bpp: fb.bpp,
                 col: 2,
                 row: 5,
-                fg: 0xE2E8F0,
-                bg: 0x0B1020,
+                fg: theme::TEXT_PRIMARY,
+                bg: theme::BG_CANVAS,
                 dashboard_active: false,
             };
             con.clear();
@@ -185,9 +186,9 @@ impl FbConsole {
     }
 
     fn draw_header(&mut self) {
-        self.fill_rect(0, 0, self.width, 48, 0x162038);
-        self.fill_rect(0, 48, self.width, 3, 0xF59E0B);
-        self.draw_str_at(20, 16, "TRAKSHA OS (TSOS) - DEVELOPED BY TATTVASHILA LABS", 0xF59E0B, 0x162038, 2);
+        self.fill_rect(0, 0, self.width, 48, theme::BG_CHROME);
+        self.fill_rect(0, 48, self.width, 1, theme::BORDER_SUBTLE);
+        self.draw_str_at(20, 16, "Traksha OS (TSOS) - Developed by Tattvashila Labs", theme::TEXT_PRIMARY, theme::BG_CHROME, 2);
     }
 
     fn fill_rect(&self, x: usize, y: usize, w: usize, h: usize, color: u32) {
@@ -248,11 +249,9 @@ impl FbConsole {
     }
 
     fn draw_card(&self, x: usize, y: usize, w: usize, h: usize, accent: u32) {
-        let border = 0x24324B;
-        let surface = 0x131C31;
-        self.fill_round_rect(x, y, w, h, 10, border);
-        self.fill_round_rect(x + 1, y + 1, w.saturating_sub(2), h.saturating_sub(2), 9, surface);
-        self.fill_rect(x + 12, y + 1, w.saturating_sub(24), 3, accent);
+        self.fill_round_rect(x, y, w, h, 10, theme::BORDER_SUBTLE);
+        self.fill_round_rect(x + 1, y + 1, w.saturating_sub(2), h.saturating_sub(2), 9, theme::BG_SURFACE);
+        self.fill_rect(x + 12, y + 1, w.saturating_sub(24), 2, accent);
     }
 
     fn draw_badge(&self, x: usize, y: usize, label: &str, bg: u32, fg: u32, scale: usize) {
@@ -264,8 +263,7 @@ impl FbConsole {
     }
 
     fn draw_bar(&self, x: usize, y: usize, w: usize, h: usize, pct: usize, fill: u32) {
-        let track = 0x1E293B;
-        self.fill_round_rect(x, y, w, h, h / 2, track);
+        self.fill_round_rect(x, y, w, h, h / 2, theme::BG_ELEVATED);
         let fw = (w * pct.min(100)) / 100;
         if fw >= h {
             self.fill_round_rect(x, y, fw, h, h / 2, fill);
@@ -273,14 +271,14 @@ impl FbConsole {
     }
 
     fn draw_emblem(&self, cx: usize, cy: usize, size: usize) {
-        // Native geometric Traksha diamond-shield mark in Sovereign Amber
-        let amber = 0xF59E0B;
-        let core = 0x0B1020;
-        let light = 0xFDE68A;
+        // Native geometric Traksha diamond-shield mark in monochrome off-white/slate
+        let outer = theme::ACCENT_SOLID;
+        let core = theme::BG_CANVAS;
+        let spark_col = theme::TEXT_SECONDARY;
         for dy in 0..=size {
             let span = size - dy;
-            self.fill_rect(cx.saturating_sub(span), cy + dy, span * 2 + 1, 1, amber);
-            self.fill_rect(cx.saturating_sub(span), cy.saturating_sub(dy), span * 2 + 1, 1, amber);
+            self.fill_rect(cx.saturating_sub(span), cy + dy, span * 2 + 1, 1, outer);
+            self.fill_rect(cx.saturating_sub(span), cy.saturating_sub(dy), span * 2 + 1, 1, outer);
         }
         let inner = size * 55 / 100;
         for dy in 0..=inner {
@@ -289,7 +287,7 @@ impl FbConsole {
             self.fill_rect(cx.saturating_sub(span), cy.saturating_sub(dy), span * 2 + 1, 1, core);
         }
         let spark = (size * 22 / 100).max(2);
-        self.fill_rect(cx.saturating_sub(spark), cy.saturating_sub(spark), spark * 2 + 1, spark * 2 + 1, light);
+        self.fill_rect(cx.saturating_sub(spark), cy.saturating_sub(spark), spark * 2 + 1, spark * 2 + 1, spark_col);
     }
 
     fn draw_u32_str(&self, x: usize, y: usize, mut n: usize, fg: u32, bg: u32, scale: usize) {
