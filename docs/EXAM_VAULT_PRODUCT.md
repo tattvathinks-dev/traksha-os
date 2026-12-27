@@ -1,4 +1,4 @@
-# Traksha OS (TSOS) — Exam Vault Product Guide (v25.1.0)
+# Traksha OS (TSOS) — Exam Vault Product Guide (v32.1.0)
 
 **Attribution:** Traksha OS (TSOS) — Developed by Tattvashila Labs
 **Entity Status:** Unincorporated research & engineering project (prior to April 1, 2027)

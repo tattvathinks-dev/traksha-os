@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Traksha OS (TSOS) — Exam Vault Proctor Server (v25.1.0 Compatible)
+Traksha OS (TSOS) — Exam Vault Proctor Server (v32.1.0 Compatible)
 Developed by Tattvashila Labs
 Zero external dependencies. Serves /exam.txt, /paper, /submit, /admin, and /export.csv.
 """
