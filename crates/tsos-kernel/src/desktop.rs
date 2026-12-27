@@ -922,6 +922,64 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             if canvas_w >= 680 {
                 font::draw_text(&mut srf, lx + canvas_w - ctx_rw - 28, body_y + 10, ctx_rs, 0x47_55_69);
             }
+            if crate::vault::has_candidate_checkin() {
+                let mut cnb = [0u8; crate::vault::CAND_NAME_CAP];
+                let cnn = crate::vault::get_candidate_name(&mut cnb);
+                let mut csb = [0u8; crate::vault::CAND_SEAT_CAP];
+                let csn = crate::vault::get_candidate_seat(&mut csb);
+                let mut cand_line = [0u8; 48];
+                let mut clp = 0usize;
+                for &b in &cnb[..cnn] {
+                    if clp < cand_line.len() { cand_line[clp] = b; clp += 1; }
+                }
+                if csn > 0 {
+                    for &b in b" | Seat " {
+                        if clp < cand_line.len() { cand_line[clp] = b; clp += 1; }
+                    }
+                    for &b in &csb[..csn] {
+                        if clp < cand_line.len() { cand_line[clp] = b; clp += 1; }
+                    }
+                }
+                let ctx_lw = font::measure_text(ctx_left) as isize;
+                let mid_left = lx + 28 + ctx_lw + 18;
+                let mid_right = if canvas_w >= 680 {
+                    lx + canvas_w - ctx_rw - 28 - 18
+                } else {
+                    lx + canvas_w - 28
+                };
+                let avail = mid_right - mid_left;
+                if clp > 0 && avail >= 96 {
+                    let max_tw = (avail - 22) as usize;
+                    let full_s = core::str::from_utf8(&cand_line[..clp]).unwrap_or("");
+                    let mut show_buf = [0u8; 48];
+                    let show_s = if font::measure_text(full_s) <= max_tw {
+                        full_s
+                    } else {
+                        let mut end = clp;
+                        while end > 0 {
+                            let take = end.min(show_buf.len() - 2);
+                            show_buf[..take].copy_from_slice(&cand_line[..take]);
+                            show_buf[take] = b'.';
+                            show_buf[take + 1] = b'.';
+                            let cand_s = core::str::from_utf8(&show_buf[..take + 2]).unwrap_or("..");
+                            if font::measure_text(cand_s) <= max_tw {
+                                break;
+                            }
+                            end = end.saturating_sub(1);
+                        }
+                        let take = end.min(show_buf.len() - 2);
+                        show_buf[..take].copy_from_slice(&cand_line[..take]);
+                        show_buf[take] = b'.';
+                        show_buf[take + 1] = b'.';
+                        core::str::from_utf8(&show_buf[..take + 2]).unwrap_or("..")
+                    };
+                    let sw_c = (font::measure_text(show_s) as isize) + 22;
+                    let sx_c = mid_left + (avail - sw_c) / 2;
+                    fill_round_rect_aa(&mut srf, sx_c, body_y + 5, sw_c, 23, 6, 0x14_C3_B8, 255);
+                    fill_round_rect_aa(&mut srf, sx_c + 1, body_y + 6, sw_c - 2, 21, 5, 0xF0_FD_FA, 255);
+                    font::draw_text(&mut srf, sx_c + 11, body_y + 9, show_s, 0x0F_17_2A);
+                }
+            }
 
             // Centered readable Question Card geometry (max 960px wide inside canvas)
             let card_max_w = 960isize;
