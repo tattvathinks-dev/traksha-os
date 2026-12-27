@@ -101,22 +101,7 @@ static HHDM_REQUEST: HhdmRequest = HhdmRequest {
     response: AtomicPtr::new(core::ptr::null_mut()),
 };
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum BootMode {
-    Embedded,
-    ComputeStandard,
-    ComputeFullParallel,
-}
-
-impl BootMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BootMode::Embedded => "EMBEDDED MODE (Low-Resource / Single-Core)",
-            BootMode::ComputeStandard => "COMPUTE MODE (Standard SMP)",
-            BootMode::ComputeFullParallel => "COMPUTE MODE (Full Parallel 8G+ Tier)",
-        }
-    }
-}
+pub use tsos_core::BootMode;
 
 #[derive(Copy, Clone)]
 pub struct MemoryRegion {
@@ -195,11 +180,7 @@ pub fn probe_hardware() -> HardwareProfile {
 
     let usable_ram_mib = usable_bytes / (1024 * 1024);
 
-    let boot_mode = match tsos_identity::SharedBootMode::classify(usable_ram_mib, cpu_count) {
-        tsos_identity::SharedBootMode::Embedded => BootMode::Embedded,
-        tsos_identity::SharedBootMode::Compute if usable_ram_mib >= 7680 => BootMode::ComputeFullParallel,
-        tsos_identity::SharedBootMode::Compute => BootMode::ComputeStandard,
-    };
+    let boot_mode = tsos_core::select_boot_mode(usable_ram_mib, cpu_count);
 
     HardwareProfile {
         usable_ram_mib,

@@ -26,6 +26,7 @@ version = "0.1.0"
 name = "tsos-kernel"
 version = "1.1.0"
 dependencies = [
+ "tsos-core",
  "tsos-identity",
  "tsos-vm",
 ]
