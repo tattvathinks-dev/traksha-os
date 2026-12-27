@@ -206,7 +206,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         }
     }
     bar.fill_rect_alpha(0, BAR_H - 1, cw, 1, 0x94_A3_B8, 36);
-    fill_circle_aa(&mut bar, 20, 17, 6, 0xF5_9E_0B, 255);
+    fill_circle_aa(&mut bar, 20, 17, 6, 0x14_C3_B8, 255);
     font::draw_text(&mut bar, 34, 8, "Traksha OS", 0xF8_FA_FC);
     if crate::vault::is_kiosk_active() {
         font::draw_text(&mut bar, 148, 8, "Exam Mode", 0x34_D3_99);
