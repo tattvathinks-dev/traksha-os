@@ -46,16 +46,17 @@ This document captures the non-negotiable engineering rules and the post-`v34.12
 - Upgrade audit receipt signing and offline verification across `tools/exam_server.py` and `tools/verify_receipt.py` from optional symmetric HMAC-SHA256 to asymmetric **Ed25519** signatures (while preserving SHA-256 hash-chain continuity across `seq` / `prev_hash` / `entry_hash` and 100% HMAC-SHA256 backward compatibility).
 - Pure-Python stdlib RFC 8032 helper (`tools/tsos_ed25519.py`) supports PKCS#8/SPKI PEM and 64-hex/raw 32-byte keys with zero new dependencies and zero GPL code.
 - Enables independent third-party verification using only the proctor server's published public key (`--pubkey <path>`), with zero shared-secret exposure.
-- **Status:** Implemented (`v34.14.0`; run `python3 tools/verify_receipt_selftest.py` on WSL2 to verify and tag).
+- **Status:** DONE (`730042d`).
 
-### 4. Exam Vault UX Polish
-- **Glyph + color palette:** Accessible dual-encoded status indicators (never color-only), anchored by Traksha Teal (`#14C3B8`).
-- **Pre-rendered Indic / math bitmap tiles in `.tsospkg`:** Offline, deterministic rendering of regional-language scripts and mathematical notation inside `#![no_std]` without runtime font-engine bloat.
-- **Spatial Row × Seat `:8095` map:** Live proctor seat-grid view for exam halls showing check-in, sync, heartbeat, and alert states by physical seat.
-- **Calm LAN-drop banner:** Non-panicking transient connectivity banner instructing candidates that answers remain safe during brief link interruptions.
-- **`ERR-NIC-04` boot codes:** Clear, structured diagnostic codes on boot/network failures (e.g., unsupported or missing NIC) for fast floor triage.
-- **Human fingerprint words:** Pronounceable word-list encoding of TLS leaf certificate / receipt fingerprints for rapid visual verification by proctors.
-- **Optional Daylight Lab light toggle:** High-contrast light theme option for bright exam halls alongside the default vibrant dark-accented palette.
+### 4. `v34.15.0` — Exam Vault UX Polish & Proctor Fleet Monitor
+- **Glyph + color palette:** Accessible dual-encoded status indicators (`● Active`, `⚠ Stale`, `✓ Submitted`, `✖ Tamper`), anchored by Traksha Teal (`#14C3B8`) on a vibrant dark-slate theme.
+- **Pre-rendered Indic / math bitmap tiles in `.tsospkg`:** Offline, deterministic rendering of regional-language scripts and mathematical notation inside `#![no_std]` without runtime font-engine bloat. *(Queued)*
+- **Spatial Row × Seat `:8095` map:** Live proctor seat-grid view (`tools/proctor_dashboard.py`, configurable `--cols`, default `8`) with `All`/`Active`/`Stale`/`Submitted` filter pills and `--pubkey` Ed25519 / HMAC / `TAMPER_ALERT` receipt integrity badges.
+- **Calm LAN-drop banner:** Non-panicking transient connectivity banner instructing candidates that answers remain safe during brief link interruptions. *(Queued)*
+- **`ERR-NIC-04` boot codes:** Clear, structured diagnostic codes on boot/network failures (e.g., unsupported or missing NIC) for fast floor triage. *(Queued)*
+- **Human fingerprint words:** Pronounceable word-list encoding of TLS leaf certificate / receipt fingerprints for rapid visual verification by proctors. *(Queued)*
+- **Optional Daylight Lab light toggle:** High-contrast light theme option for bright exam halls alongside the default vibrant dark-accented palette. *(Queued)*
+- **Status:** `v34.15.0` implemented for `:8095` Proctor Fleet Monitor (`tools/proctor_dashboard.py` + `tools/proctor_dashboard_selftest.py`); run selftest on WSL2 to verify and tag. Remaining Exam Vault kernel/client UX items queued.
 
 ### 5. Stage 2 Pivot — Non-ATM Kiosk & Thin-Client Fleet
 - Expand beyond Exam Vault into adjacent high-integrity, read-only institutional endpoints (explicitly **not** cash-dispensing ATMs):
