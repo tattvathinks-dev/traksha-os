@@ -684,7 +684,7 @@ pub fn run_shell(
                     ("e1000_ring_wired", crate::hal::x86_64::e1000::e1000_ring_wired_self_test()),
                     ("tgl_span_wired", crate::hal::x86_64::tigerlake::tgl_span_wired_self_test()),
                     ("input_bitmap_wired", crate::input::input_bitmap_wired_self_test()),
-                    ("desktop_diag_wired", crate::desktop::desktop_diag_wired_self_test()),
+                    ("desktop_diag_wired", crate::desktop::desktop_diag_wired_self_test() && tsos_core::theme::theme_self_test()),
                     ("identity_full_audit", tsos_identity::identity_full_audit_self_test()),
                     ("storage_ro_attest", crate::hal::storage_ro_attest_self_test()),
                     ("shell_version_sync", tsos_identity::VERSION == "32.1.0"),

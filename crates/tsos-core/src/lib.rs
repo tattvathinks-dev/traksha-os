@@ -1,5 +1,6 @@
 #![no_std]
 
+pub mod theme;
 pub mod tiles;
 
 use core::fmt::Write;
