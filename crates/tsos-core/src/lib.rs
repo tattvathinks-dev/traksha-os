@@ -2,6 +2,7 @@
 
 pub mod theme;
 pub mod tiles;
+pub mod ai_engine;
 
 use core::fmt::Write;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};

@@ -69,3 +69,9 @@ This document captures the non-negotiable engineering rules and the post-`v34.12
   - **Passbook printers** (dedicated read-only kiosk hosts)
   - **CSC / e-Mitra / hospital token kiosks**
   - **Managed thin-clients** requiring immutable boot, zero-USB provisioning, and read-only host storage
+
+## Offline Multi-Intelligence AI Engine (`tsos-ai`) — Planned Architecture
+- **Split Design:** Keep `#![no_std]` kernel + Exam Vault core minimal, deterministic, and bootable on 512MB RAM lab PCs; run `tsos-ai` as a separate, signed, role-gated **Ring-3 userspace module**.
+- **Exam Vault Security Rule:** Candidate nodes run **zero** generative/answering AI during exams and stay air-gapped or local-LAN-only. Only lightweight offline anti-cheat anomaly detection (timing, focus, USB/hardware hot-plug) runs on the system/proctor side.
+- **Offline Bilingual Authoring:** On Authority/Admin nodes, `tsos-ai` drafts natural, context-aware Hindi/regional question banks from English offline; human reviewer sign-off + Ed25519 signature + `TSOSTIL1` tile baking happen **before** distribution to exam PCs.
+- **Bilingual Exam UI:** Move from stem-only PoC strip to `[ EN | HI ]` language toggle supporting both question stems and option-level `TSOSTIL1` tiles where options are prose.
