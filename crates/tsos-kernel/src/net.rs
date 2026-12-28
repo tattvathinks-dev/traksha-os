@@ -1686,5 +1686,175 @@ pub fn nic_classify_self_test() -> bool {
         && nic_model_name(0x1234, 0x5678) == "Unknown Ethernet NIC"
         && NicDriverStatus::DetectedUnsupported.as_str() == "DETECTED_UNSUPPORTED";
 
-    ok_e1000 && ok_virtio && ok_r8169 && ok_e1000e && ok_unknown
+    ok_e1000 && ok_virtio && ok_r8169 && ok_e1000e && ok_unknown && nic_hw_ring_self_test()
+}
+
+/// Public-datasheet MMIO register offsets & 16-byte DMA descriptor ring layout
+/// for Realtek RTL8111/8168/8169/8136/8125 (`r8169`). Zero GPL, `#![no_std]`.
+pub mod r8169_spec {
+    pub const REG_MAC0: usize = 0x00;
+    pub const REG_TX_DESC_LO: usize = 0x20;
+    pub const REG_TX_DESC_HI: usize = 0x24;
+    pub const REG_CHIP_CMD: usize = 0x37;
+    pub const REG_TX_POLL: usize = 0x38;
+    pub const REG_INTR_MASK: usize = 0x3C;
+    pub const REG_INTR_STATUS: usize = 0x3E;
+    pub const REG_TX_CFG: usize = 0x40;
+    pub const REG_RX_CFG: usize = 0x44;
+    pub const REG_CFG_9346: usize = 0x50;
+    pub const REG_PHY_STATUS: usize = 0x6C;
+    pub const REG_RX_DESC_LO: usize = 0xE4;
+    pub const REG_RX_DESC_HI: usize = 0xE8;
+
+    pub const CMD_RESET: u8 = 1 << 4;
+    pub const CMD_RX_ENABLE: u8 = 1 << 3;
+    pub const CMD_TX_ENABLE: u8 = 1 << 2;
+    pub const PHY_LINK_UP: u8 = 1 << 1;
+
+    pub const DESC_OWN: u32 = 1 << 31;
+    pub const DESC_EOR: u32 = 1 << 30;
+    pub const DESC_FS: u32 = 1 << 29;
+    pub const DESC_LS: u32 = 1 << 28;
+    pub const DESC_LEN_MASK: u32 = 0x3FFF;
+
+    #[repr(C)]
+    #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+    pub struct R8169Desc {
+        pub opts1: u32,
+        pub opts2: u32,
+        pub addr: u64,
+    }
+
+    impl R8169Desc {
+        pub const fn empty() -> Self {
+            Self { opts1: 0, opts2: 0, addr: 0 }
+        }
+
+        pub const fn rx_ready(buf_phys: u64, buf_len: u16, end_of_ring: bool) -> Self {
+            let eor = if end_of_ring { DESC_EOR } else { 0 };
+            Self {
+                opts1: DESC_OWN | eor | ((buf_len as u32) & DESC_LEN_MASK),
+                opts2: 0,
+                addr: buf_phys,
+            }
+        }
+
+        pub const fn tx_submit(buf_phys: u64, pkt_len: u16, end_of_ring: bool) -> Self {
+            let eor = if end_of_ring { DESC_EOR } else { 0 };
+            Self {
+                opts1: DESC_OWN | eor | DESC_FS | DESC_LS | ((pkt_len as u32) & DESC_LEN_MASK),
+                opts2: 0,
+                addr: buf_phys,
+            }
+        }
+
+        #[inline]
+        pub const fn is_owned_by_nic(&self) -> bool {
+            (self.opts1 & DESC_OWN) != 0
+        }
+    }
+
+    #[inline]
+    pub const fn is_link_up(phy_status: u8) -> bool {
+        (phy_status & PHY_LINK_UP) != 0
+    }
+}
+
+/// Public-datasheet MMIO register offsets & 16-byte DMA descriptor ring layout
+/// for Intel I217/I218/I219 PCIe (`e1000e`). Zero GPL, `#![no_std]`.
+pub mod e1000e_spec {
+    pub const REG_CTRL: usize = 0x0000;
+    pub const REG_STATUS: usize = 0x0008;
+    pub const REG_RCTL: usize = 0x0100;
+    pub const REG_TCTL: usize = 0x0400;
+    pub const REG_RDBAL: usize = 0x2800;
+    pub const REG_RDBAH: usize = 0x2804;
+    pub const REG_RDLEN: usize = 0x2808;
+    pub const REG_RDH: usize = 0x2810;
+    pub const REG_RDT: usize = 0x2818;
+    pub const REG_TDBAL: usize = 0x3800;
+    pub const REG_TDBAH: usize = 0x3804;
+    pub const REG_TDLEN: usize = 0x3808;
+    pub const REG_TDH: usize = 0x3810;
+    pub const REG_TDT: usize = 0x3818;
+    pub const REG_RAL0: usize = 0x5400;
+    pub const REG_RAH0: usize = 0x5404;
+
+    pub const STATUS_LU: u32 = 1 << 1;
+    pub const RX_STAT_DD: u8 = 1 << 0;
+    pub const RX_STAT_EOP: u8 = 1 << 1;
+    pub const TX_CMD_EOP: u8 = 1 << 0;
+    pub const TX_CMD_IFCS: u8 = 1 << 1;
+    pub const TX_CMD_RS: u8 = 1 << 3;
+    pub const TX_STAT_DD: u8 = 1 << 0;
+
+    #[repr(C)]
+    #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+    pub struct E1000eRxDesc {
+        pub addr: u64,
+        pub length: u16,
+        pub checksum: u16,
+        pub status: u8,
+        pub errors: u8,
+        pub special: u16,
+    }
+
+    #[repr(C)]
+    #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+    pub struct E1000eTxDesc {
+        pub addr: u64,
+        pub length: u16,
+        pub cso: u8,
+        pub cmd: u8,
+        pub status: u8,
+        pub css: u8,
+        pub special: u16,
+    }
+
+    impl E1000eTxDesc {
+        pub const fn submit(buf_phys: u64, pkt_len: u16) -> Self {
+            Self {
+                addr: buf_phys,
+                length: pkt_len,
+                cso: 0,
+                cmd: TX_CMD_EOP | TX_CMD_IFCS | TX_CMD_RS,
+                status: 0,
+                css: 0,
+                special: 0,
+            }
+        }
+    }
+
+    #[inline]
+    pub const fn is_link_up(status_reg: u32) -> bool {
+        (status_reg & STATUS_LU) != 0
+    }
+}
+
+pub fn nic_hw_ring_self_test() -> bool {
+    let sizes_ok = core::mem::size_of::<r8169_spec::R8169Desc>() == 16
+        && core::mem::size_of::<e1000e_spec::E1000eRxDesc>() == 16
+        && core::mem::size_of::<e1000e_spec::E1000eTxDesc>() == 16;
+
+    let r_rx_last = r8169_spec::R8169Desc::rx_ready(0x20_0000, 1536, true);
+    let r_tx = r8169_spec::R8169Desc::tx_submit(0x21_0000, 64, false);
+    let r_ok = r_rx_last.is_owned_by_nic()
+        && (r_rx_last.opts1 & r8169_spec::DESC_EOR) != 0
+        && (r_rx_last.opts1 & r8169_spec::DESC_LEN_MASK) == 1536
+        && r_tx.is_owned_by_nic()
+        && (r_tx.opts1 & r8169_spec::DESC_FS) != 0
+        && (r_tx.opts1 & r8169_spec::DESC_LS) != 0
+        && (r_tx.opts1 & r8169_spec::DESC_EOR) == 0
+        && r8169_spec::is_link_up(r8169_spec::PHY_LINK_UP)
+        && !r8169_spec::is_link_up(0);
+
+    let e_tx = e1000e_spec::E1000eTxDesc::submit(0x30_0000, 128);
+    let e_ok = e_tx.length == 128
+        && e_tx.cmd == (e1000e_spec::TX_CMD_EOP | e1000e_spec::TX_CMD_IFCS | e1000e_spec::TX_CMD_RS)
+        && e1000e_spec::is_link_up(e1000e_spec::STATUS_LU)
+        && !e1000e_spec::is_link_up(0)
+        && e1000e_spec::REG_RDBAL == 0x2800
+        && e1000e_spec::REG_TDBAL == 0x3800;
+
+    sizes_ok && r_ok && e_ok
 }
