@@ -414,7 +414,9 @@ impl FbConsole {
     }
 
     pub fn write_byte(&mut self, byte: u8) {
-        if self.dashboard_active { return; }
+        if self.dashboard_active || crate::vault::is_kiosk_active() {
+            return;
+        }
         let scale = 2;
         let char_w = 6 * scale;
         let char_h = 9 * scale;
