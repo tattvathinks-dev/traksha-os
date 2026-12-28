@@ -224,6 +224,49 @@ impl FbConsole {
         }
     }
 
+    /// Blits a validated 1-bit MSB-first `TSOSTIL1` tile with transparent background and
+    /// strict framebuffer/pitch clipping (no full-screen redraw, zero panics).
+    #[allow(dead_code)]
+    pub fn blit_tile_1bit(
+        &self,
+        dst_x: usize,
+        dst_y: usize,
+        tile: &tsos_core::tiles::TileRef<'_>,
+        fg_color: u32,
+    ) {
+        if self.base.is_null() || self.bpp != 32 || dst_x >= self.width || dst_y >= self.height {
+            return;
+        }
+        let draw_w = (tile.width as usize).min(self.width - dst_x);
+        let draw_h = (tile.height as usize).min(self.height - dst_y);
+        for ty in 0..draw_h {
+            let py = dst_y + ty;
+            let Some(row_off) = py.checked_mul(self.pitch) else {
+                return;
+            };
+            let Some(row_addr) = (self.base as usize).checked_add(row_off) else {
+                return;
+            };
+            for tx in 0..draw_w {
+                if tile.pixel(tx as u16, ty as u16) {
+                    let px = dst_x + tx;
+                    let Some(col_off) = px.checked_mul(4) else {
+                        return;
+                    };
+                    let Some(col_end) = col_off.checked_add(4) else {
+                        return;
+                    };
+                    if col_end > self.pitch {
+                        break;
+                    }
+                    unsafe {
+                        ((row_addr + col_off) as *mut u32).write_volatile(fg_color);
+                    }
+                }
+            }
+        }
+    }
+
     fn fill_round_rect(&self, x: usize, y: usize, w: usize, h: usize, r: usize, color: u32) {
         if w < r * 2 || h < r * 2 {
             self.fill_rect(x, y, w, h, color);

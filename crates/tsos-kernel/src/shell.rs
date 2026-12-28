@@ -669,7 +669,7 @@ pub fn run_shell(
                     ("sched_pool_wired", crate::scheduler::sched_pool_wired_self_test()),
                     ("heap_align_wired", crate::heap::heap_align_wired_self_test()),
                     ("mem_span_wx_wired", crate::memory::mem_span_wx_wired_self_test()),
-                    ("fb_span_wired", crate::fb::fb_span_wired_self_test()),
+                    ("fb_span_wired", crate::fb::fb_span_wired_self_test() && tsos_core::tiles::tiles_self_test()),
                     ("gfx_dirty_digest", crate::gfx::gfx_dirty_digest_self_test()),
                     ("wm_rate_wired", crate::wm::wm_rate_wired_self_test()),
                     ("rtc_buf_wired", crate::hal::x86_64::rtc::rtc_buf_wired_self_test()),

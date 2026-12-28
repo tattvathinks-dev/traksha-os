@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod tiles;
+
 use core::fmt::Write;
 use tsos_identity::{ATTRIBUTION_BANNER, VERSION};
 use tsos_vm::{self, VmContext, APP_ADAPT, APP_CALC, APP_SYSINFO, CAP_LOG, CAP_MATH, CAP_SYSINFO};
