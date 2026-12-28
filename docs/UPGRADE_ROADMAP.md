@@ -41,11 +41,11 @@ This document captures the non-negotiable engineering rules and the post-`v34.12
   - **`r8169`** — Realtek RTL8111/8168 Gigabit Ethernet family (PCI `10ec:8168` / `8169` / `8161` / `8136` / `8125`).
   - **`e1000e`** — Intel I219-V / I217 / I218 PCIe Gigabit Ethernet family (e.g., Dell/HP/Lenovo OptiPlex, EliteDesk, ThinkCentre).
 - Maintain `x86_64` / `aarch64` / `riscv64` compile parity and gate rollout using `tools/hw_survey.sh` reports from target pilot labs.
-- **Status (`v34.19.0` — Multi-NIC PCI Classification + Driver Trait Scaffold):** Implemented (`net.rs`, `pci.rs`, `main.rs`, `shell.rs`).
+- **Status (`v34.19.0` — Multi-NIC PCI Classification + Driver Trait Scaffold):** DONE (`4872505`).
   - Added `NicKind` (`E1000`, `E1000e`, `RealtekR8169`, `VirtioNet`, `Unknown`), `NicDriverStatus` (`ACTIVE` / `DETECTED_UNSUPPORTED`), `classify_nic(vendor, device)`, `nic_model_name(vendor, device)`, and honest detection-only `NicDriverInfo` scaffolds (`R8169DriverScaffold`, `E1000eDriverScaffold` — zero fake packet TX/RX).
   - Updated `PciDevice::label()`, boot serial logging, `netinfo` shell command, `net`, and all `ERR-NIC-04` error paths to report detected PCI `vendor:device` IDs (e.g., `ERR-NIC-04: Detected Realtek RTL8168 (10ec:8168) — driver pending`).
   - Added `net::nic_classify_self_test()` covering `8086:100E`, `10ec:8168`/`8161`/`8136`, `8086:15bc`/`15b7`/`15b8`/`15d7`/`15d8`/`0d4e`/`0d4f`, `1af4:1000`/`1041`, and unknown IDs, wired into `net_device_trait_live` without breaking the `316/316` baseline.
-  - Existing `e1000` QEMU networking and Exam Vault UI untouched. Run WSL2 3-arch verify, ISO sync, commit, tag, and push. Full live DMA TX/RX bring-up for `r8169` and `e1000e` remains queued next.
+  - Existing `e1000` QEMU networking and Exam Vault UI untouched. Full live DMA TX/RX bring-up for `r8169` and `e1000e` remains queued next.
 
 ### 3. `v34.14.0` — Ed25519 Upgrade for Audit Receipts
 - Upgrade audit receipt signing and offline verification across `tools/exam_server.py` and `tools/verify_receipt.py` from optional symmetric HMAC-SHA256 to asymmetric **Ed25519** signatures (while preserving SHA-256 hash-chain continuity across `seq` / `prev_hash` / `entry_hash` and 100% HMAC-SHA256 backward compatibility).
@@ -55,13 +55,13 @@ This document captures the non-negotiable engineering rules and the post-`v34.12
 
 ### 4. `v34.15.0` — Exam Vault UX Polish & Proctor Fleet Monitor
 - **Glyph + color palette:** Accessible dual-encoded status indicators (`● Active`, `⚠ Stale`, `✓ Submitted`, `✖ Tamper`), anchored by Traksha Teal (`#14C3B8`) on a vibrant dark-slate theme.
-- **Pre-rendered Indic / math bitmap tiles in `.tsospkg`:** Offline, deterministic rendering of regional-language scripts and mathematical notation inside `#![no_std]` without runtime font-engine bloat. *(Queued)*
+- **Pre-rendered Indic / math bitmap tiles in `.tsospkg`:** Host-side `TSOSTIL1` 1-bit MSB-first atlas format, packer/validator, pure-stdlib `render_ascii_tile()` fallback + optional lazy Pillow TTF/OTF renderer (`tools/tsos_tiles.py`), and stdlib-only selftest (`tools/tsos_tiles_selftest.py`) implemented in `v34.20.0`. Kernel framebuffer blitter & `.tsospkg` embedding queued next.
 - **Spatial Row × Seat `:8095` map:** Live proctor seat-grid view (`tools/proctor_dashboard.py`, configurable `--cols`, default `8`) with `All`/`Active`/`Stale`/`Submitted` filter pills and `--pubkey` Ed25519 / HMAC / `TAMPER_ALERT` receipt integrity badges.
 - **Calm LAN-drop banner:** Implemented in `v34.17.0` (`vault::checkpoint_sync_badge()` + calm Traksha Teal `SAVING...` / amber `SYNC RETRY` pill inside the 26 px Exam Vault header strip via `redraw_kiosk_header()`, zero full-screen `redraw_desktop()` calls).
 - **`ERR-NIC-04` boot codes:** Implemented in `v34.17.0` (`ERR-NIC-04`, `ERR-TLS-02`, `ERR-PKG-03` constants + `vault::diag_code_label()`, wired into `shell.rs` NIC/TLS error paths).
 - **Human fingerprint words:** Implemented in `tools/authoring_portal.py` (`fingerprint_words()`, phone-friendly `word-place-NN-nature` badges alongside SHA-256 / `.tsospkg` hex tags).
 - **Optional Daylight Lab light toggle:** High-contrast light theme option for bright exam halls alongside the default vibrant dark-accented palette. *(Queued)*
-- **Status:** `v34.15.0` DONE (`31b033a`). `v34.16.0` DONE (`09f4b65`). `v34.17.0` DONE (`0069f9e`). `v34.17.1` DONE (`7b2aa07`). `v34.18.0` Candidate Check-In implemented (`vault.rs`, `desktop.rs`, `fb.rs`, `shell.rs`). `v34.18.1` active-exam Name + Seat subheader pill implemented (`desktop.rs`, full unmasked `ID: <ROLL_NO>` preserved); run 3-arch verify, ISO sync, commit, tag, and push on WSL2.
+- **Status:** `v34.15.0` DONE (`31b033a`). `v34.16.0` DONE (`09f4b65`). `v34.17.0` DONE (`0069f9e`). `v34.17.1` DONE (`7b2aa07`). `v34.18.0` Candidate Check-In implemented (`vault.rs`, `desktop.rs`, `fb.rs`, `shell.rs`). `v34.18.1` active-exam Name + Seat subheader pill implemented (`desktop.rs`, full unmasked `ID: <ROLL_NO>` preserved). `v34.20.0` `TSOSTIL1` host-side bitmap tile format & stdlib selftest implemented (`tools/tsos_tiles.py`, `tools/tsos_tiles_selftest.py`); run WSL2 selftests, commit, tag, and push.
 
 ### 5. Stage 2 Pivot — Non-ATM Kiosk & Thin-Client Fleet
 - Expand beyond Exam Vault into adjacent high-integrity, read-only institutional endpoints (explicitly **not** cash-dispensing ATMs):
