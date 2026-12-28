@@ -1691,6 +1691,7 @@ pub fn nic_classify_self_test() -> bool {
 
 /// Public-datasheet MMIO register offsets & 16-byte DMA descriptor ring layout
 /// for Realtek RTL8111/8168/8169/8136/8125 (`r8169`). Zero GPL, `#![no_std]`.
+#[allow(dead_code)]
 pub mod r8169_spec {
     pub const REG_MAC0: usize = 0x00;
     pub const REG_TX_DESC_LO: usize = 0x20;
@@ -1762,6 +1763,7 @@ pub mod r8169_spec {
 
 /// Public-datasheet MMIO register offsets & 16-byte DMA descriptor ring layout
 /// for Intel I217/I218/I219 PCIe (`e1000e`). Zero GPL, `#![no_std]`.
+#[allow(dead_code)]
 pub mod e1000e_spec {
     pub const REG_CTRL: usize = 0x0000;
     pub const REG_STATUS: usize = 0x0008;

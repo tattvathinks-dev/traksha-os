@@ -393,7 +393,7 @@ pub struct ExamSnapshot {
     pub review: [bool; 4],
 }
 
-pub const EXAM_QUESTIONS: [(&str, [&str; 4]); 4] = [
+pub const EXAM_QUESTIONS: [(&str, [&str; 4]); 12] = [
     (
         "Q1. What is the time complexity of binary search?",
         ["A) O(n)", "B) O(log n)", "C) O(n log n)", "D) O(1)"],
@@ -409,6 +409,38 @@ pub const EXAM_QUESTIONS: [(&str, [&str; 4]); 4] = [
     (
         "Q4. Which AEAD cipher secures TSOS TLS 1.3 records?",
         ["A) RC4", "B) ChaCha20-Poly1305", "C) DES-CBC", "D) MD5-HMAC"],
+    ),
+    (
+        "Q5. Which signature scheme verifies TSOS audit receipts?",
+        ["A) RSA-512", "B) Ed25519", "C) DSA-1024", "D) CRC32"],
+    ),
+    (
+        "Q6. What enforces read-only protection on host NVMe drives?",
+        ["A) SWAP", "B) RO=ON Guard", "C) DHCP", "D) NAT"],
+    ),
+    (
+        "Q7. Which CPU privilege ring runs the TSOS kernel?",
+        ["A) Ring 3", "B) Ring 2", "C) Ring 1", "D) Ring 0"],
+    ),
+    (
+        "Q8. Which transport protocol carries DNS queries by default?",
+        ["A) UDP 53", "B) TCP 22", "C) ICMP 0", "D) TCP 443"],
+    ),
+    (
+        "Q9. Which data structure operates in FIFO order?",
+        ["A) Stack", "B) Queue", "C) Heap", "D) Trie"],
+    ),
+    (
+        "Q10. Which AI role blocks generative answers in Exam Vault?",
+        ["A) Desktop", "B) Authority", "C) CandidateLocked", "D) Debug"],
+    ),
+    (
+        "Q11. Which hardware descriptor size matches r8169/e1000e?",
+        ["A) 4 bytes", "B) 8 bytes", "C) 16 bytes", "D) 64 bytes"],
+    ),
+    (
+        "Q12. Which boot standard verifies signed PXE kernels?",
+        ["A) Legacy MBR", "B) UEFI Secure Boot", "C) FAT12", "D) Telnet"],
     ),
 ];
 
