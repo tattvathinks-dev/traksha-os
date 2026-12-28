@@ -577,17 +577,11 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         font::draw_text(&mut bar, 148, 8, "Exam Mode", 0x34_D3_99);
     } else {
         let menu_items = ["Files", "Terminal", "System", "Settings", "Calc", "Notes"];
-        let menu_active = crate::wm::active_app().index();
-        let mut mx = 148isize;
-        for (mi, ml) in menu_items.iter().enumerate() {
-            let col = if mi == menu_active { 0xF8_FA_FC } else { 0x64_74_8B };
-            let mlw = font::measure_text(ml) as isize;
-            font::draw_text(&mut bar, mx, 8, ml, col);
-            if mi == menu_active {
-                fill_round_rect_aa(&mut bar, mx, 27, mlw, 2, 1, 0x14_C3_B8, 235);
-            }
-            mx += mlw + 22;
-        }
+        let active_name = menu_items[crate::wm::active_app().index().min(menu_items.len() - 1)];
+        let anw = font::measure_text(active_name) as isize;
+        fill_round_rect_aa(&mut bar, 148, 5, anw + 24, 24, 7, 0x14_C3_B8, 200);
+        fill_round_rect_aa(&mut bar, 149, 6, anw + 22, 22, 6, 0x0F_17_2A, 235);
+        font::draw_text(&mut bar, 160, 8, active_name, 0xF8_FA_FC);
     }
     let mut nb = [0u8; 16];
     let dt = crate::hal::x86_64::rtc::now_utc();
@@ -606,7 +600,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.26.3";
+    let status_right = "x86_64  |  v34.27.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
