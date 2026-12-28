@@ -11,7 +11,43 @@ use crate::usermode;
 use crate::vfs::Vfs;
 use crate::HEAP;
 
-fn try_auto_checkpoint_tls(mem: &mut AdaptiveMemoryManager, hhdm_offset: u64) -> bool {
+fn write_nic_diag<W: Write>(out: &mut W, prefix: &str, pci_devs: &[pci::PciDevice]) {
+    if let Some(d) = pci_devs.iter().find(|d| {
+        d.class_id == 0x02
+            && d.subclass_id == 0x00
+            && net::classify_nic(d.vendor_id, d.device_id).is_active_supported()
+    }) {
+        let _ = writeln!(
+            out,
+            "{}{}: {} ({:04x}:{:04x}) detected — link/DHCP inactive",
+            prefix,
+            crate::vault::ERR_NIC_UNSUPPORTED,
+            net::nic_model_name(d.vendor_id, d.device_id),
+            d.vendor_id,
+            d.device_id
+        );
+    } else if let Some(d) = pci_devs.iter().find(|d| d.class_id == 0x02 && d.subclass_id == 0x00) {
+        let _ = writeln!(
+            out,
+            "{}{}: Detected {} ({:04x}:{:04x}) — driver pending",
+            prefix,
+            crate::vault::ERR_NIC_UNSUPPORTED,
+            net::nic_model_name(d.vendor_id, d.device_id),
+            d.vendor_id,
+            d.device_id
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "{}{}: {} (no Ethernet PCI controller found)",
+            prefix,
+            crate::vault::ERR_NIC_UNSUPPORTED,
+            crate::vault::diag_code_label(crate::vault::ERR_NIC_UNSUPPORTED)
+        );
+    }
+}
+
+fn try_auto_checkpoint_tls(mem: &mut AdaptiveMemoryManager, hhdm_offset: u64, pci_devs: &[pci::PciDevice]) -> bool {
     let now_ticks = timer::ticks();
     crate::vault::mark_checkpoint_attempt(now_ticks);
     let Some(tgt) = crate::vault::checkpoint_target() else {
@@ -25,7 +61,7 @@ fn try_auto_checkpoint_tls(mem: &mut AdaptiveMemoryManager, hhdm_offset: u64) ->
     }
     let Some(st) = crate::hal::x86_64::e1000::live_state() else {
         crate::vault::mark_checkpoint_failed(now_ticks);
-        let _ = writeln!(serial, "[EXAM-AUTOCKPT] {} ({})", crate::vault::ERR_NIC_UNSUPPORTED, crate::vault::diag_code_label(crate::vault::ERR_NIC_UNSUPPORTED));
+        write_nic_diag(&mut serial, "[EXAM-AUTOCKPT] ", pci_devs);
         return true;
     };
     let mut path_buf = [0u8; 384];
@@ -110,6 +146,7 @@ fn read_input_byte(
     last_rtc_sec: &mut u8,
     mem: &mut AdaptiveMemoryManager,
     hhdm_offset: u64,
+    pci_devs: &[pci::PciDevice],
 ) -> (u8, bool) {
     loop {
         if let Some(b) = SerialPort::try_read_byte() {
@@ -198,7 +235,7 @@ fn read_input_byte(
             }
         }
         if sec_changed && crate::vault::checkpoint_tick_needed(timer::ticks(), crate::vault::AUTO_CHECKPOINT_INTERVAL_TICKS) {
-            if try_auto_checkpoint_tls(mem, hhdm_offset) {
+            if try_auto_checkpoint_tls(mem, hhdm_offset, pci_devs) {
                 if let Some(f) = fb.as_deref_mut() {
                     let _ = f.redraw_kiosk_header();
                 }
@@ -293,7 +330,7 @@ pub fn run_shell(
         let mut len: usize = 0;
 
         loop {
-            let (b, from_serial) = read_input_byte(&mut fb, &mut last_rtc_min, &mut last_rtc_sec, mem, profile.hhdm_offset);
+            let (b, from_serial) = read_input_byte(&mut fb, &mut last_rtc_min, &mut last_rtc_sec, mem, profile.hhdm_offset, pci_devs);
             if !from_serial && crate::vault::is_kiosk_active() {
                 let snap = crate::vault::exam_snapshot();
                 if !crate::desktop::is_pre_exam_ack() && !snap.submitted {
@@ -856,7 +893,7 @@ pub fn run_shell(
         ("vault_ro_storage", crate::hal::STORAGE_READ_ONLY_ENFORCED),
         ("i2c_hid_abi_live", crate::hal::x86_64::i2c_hid::i2c_hid_abi_self_test()),
         ("acpi_i2c_crs_live", crate::hal::x86_64::acpi::acpi_i2c_crs_self_test()),
-        ("net_device_trait_live", crate::net::net_device_trait_self_test()),
+        ("net_device_trait_live", crate::net::net_device_trait_self_test() && crate::net::nic_classify_self_test()),
         ("dw_i2c_bus_guard_live", crate::hal::x86_64::i2c_hid::dw_i2c_bus_guard_self_test()),
         ("kiosk_hit_test_live", crate::desktop::kiosk_hit_test_self_test()),
                 ];
@@ -953,8 +990,8 @@ pub fn run_shell(
                 }
             }
             "help" => {
-                crate::wm::push_term_out("help ls df net fsguard mouse wm");
-                let msg = "Commands: exam <id|lock|fetch|kiosk|ans|upload|submit|status> - hwdiag - touchpad - net - http [host] - dns <host> - ping [ip] - date - ps - hw | lspci | storage | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - sysinfo - mem - clear - reboot | shutdown";
+                crate::wm::push_term_out("help ls df net netinfo fsguard mouse wm");
+                let msg = "Commands: exam <id|lock|fetch|kiosk|ans|upload|submit|status> - hwdiag - touchpad - net - netinfo - http [host] - dns <host> - ping [ip] - date - ps - hw | lspci | storage | free - ring3 - ls - cat <f> - write <f> <txt> - rm <f> - run <app> - uptime - sysinfo - mem - clear - reboot | shutdown";
                 let _ = writeln!(serial, "{}", msg);
                 if let Some(ref mut f) = fb { let _ = writeln!(f, "{}", msg); }
             }
@@ -1065,7 +1102,7 @@ pub fn run_shell(
                         }
                     }
                 } else {
-                    let _ = writeln!(serial, "[TSOS-TLS13] No active NIC detected ({}).", crate::vault::ERR_NIC_UNSUPPORTED);
+                    write_nic_diag(&mut serial, "[TSOS-TLS13] ", pci_devs);
                 }
             }
             "httpsget" => {
@@ -1117,7 +1154,7 @@ pub fn run_shell(
                         }
                     }
                 } else {
-                    let _ = writeln!(serial, "[TSOS-HTTPS] No active e1000 NIC ({}).", crate::vault::ERR_NIC_UNSUPPORTED);
+                    write_nic_diag(&mut serial, "[TSOS-HTTPS] ", pci_devs);
                 }
             }
             "http" => {
@@ -1787,7 +1824,7 @@ pub fn run_shell(
                             }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-TLS] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
+                        write_nic_diag(&mut serial, "[EXAM-TLS] ", pci_devs);
                     }
                 } else if let Some(rest) = arg.strip_prefix("fetch") {
                     if crate::vault::is_paper_loaded() {
@@ -1871,7 +1908,7 @@ pub fn run_shell(
                             }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-FETCH] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
+                        write_nic_diag(&mut serial, "[EXAM-FETCH] ", pci_devs);
                     }
                 } else if let Some(rest) = arg.strip_prefix("savetls") {
                     if crate::vault::is_exam_submitted() {
@@ -1976,7 +2013,7 @@ pub fn run_shell(
                             Err(e) => { let _ = writeln!(serial, "[EXAM-SAVE-TLS] ERR: {}", e); }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-SAVE-TLS] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
+                        write_nic_diag(&mut serial, "[EXAM-SAVE-TLS] ", pci_devs);
                     }
                 } else if let Some(rest) = arg.strip_prefix("resumetls") {
                     if crate::vault::is_exam_submitted() {
@@ -2083,7 +2120,7 @@ pub fn run_shell(
                             Err(e) => { let _ = writeln!(serial, "[EXAM-RESUME-TLS] ERR: {}", e); }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-RESUME-TLS] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
+                        write_nic_diag(&mut serial, "[EXAM-RESUME-TLS] ", pci_devs);
                     }
                 } else if let Some(rest) = arg.strip_prefix("uploadtls") {
                     if crate::vault::is_exam_submitted() {
@@ -2238,7 +2275,7 @@ pub fn run_shell(
                             }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-UPLOAD-TLS] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
+                        write_nic_diag(&mut serial, "[EXAM-UPLOAD-TLS] ", pci_devs);
                     }
                 } else if let Some(rest) = arg.strip_prefix("upload") {
                     if crate::vault::is_exam_submitted() {
@@ -2333,7 +2370,7 @@ pub fn run_shell(
                             }
                         }
                     } else {
-                        let _ = writeln!(serial, "[EXAM-UPLOAD] No live e1000 interface ({})", crate::vault::ERR_NIC_UNSUPPORTED);
+                        write_nic_diag(&mut serial, "[EXAM-UPLOAD] ", pci_devs);
                     }
                 } else if let Some(rest) = arg.strip_prefix("id ") {
                     match crate::vault::set_candidate_id(rest.trim()) {
@@ -2367,6 +2404,50 @@ pub fn run_shell(
                     let _ = writeln!(serial, "Usage: exam [status | lock <ip> | kiosk <ip> | ans <A-D> | next | prev | submit | usbcheck | receipt]");
                 }
             }
+            "netinfo" => {
+                let e1k_up = crate::hal::x86_64::e1000::live_state().is_some();
+                let active_label = if nic.is_some() {
+                    "VirtIO-Net (ACTIVE)"
+                } else if e1k_up {
+                    "Intel e1000 (ACTIVE)"
+                } else {
+                    "NONE"
+                };
+                let _ = writeln!(serial, "[NETINFO] Active={}", active_label);
+                let mut eth_count = 0usize;
+                for d in pci_devs {
+                    if d.class_id == 0x02 && d.subclass_id == 0x00 {
+                        eth_count += 1;
+                        let kind = net::classify_nic(d.vendor_id, d.device_id);
+                        let _ = writeln!(
+                            serial,
+                            "  - {:02x}:{:02x}.{} [{:04x}:{:04x}] {} | family={} | status={}",
+                            d.bus,
+                            d.slot,
+                            d.func,
+                            d.vendor_id,
+                            d.device_id,
+                            net::nic_model_name(d.vendor_id, d.device_id),
+                            kind.name(),
+                            kind.driver_status().as_str()
+                        );
+                    }
+                }
+                if eth_count == 0 {
+                    let _ = writeln!(serial, "  - (no PCI Ethernet controllers detected)");
+                }
+                if nic.is_none() && !e1k_up {
+                    write_nic_diag(&mut serial, "[NETINFO] ", pci_devs);
+                }
+                let _ = writeln!(
+                    serial,
+                    "[NETINFO] classify_st={}",
+                    if net::nic_classify_self_test() { "PASS" } else { "FAIL" }
+                );
+                if let Some(ref mut f) = fb {
+                    let _ = writeln!(f, "NETINFO ACTIVE={}", active_label);
+                }
+            }
             "net" => {
                 if profile.boot_mode == BootMode::Embedded && nic.is_none() && crate::hal::x86_64::e1000::live_state().is_none() {
                     crate::wm::sync_net_ui(false);
@@ -2397,6 +2478,9 @@ pub fn run_shell(
                                 rtl.mac[0], rtl.mac[1], rtl.mac[2], rtl.mac[3], rtl.mac[4], rtl.mac[5]
                             );
                         }
+                    }
+                    if e1k == 0 {
+                        write_nic_diag(&mut serial, "[TSOS-NET]  ", pci_devs);
                     }
                     crate::wm::sync_net_ui(e1k > 0);
                     crate::wm::push_term_out(if e1k > 0 { "[NET] Intel e1000 NIC detected" } else { "[NET] No NIC (ERR-NIC-04)" });

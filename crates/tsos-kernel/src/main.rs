@@ -134,6 +134,17 @@ pub extern "C" fn _start() -> ! {
                     d.vendor_id, d.device_id
                 );
             }
+        } else if let Some(d) = pci_devs.iter().find(|d| d.class_id == 0x02 && d.subclass_id == 0x00) {
+            let kind = net::classify_nic(d.vendor_id, d.device_id);
+            let _ = writeln!(
+                serial,
+                "[NET] {}: Detected {} ({:04x}:{:04x}) — driver pending [{}]",
+                vault::ERR_NIC_UNSUPPORTED,
+                net::nic_model_name(d.vendor_id, d.device_id),
+                d.vendor_id,
+                d.device_id,
+                kind.driver_status().as_str()
+            );
         }
     }
     wm::sync_net_ui(nic.is_some() || e1000_link_up);

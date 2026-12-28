@@ -166,7 +166,7 @@ impl PciDevice {
                 (0x01, 0x06) => "AHCI SATA Controller",
                 (0x01, 0x08) => "NVMe SSD Controller",
                 (0x01, _) => "Storage Controller",
-                (0x02, 0x00) => "Ethernet Controller",
+                (0x02, 0x00) => crate::net::nic_model_name(self.vendor_id, self.device_id),
                 (0x02, 0x80) => "Wi-Fi / Wireless Adapter",
                 (0x02, _) => "Network Controller",
                 (0x03, _) => "Display Controller",

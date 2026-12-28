@@ -1445,3 +1445,246 @@ pub fn net_device_trait_self_test() -> bool {
         && rx[..4] == tx
         && mock.poll_frame(&mut rx).is_none()
 }
+
+/// Classified PCI Ethernet controller family for honest multi-NIC lab readiness reporting.
+/// Traksha OS (TSOS) — Developed by Tattvashila Labs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NicKind {
+    E1000,
+    E1000e,
+    RealtekR8169,
+    VirtioNet,
+    Unknown,
+}
+
+/// Honest driver readiness state for a detected PCI Ethernet NIC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NicDriverStatus {
+    Active,
+    DetectedUnsupported,
+}
+
+impl NicDriverStatus {
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            NicDriverStatus::Active => "ACTIVE",
+            NicDriverStatus::DetectedUnsupported => "DETECTED_UNSUPPORTED",
+        }
+    }
+}
+
+impl NicKind {
+    #[inline]
+    pub const fn name(self) -> &'static str {
+        match self {
+            NicKind::E1000 => "Intel e1000",
+            NicKind::E1000e => "Intel e1000e",
+            NicKind::RealtekR8169 => "Realtek RTL8111/8168 (r8169)",
+            NicKind::VirtioNet => "VirtIO-Net",
+            NicKind::Unknown => "Unknown Ethernet NIC",
+        }
+    }
+
+    #[inline]
+    pub const fn driver_status(self) -> NicDriverStatus {
+        match self {
+            NicKind::E1000 | NicKind::VirtioNet => NicDriverStatus::Active,
+            NicKind::E1000e | NicKind::RealtekR8169 | NicKind::Unknown => {
+                NicDriverStatus::DetectedUnsupported
+            }
+        }
+    }
+
+    #[inline]
+    pub const fn is_active_supported(self) -> bool {
+        match self.driver_status() {
+            NicDriverStatus::Active => true,
+            NicDriverStatus::DetectedUnsupported => false,
+        }
+    }
+}
+
+/// Classifies a PCI Ethernet controller `(vendor, device)` ID into its TSOS driver family.
+/// Zero GPL, `#![no_std]`, aligned with `tools/hw_survey.sh` real-lab NIC inventory.
+pub const fn classify_nic(vendor: u16, device: u16) -> NicKind {
+    match (vendor, device) {
+        (0x1AF4, 0x1000 | 0x1041) => NicKind::VirtioNet,
+        (
+            0x8086,
+            0x100E
+            | 0x100F
+            | 0x1010
+            | 0x1011
+            | 0x1013
+            | 0x1015
+            | 0x1016
+            | 0x1017
+            | 0x1018
+            | 0x1019
+            | 0x101A
+            | 0x101D
+            | 0x101E
+            | 0x1026
+            | 0x1027
+            | 0x1028
+            | 0x1075
+            | 0x1076
+            | 0x1077
+            | 0x1079
+            | 0x107A
+            | 0x107B
+            | 0x107C
+            | 0x107D
+            | 0x108A
+            | 0x1098
+            | 0x1099
+            | 0x10B5
+            | 0x10D3,
+        ) => NicKind::E1000,
+        (
+            0x8086,
+            0x0D4C
+            | 0x0D4D
+            | 0x0D4E
+            | 0x0D4F
+            | 0x153A
+            | 0x153B
+            | 0x1559
+            | 0x155A
+            | 0x156F
+            | 0x1570
+            | 0x15A0
+            | 0x15A1
+            | 0x15A2
+            | 0x15A3
+            | 0x15B7
+            | 0x15B8
+            | 0x15BB
+            | 0x15BC
+            | 0x15BD
+            | 0x15BE
+            | 0x15D7
+            | 0x15D8
+            | 0x15F4
+            | 0x15F9
+            | 0x15FA
+            | 0x15FB
+            | 0x15FC
+            | 0x1A1C
+            | 0x1A1D
+            | 0x1A1E
+            | 0x1A1F,
+        ) => NicKind::E1000e,
+        (0x10EC, 0x8125 | 0x8136 | 0x8161 | 0x8162 | 0x8168 | 0x8169) => NicKind::RealtekR8169,
+        _ => NicKind::Unknown,
+    }
+}
+
+/// Returns a concise human-readable model label for known lab Ethernet PCI IDs.
+pub const fn nic_model_name(vendor: u16, device: u16) -> &'static str {
+    match (vendor, device) {
+        (0x1AF4, 0x1000) => "VirtIO-Net (legacy)",
+        (0x1AF4, 0x1041) => "VirtIO-Net (modern)",
+        (0x8086, 0x100E) => "Intel 82540EM (e1000)",
+        (0x8086, 0x100F) => "Intel 82545EM (e1000)",
+        (0x8086, 0x10D3) => "Intel 82574L (e1000)",
+        (0x8086, 0x15B7 | 0x15D7 | 0x0D4E) => "Intel I219-LM",
+        (0x8086, 0x15B8 | 0x15BC | 0x15D8 | 0x0D4F) => "Intel I219-V",
+        (0x8086, 0x153A | 0x155A | 0x156F) => "Intel I217/I218/I219-LM",
+        (0x8086, 0x153B | 0x1559 | 0x1570) => "Intel I217/I218/I219-V",
+        (0x10EC, 0x8168) => "Realtek RTL8168",
+        (0x10EC, 0x8161) => "Realtek RTL8161",
+        (0x10EC, 0x8136) => "Realtek RTL8136/8101E",
+        (0x10EC, 0x8169) => "Realtek RTL8169",
+        (0x10EC, 0x8125) => "Realtek RTL8125",
+        (0x10EC, 0x8162) => "Realtek RTL8162",
+        _ => classify_nic(vendor, device).name(),
+    }
+}
+
+/// Static driver metadata scaffold for future `#![no_std]` NIC drivers (r8169, e1000e).
+/// Unsupported drivers expose honest PCI identification only — never fake packet TX/RX.
+pub trait NicDriverInfo {
+    const KIND: NicKind;
+    const NAME: &'static str;
+    const STATUS: NicDriverStatus;
+
+    fn matches_pci(vendor: u16, device: u16) -> bool;
+}
+
+/// Detection-only scaffold for Realtek RTL8111/8168/8169/8136/8161/8125 (no live TX/RX claim).
+pub struct R8169DriverScaffold;
+
+impl NicDriverInfo for R8169DriverScaffold {
+    const KIND: NicKind = NicKind::RealtekR8169;
+    const NAME: &'static str = "Realtek RTL8111/8168 (r8169)";
+    const STATUS: NicDriverStatus = NicDriverStatus::DetectedUnsupported;
+
+    #[inline]
+    fn matches_pci(vendor: u16, device: u16) -> bool {
+        matches!(classify_nic(vendor, device), NicKind::RealtekR8169)
+    }
+}
+
+/// Detection-only scaffold for Intel I217/I218/I219 PCIe e1000e (no live TX/RX claim).
+pub struct E1000eDriverScaffold;
+
+impl NicDriverInfo for E1000eDriverScaffold {
+    const KIND: NicKind = NicKind::E1000e;
+    const NAME: &'static str = "Intel e1000e (I217/I218/I219)";
+    const STATUS: NicDriverStatus = NicDriverStatus::DetectedUnsupported;
+
+    #[inline]
+    fn matches_pci(vendor: u16, device: u16) -> bool {
+        matches!(classify_nic(vendor, device), NicKind::E1000e)
+    }
+}
+
+/// Self-test verifying `classify_nic()`, driver readiness status, model names, and trait scaffolds.
+pub fn nic_classify_self_test() -> bool {
+    let ok_e1000 = classify_nic(0x8086, 0x100E) == NicKind::E1000
+        && classify_nic(0x8086, 0x100E).driver_status() == NicDriverStatus::Active
+        && classify_nic(0x8086, 0x100E).is_active_supported()
+        && NicDriverStatus::Active.as_str() == "ACTIVE";
+
+    let ok_virtio = classify_nic(0x1AF4, 0x1000) == NicKind::VirtioNet
+        && classify_nic(0x1AF4, 0x1041) == NicKind::VirtioNet
+        && classify_nic(0x1AF4, 0x1000).is_active_supported();
+
+    let ok_r8169 = classify_nic(0x10EC, 0x8168) == NicKind::RealtekR8169
+        && classify_nic(0x10EC, 0x8161) == NicKind::RealtekR8169
+        && classify_nic(0x10EC, 0x8136) == NicKind::RealtekR8169
+        && classify_nic(0x10EC, 0x8168).driver_status() == NicDriverStatus::DetectedUnsupported
+        && !classify_nic(0x10EC, 0x8168).is_active_supported()
+        && nic_model_name(0x10EC, 0x8168) == "Realtek RTL8168"
+        && R8169DriverScaffold::KIND == NicKind::RealtekR8169
+        && R8169DriverScaffold::STATUS == NicDriverStatus::DetectedUnsupported
+        && !R8169DriverScaffold::NAME.is_empty()
+        && R8169DriverScaffold::matches_pci(0x10EC, 0x8168)
+        && !R8169DriverScaffold::matches_pci(0x8086, 0x100E);
+
+    let ok_e1000e = classify_nic(0x8086, 0x15BC) == NicKind::E1000e
+        && classify_nic(0x8086, 0x15B7) == NicKind::E1000e
+        && classify_nic(0x8086, 0x15B8) == NicKind::E1000e
+        && classify_nic(0x8086, 0x15D7) == NicKind::E1000e
+        && classify_nic(0x8086, 0x15D8) == NicKind::E1000e
+        && classify_nic(0x8086, 0x0D4E) == NicKind::E1000e
+        && classify_nic(0x8086, 0x0D4F) == NicKind::E1000e
+        && classify_nic(0x8086, 0x15BC).driver_status() == NicDriverStatus::DetectedUnsupported
+        && !classify_nic(0x8086, 0x15BC).is_active_supported()
+        && nic_model_name(0x8086, 0x15BC) == "Intel I219-V"
+        && E1000eDriverScaffold::KIND == NicKind::E1000e
+        && E1000eDriverScaffold::STATUS == NicDriverStatus::DetectedUnsupported
+        && !E1000eDriverScaffold::NAME.is_empty()
+        && E1000eDriverScaffold::matches_pci(0x8086, 0x15BC)
+        && !E1000eDriverScaffold::matches_pci(0x10EC, 0x8168);
+
+    let ok_unknown = classify_nic(0x1234, 0x5678) == NicKind::Unknown
+        && classify_nic(0xFFFF, 0xFFFF) == NicKind::Unknown
+        && classify_nic(0x1234, 0x5678).driver_status() == NicDriverStatus::DetectedUnsupported
+        && nic_model_name(0x1234, 0x5678) == "Unknown Ethernet NIC"
+        && NicDriverStatus::DetectedUnsupported.as_str() == "DETECTED_UNSUPPORTED";
+
+    ok_e1000 && ok_virtio && ok_r8169 && ok_e1000e && ok_unknown
+}

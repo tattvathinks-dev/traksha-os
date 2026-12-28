@@ -41,6 +41,11 @@ This document captures the non-negotiable engineering rules and the post-`v34.12
   - **`r8169`** — Realtek RTL8111/8168 Gigabit Ethernet family (PCI `10ec:8168` / `8169` / `8161` / `8136` / `8125`).
   - **`e1000e`** — Intel I219-V / I217 / I218 PCIe Gigabit Ethernet family (e.g., Dell/HP/Lenovo OptiPlex, EliteDesk, ThinkCentre).
 - Maintain `x86_64` / `aarch64` / `riscv64` compile parity and gate rollout using `tools/hw_survey.sh` reports from target pilot labs.
+- **Status (`v34.19.0` — Multi-NIC PCI Classification + Driver Trait Scaffold):** Implemented (`net.rs`, `pci.rs`, `main.rs`, `shell.rs`).
+  - Added `NicKind` (`E1000`, `E1000e`, `RealtekR8169`, `VirtioNet`, `Unknown`), `NicDriverStatus` (`ACTIVE` / `DETECTED_UNSUPPORTED`), `classify_nic(vendor, device)`, `nic_model_name(vendor, device)`, and honest detection-only `NicDriverInfo` scaffolds (`R8169DriverScaffold`, `E1000eDriverScaffold` — zero fake packet TX/RX).
+  - Updated `PciDevice::label()`, boot serial logging, `netinfo` shell command, `net`, and all `ERR-NIC-04` error paths to report detected PCI `vendor:device` IDs (e.g., `ERR-NIC-04: Detected Realtek RTL8168 (10ec:8168) — driver pending`).
+  - Added `net::nic_classify_self_test()` covering `8086:100E`, `10ec:8168`/`8161`/`8136`, `8086:15bc`/`15b7`/`15b8`/`15d7`/`15d8`/`0d4e`/`0d4f`, `1af4:1000`/`1041`, and unknown IDs, wired into `net_device_trait_live` without breaking the `316/316` baseline.
+  - Existing `e1000` QEMU networking and Exam Vault UI untouched. Run WSL2 3-arch verify, ISO sync, commit, tag, and push. Full live DMA TX/RX bring-up for `r8169` and `e1000e` remains queued next.
 
 ### 3. `v34.14.0` — Ed25519 Upgrade for Audit Receipts
 - Upgrade audit receipt signing and offline verification across `tools/exam_server.py` and `tools/verify_receipt.py` from optional symmetric HMAC-SHA256 to asymmetric **Ed25519** signatures (while preserving SHA-256 hash-chain continuity across `seq` / `prev_hash` / `entry_hash` and 100% HMAC-SHA256 backward compatibility).
