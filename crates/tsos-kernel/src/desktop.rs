@@ -606,7 +606,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.22.2";
+    let status_right = "x86_64  |  v34.22.3";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -953,12 +953,14 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             }
             let inst_ctr_s = core::str::from_utf8(&inst_ctr_buf[..icp]).unwrap_or("DEMO-INST / CTR-01");
 
-            // Centered readable Question Card geometry (max 960px wide inside canvas)
+            // Centered readable Question Card + horizontal Bottom Palette Panel (max 960px wide inside canvas)
             let card_max_w = 960isize;
             let card_w = (canvas_w - 72).clamp(280, card_max_w);
             let card_x = lx + (canvas_w - card_w) / 2;
-            let card_y = body_y + ctx_h + 24;
-            let card_h = (act_y - card_y - 24).clamp(260, 520);
+            let pal_h = 96isize;
+            let card_y = body_y + ctx_h + 10;
+            let card_h = (act_y - card_y - pal_h - 16).clamp(260, 520);
+            let pal_y = card_y + card_h + 8;
 
             if ex.submitted {
                 // Official White Certificate Receipt Card
@@ -1152,6 +1154,142 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, card_x + card_w - rtw - 28, foot_y + 15, rt_s, 0x03_69_A1);
             }
 
+            // Horizontal Question Palette Panel (below Question/Receipt Card, above Action Bar)
+            let pl = kiosk_palette_layout(card_w, q_total, ex.q_idx);
+            fill_round_rect_aa(&mut srf, card_x - 1, pal_y - 1, card_w + 2, pal_h + 2, 9, 0xCB_D5_E1, 255);
+            fill_round_rect_aa(&mut srf, card_x, pal_y, card_w, pal_h, 8, 0xFF_FF_FF, 255);
+
+            // Top row: compact ANS / REV / LEFT status pills + "X / Y ANSWERED" + progress bar
+            let kpi_gap = 8isize;
+            let kpi_w = 68isize;
+            let kpi_h = 20isize;
+            let kpi_y = pal_y + 8;
+            let kpis = [
+                (answered, "ANS", 0x04_78_57u32),
+                (rev_cnt, "REV", 0xB4_53_09u32),
+                (left_cnt, "LEFT", 0x47_55_69u32),
+            ];
+            for (ki, (val, lbl, col)) in kpis.iter().enumerate() {
+                let kx = card_x + pl.pal_pad + (ki as isize) * (kpi_w + kpi_gap);
+                fill_round_rect_aa(&mut srf, kx, kpi_y, kpi_w, kpi_h, 5, 0xCB_D5_E1, 255);
+                fill_round_rect_aa(&mut srf, kx + 1, kpi_y + 1, kpi_w - 2, kpi_h - 2, 4, 0xF8_FA_FC, 255);
+                let mut vbuf = [0u8; 20];
+                let mut vp = 0usize;
+                fmt_dec(*val, &mut vbuf, &mut vp);
+                if vp < vbuf.len() { vbuf[vp] = b' '; vp += 1; }
+                for &b in lbl.as_bytes() {
+                    if vp < vbuf.len() { vbuf[vp] = b; vp += 1; }
+                }
+                let ks = core::str::from_utf8(&vbuf[..vp]).unwrap_or("0");
+                let kw_i = font::measure_text(ks) as isize;
+                font::draw_text(&mut srf, kx + (kpi_w - kw_i) / 2, kpi_y + 3, ks, *col);
+            }
+            let mut pbuf2 = [0u8; 28];
+            let mut pp = 0usize;
+            fmt_dec(answered, &mut pbuf2, &mut pp);
+            for &b in b" / " { pbuf2[pp] = b; pp += 1; }
+            fmt_dec(q_total, &mut pbuf2, &mut pp);
+            for &b in b" ANSWERED" { pbuf2[pp] = b; pp += 1; }
+            let ans_lbl = core::str::from_utf8(&pbuf2[..pp]).unwrap_or("0 / 0 ANSWERED");
+            let ans_lbl_w = font::measure_text(ans_lbl) as isize;
+            if card_w >= 540 {
+                let pb_w = (card_w / 4).clamp(110, 180);
+                let pb_x = card_x + card_w - pl.pal_pad - pb_w;
+                let pb_fill = (pb_w * (answered as isize)) / (q_total.max(1) as isize);
+                fill_round_rect_aa(&mut srf, pb_x, pal_y + 15, pb_w, 6, 3, 0xE2_E8_F0, 255);
+                if pb_fill > 0 {
+                    fill_round_rect_aa(&mut srf, pb_x, pal_y + 15, pb_fill.max(6), 6, 3, 0x04_78_57, 255);
+                }
+                font::draw_text(&mut srf, pb_x - ans_lbl_w - 12, pal_y + 11, ans_lbl, 0x33_41_55);
+            } else {
+                font::draw_text(&mut srf, card_x + card_w - pl.pal_pad - ans_lbl_w, pal_y + 11, ans_lbl, 0x33_41_55);
+            }
+            fill_round_rect_aa(&mut srf, card_x + pl.pal_pad, pal_y + 34, card_w - pl.pal_pad * 2, 1, 0, 0xE2_E8_F0, 255);
+
+            // Main row: Horizontal Question Palette buttons (wraps cleanly up to 2 rows for larger papers)
+            for local_i in 0..pl.page_count {
+                let qi = pl.page_start + local_i;
+                let col = local_i % pl.pal_cols;
+                let row = local_i / pl.pal_cols;
+                let qx = card_x + pl.pal_pad + (col as isize) * (pl.tile_w + pl.tile_gap);
+                let qy = pal_y + pl.tile_y_off + (row as isize) * (pl.tile_h + pl.row_gap);
+                let is_cur = qi == ex.q_idx;
+                let is_rev = crate::vault::question_review(qi);
+                let is_ans = crate::vault::question_answer(qi) != 0;
+                let (q_bg, q_bdr, q_fg) = if is_cur {
+                    (0x0F_17_2A, 0x14_C3_B8, 0xFF_FF_FF)
+                } else if is_rev {
+                    (0xD9_77_06, 0xB4_53_09, 0xFF_FF_FF)
+                } else if is_ans {
+                    (0x04_78_57, 0x06_5F_46, 0xFF_FF_FF)
+                } else {
+                    (0xF8_FA_FC, 0xCB_D5_E1, 0x33_41_55)
+                };
+                let g_ch = crate::vault::palette_glyph(is_cur, is_rev, is_ans);
+                let g_buf = [g_ch];
+                let g_str = core::str::from_utf8(&g_buf).unwrap_or(".");
+                let mut lbuf = [0u8; 6];
+                let mut lp = 0usize;
+                if q_total <= 99 { lbuf[lp] = b'Q'; lp += 1; }
+                fmt_dec(qi + 1, &mut lbuf, &mut lp);
+                let q_lbl = core::str::from_utf8(&lbuf[..lp]).unwrap_or("?");
+                fill_round_rect_aa(&mut srf, qx, qy, pl.tile_w, pl.tile_h, 6, q_bdr, 255);
+                fill_round_rect_aa(&mut srf, qx + 1, qy + 1, pl.tile_w - 2, pl.tile_h - 2, 5, q_bg, 255);
+                let qlw = font::measure_text(q_lbl) as isize;
+                let glw = font::measure_text(g_str) as isize;
+                let g_fg = if is_cur { 0x14_C3_B8 } else { q_fg };
+                let ty_q = qy + (pl.tile_h - 14) / 2;
+                if pl.tile_w >= glw + qlw + 10 {
+                    let tot_w = glw + 2 + qlw;
+                    let tx_q = qx + (pl.tile_w - tot_w) / 2;
+                    font::draw_text(&mut srf, tx_q, ty_q, g_str, g_fg);
+                    font::draw_text(&mut srf, tx_q + glw + 2, ty_q, q_lbl, q_fg);
+                } else {
+                    font::draw_text(&mut srf, qx + (pl.tile_w - qlw) / 2, ty_q, q_lbl, q_fg);
+                }
+            }
+
+            // Bottom compact row: glyph + color legend (+ page indicator if paginated)
+            let leg_y = pal_y + if pl.wrapped { 78 } else { 76 };
+            let leg_items = if card_w >= 560 {
+                [
+                    (0x04_78_57u32, 0x06_5F_46u32, "* Answered"),
+                    (0x0F_17_2Au32, 0x14_C3_B8u32, "> Current"),
+                    (0xB4_53_09u32, 0xB4_53_09u32, "! Review"),
+                    (0xFF_FF_FFu32, 0x94_A3_B8u32, ". Unvisited"),
+                ]
+            } else {
+                [
+                    (0x04_78_57u32, 0x06_5F_46u32, "* Ans"),
+                    (0x0F_17_2Au32, 0x14_C3_B8u32, "> Cur"),
+                    (0xB4_53_09u32, 0xB4_53_09u32, "! Rev"),
+                    (0xFF_FF_FFu32, 0x94_A3_B8u32, ". New"),
+                ]
+            };
+            let mut lx_c = card_x + pl.pal_pad;
+            for (bg_c, bdr_c, lbl) in leg_items.iter() {
+                fill_round_rect_aa(&mut srf, lx_c, leg_y + 2, 10, 10, 3, *bdr_c, 255);
+                fill_round_rect_aa(&mut srf, lx_c + 1, leg_y + 3, 8, 8, 2, *bg_c, 255);
+                font::draw_text(&mut srf, lx_c + 15, leg_y, lbl, 0x47_55_69);
+                lx_c += 15 + (font::measure_text(lbl) as isize) + 20;
+            }
+            if pl.total_pages > 1 {
+                let mut pg_buf = [0u8; 28];
+                let mut gp = 0usize;
+                for &b in b"PG " { pg_buf[gp] = b; gp += 1; }
+                fmt_dec(pl.cur_page + 1, &mut pg_buf, &mut gp);
+                pg_buf[gp] = b'/'; gp += 1;
+                fmt_dec(pl.total_pages, &mut pg_buf, &mut gp);
+                for &b in b" (" { pg_buf[gp] = b; gp += 1; }
+                fmt_dec(pl.page_start + 1, &mut pg_buf, &mut gp);
+                pg_buf[gp] = b'-'; gp += 1;
+                fmt_dec(pl.page_end, &mut pg_buf, &mut gp);
+                pg_buf[gp] = b')'; gp += 1;
+                let pg_s = core::str::from_utf8(&pg_buf[..gp]).unwrap_or("PG");
+                let pg_w = font::measure_text(pg_s) as isize;
+                font::draw_text(&mut srf, card_x + card_w - pl.pal_pad - pg_w, leg_y, pg_s, 0x47_55_69);
+            }
+
             // Docked CBT Action Bar at bottom of Left Canvas
             fill_round_rect_aa(&mut srf, lx, act_y, canvas_w, act_h, 0, 0xFF_FF_FF, 255);
             fill_round_rect_aa(&mut srf, lx, act_y, canvas_w, 1, 0, 0xCB_D5_E1, 255);
@@ -1194,13 +1332,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             fill_round_rect_aa(&mut srf, next_x, act_y + 13, next_w, 38, 7, 0x0F_17_2A, 255);
             font::draw_text(&mut srf, next_x + 24, act_y + 24, "Save & Next >", 0xF8_FA_FC);
 
-            // 3. Right Sidebar: Candidate Profile Card + Compact KPI Row + Progress + Palette + Submit Dock
-            let cta_y = ly + wh - 56;
+            // 3. Right Sidebar: 3 clean, balanced cards (Candidate Profile, Marking Scheme, Vault Integrity)
             let pad_s = 20isize;
             let inner_w = side_w - pad_s * 2;
             let prof_x = side_x + pad_s;
-            let prof_y = body_y + 14;
-            let prof_h = 104isize;
+            let prof_y = body_y + 18;
+            let prof_h = 106isize;
 
             // Structured Candidate Profile Card with Traksha Teal (#14C3B8) accent border
             fill_round_rect_aa(&mut srf, prof_x, prof_y, inner_w, prof_h, 8, 0x14_C3_B8, 255);
@@ -1241,159 +1378,11 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 font::draw_text(&mut srf, prof_val_x, py, pv, 0x0F_17_2A);
             }
 
-            // Compact single-row ANS / REV / LEFT strip right below Candidate Profile Card
-            let kpi_gap = 6isize;
-            let kpi_w = (inner_w - kpi_gap * 2) / 3;
-            let kpi_y = prof_y + prof_h + 10;
-            let kpi_h = 28isize;
-            let kpis = [
-                (answered, "ANS", 0x04_78_57u32),
-                (rev_cnt, "REV", 0xB4_53_09u32),
-                (left_cnt, "LEFT", 0x47_55_69u32),
-            ];
-            for (ki, (val, lbl, col)) in kpis.iter().enumerate() {
-                let kx = prof_x + (ki as isize) * (kpi_w + kpi_gap);
-                fill_round_rect_aa(&mut srf, kx, kpi_y, kpi_w, kpi_h, 6, 0xCB_D5_E1, 255);
-                fill_round_rect_aa(&mut srf, kx + 1, kpi_y + 1, kpi_w - 2, kpi_h - 2, 5, 0xFF_FF_FF, 255);
-                let mut vbuf = [0u8; 20];
-                let mut vp = 0usize;
-                fmt_dec(*val, &mut vbuf, &mut vp);
-                if vp < vbuf.len() { vbuf[vp] = b' '; vp += 1; }
-                for &b in lbl.as_bytes() {
-                    if vp < vbuf.len() { vbuf[vp] = b; vp += 1; }
-                }
-                let ks = core::str::from_utf8(&vbuf[..vp]).unwrap_or("0");
-                let kw_i = font::measure_text(ks) as isize;
-                font::draw_text(&mut srf, kx + (kpi_w - kw_i) / 2, kpi_y + 7, ks, *col);
-            }
-
-            // Progress bar
-            let pby = kpi_y + 36;
-            let pb_fill = (inner_w * (answered as isize)) / (q_total.max(1) as isize);
-            fill_round_rect_aa(&mut srf, prof_x, pby, inner_w, 6, 3, 0xCB_D5_E1, 255);
-            if pb_fill > 0 {
-                fill_round_rect_aa(&mut srf, prof_x, pby, pb_fill.max(6), 6, 3, 0x04_78_57, 255);
-            }
-            let mut pbuf2 = [0u8; 28];
-            let mut pp = 0usize;
-            fmt_dec(answered, &mut pbuf2, &mut pp);
-            for &b in b" / " { pbuf2[pp] = b; pp += 1; }
-            fmt_dec(q_total, &mut pbuf2, &mut pp);
-            for &b in b" ANSWERED" { pbuf2[pp] = b; pp += 1; }
-            font::draw_text(&mut srf, prof_x, pby + 12, core::str::from_utf8(&pbuf2[..pp]).unwrap_or("0 / 0 ANSWERED"), 0x33_41_55);
-
-            // Palette header + divider
-            let pal_hdr_y = pby + 36;
-            fill_round_rect_aa(&mut srf, prof_x, pal_hdr_y - 8, inner_w, 1, 0, 0xCB_D5_E1, 255);
-            font::draw_text(&mut srf, prof_x, pal_hdr_y, "QUESTION PALETTE", 0x47_55_69);
-
-            let pal_cols = 5usize;
-            let pal_rows_max = 8usize;
-            let pal_per_page = pal_cols * pal_rows_max;
-            let total_pages = q_total.max(1).div_ceil(pal_per_page);
-            let cur_page = (ex.q_idx / pal_per_page).min(total_pages.saturating_sub(1));
-            let page_start = cur_page * pal_per_page;
-            let page_end = (page_start + pal_per_page).min(q_total);
-            let page_count = page_end.saturating_sub(page_start);
-            let use_cols = if q_total <= 4 { q_total.max(1) } else { pal_cols };
-            let grid_rows = page_count.max(1).div_ceil(use_cols);
-            let tile_gap = 6isize;
-            let row_gap = 6isize;
-            let tile_h = if q_total <= 9 { 38isize } else { 30isize };
-            let tile_w = ((inner_w - tile_gap * (use_cols.saturating_sub(1) as isize)) / (use_cols as isize)).max(32);
-
-            for local_i in 0..page_count {
-                let qi = page_start + local_i;
-                let col = local_i % use_cols;
-                let row = local_i / use_cols;
-                let qx = side_x + pad_s + (col as isize) * (tile_w + tile_gap);
-                let qy = pal_hdr_y + 24 + (row as isize) * (tile_h + row_gap);
-                let is_cur = qi == ex.q_idx;
-                let is_rev = crate::vault::question_review(qi);
-                let is_ans = crate::vault::question_answer(qi) != 0;
-                let (q_bg, q_bdr, q_fg) = if is_cur {
-                    (0x0F_17_2A, 0x14_C3_B8, 0xFF_FF_FF)
-                } else if is_rev {
-                    (0xD9_77_06, 0xB4_53_09, 0xFF_FF_FF)
-                } else if is_ans {
-                    (0x04_78_57, 0x06_5F_46, 0xFF_FF_FF)
-                } else {
-                    (0xFF_FF_FF, 0xCB_D5_E1, 0x33_41_55)
-                };
-                let g_ch = crate::vault::palette_glyph(is_cur, is_rev, is_ans);
-                let g_buf = [g_ch];
-                let g_str = core::str::from_utf8(&g_buf).unwrap_or(".");
-                let mut lbuf = [0u8; 6];
-                let mut lp = 0usize;
-                if q_total <= 9 { lbuf[lp] = b'Q'; lp += 1; }
-                fmt_dec(qi + 1, &mut lbuf, &mut lp);
-                let q_lbl = core::str::from_utf8(&lbuf[..lp]).unwrap_or("?");
-                fill_round_rect_aa(&mut srf, qx, qy, tile_w, tile_h, 6, q_bdr, 255);
-                fill_round_rect_aa(&mut srf, qx + 1, qy + 1, tile_w - 2, tile_h - 2, 5, q_bg, 255);
-                let qlw = font::measure_text(q_lbl) as isize;
-                let glw = font::measure_text(g_str) as isize;
-                let g_fg = if is_cur { 0x14_C3_B8 } else { q_fg };
-                if tile_w >= glw + qlw + 10 {
-                    let tot_w = glw + 2 + qlw;
-                    let tx_q = qx + (tile_w - tot_w) / 2;
-                    font::draw_text(&mut srf, tx_q, qy + (tile_h - 14) / 2, g_str, g_fg);
-                    font::draw_text(&mut srf, tx_q + glw + 2, qy + (tile_h - 14) / 2, q_lbl, q_fg);
-                } else {
-                    font::draw_text(&mut srf, qx + 3, qy + 1, g_str, g_fg);
-                    font::draw_text(&mut srf, qx + (tile_w - qlw) / 2, qy + (tile_h - 14) / 2, q_lbl, q_fg);
-                }
-            }
-
-            let mut after_grid_y = pal_hdr_y + 24 + (grid_rows as isize) * (tile_h + row_gap) + 6;
-            if total_pages > 1 {
-                let mut pg_buf = [0u8; 28];
-                let mut gp = 0usize;
-                for &b in b"PG " { pg_buf[gp] = b; gp += 1; }
-                fmt_dec(cur_page + 1, &mut pg_buf, &mut gp);
-                pg_buf[gp] = b'/'; gp += 1;
-                fmt_dec(total_pages, &mut pg_buf, &mut gp);
-                for &b in b"  (" { pg_buf[gp] = b; gp += 1; }
-                fmt_dec(page_start + 1, &mut pg_buf, &mut gp);
-                pg_buf[gp] = b'-'; gp += 1;
-                fmt_dec(page_end, &mut pg_buf, &mut gp);
-                pg_buf[gp] = b')'; gp += 1;
-                font::draw_text(&mut srf, side_x + pad_s, after_grid_y, core::str::from_utf8(&pg_buf[..gp]).unwrap_or("PG"), 0x47_55_69);
-                after_grid_y += 22;
-            }
-
-            // 2x2 Compact Legend (color + ASCII glyph markers; no color-only reliance)
-            let leg_y = after_grid_y + 10;
-            let half_w = inner_w / 2;
-            let leg_items = if half_w >= 118 {
-                [
-                    (0x04_78_57u32, 0x06_5F_46u32, "* Answered"),
-                    (0x0F_17_2Au32, 0x14_C3_B8u32, "> Current"),
-                    (0xB4_53_09u32, 0xB4_53_09u32, "! Review"),
-                    (0xFF_FF_FFu32, 0x94_A3_B8u32, ". Unvisited"),
-                ]
-            } else {
-                [
-                    (0x04_78_57u32, 0x06_5F_46u32, "* Ans"),
-                    (0x0F_17_2Au32, 0x14_C3_B8u32, "> Cur"),
-                    (0xB4_53_09u32, 0xB4_53_09u32, "! Rev"),
-                    (0xFF_FF_FFu32, 0x94_A3_B8u32, ". New"),
-                ]
-            };
-            if leg_y + 54 < cta_y - 12 {
-                for (li, (bg_c, bdr_c, lbl)) in leg_items.iter().enumerate() {
-                    let lx_c = side_x + pad_s + ((li % 2) as isize) * half_w;
-                    let ly_c = leg_y + ((li / 2) as isize) * 24;
-                    fill_round_rect_aa(&mut srf, lx_c, ly_c + 3, 12, 12, 3, *bdr_c, 255);
-                    fill_round_rect_aa(&mut srf, lx_c + 1, ly_c + 4, 10, 10, 2, *bg_c, 255);
-                    font::draw_text(&mut srf, lx_c + 18, ly_c, lbl, 0x47_55_69);
-                }
-            }
-
-            // Marking Scheme Card (fills sidebar purposefully)
-            let mk_y = leg_y + 56;
-            if mk_y + 236 < act_y - 12 {
-                fill_round_rect_aa(&mut srf, side_x + pad_s, mk_y, inner_w, 106, 8, 0xCB_D5_E1, 255);
-                fill_round_rect_aa(&mut srf, side_x + pad_s + 1, mk_y + 1, inner_w - 2, 104, 7, 0xFF_FF_FF, 255);
+            // Marking Scheme Card
+            let mk_y = prof_y + prof_h + 18;
+            if mk_y + 248 < act_y - 12 {
+                fill_round_rect_aa(&mut srf, side_x + pad_s, mk_y, inner_w, 108, 8, 0xCB_D5_E1, 255);
+                fill_round_rect_aa(&mut srf, side_x + pad_s + 1, mk_y + 1, inner_w - 2, 106, 7, 0xFF_FF_FF, 255);
                 font::draw_text(&mut srf, side_x + pad_s + 14, mk_y + 11, "MARKING SCHEME", 0x47_55_69);
                 fill_round_rect_aa(&mut srf, side_x + pad_s + 12, mk_y + 32, inner_w - 24, 1, 0, 0xE2_E8_F0, 255);
                 let mrows = [
@@ -1409,8 +1398,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
                 }
 
                 // Dark Navy Vault Security Status Card (visual anchor matching header)
-                let sec_y = mk_y + 120;
-                fill_round_rect_aa(&mut srf, side_x + pad_s, sec_y, inner_w, 118, 8, 0x0F_17_2A, 255);
+                let sec_y = mk_y + 126;
+                fill_round_rect_aa(&mut srf, side_x + pad_s, sec_y, inner_w, 122, 8, 0x0F_17_2A, 255);
                 fill_circle_aa(&mut srf, side_x + pad_s + 20, sec_y + 20, 4, 0x10_B9_81, 255);
                 font::draw_text(&mut srf, side_x + pad_s + 30, sec_y + 12, "VAULT INTEGRITY", 0x34_D3_99);
                 fill_round_rect_aa(&mut srf, side_x + pad_s + 12, sec_y + 34, inner_w - 24, 1, 0, 0x1E_29_3B, 255);
@@ -2320,7 +2309,61 @@ pub enum KioskHit {
     Submit,
 }
 
-/// Pure pixel hit-test for Exam Vault Kiosk `Q1`-`Q3` palette pills and `A`-`D` option cards.
+/// Single source of truth for horizontal Bottom Question Palette layout
+/// (shared between `render()` and `kiosk_hit_test()`).
+#[derive(Clone, Copy)]
+struct KioskPaletteLayout {
+    pal_pad: isize,
+    tile_w: isize,
+    tile_h: isize,
+    tile_gap: isize,
+    row_gap: isize,
+    tile_y_off: isize,
+    pal_cols: usize,
+    total_pages: usize,
+    cur_page: usize,
+    page_start: usize,
+    page_end: usize,
+    page_count: usize,
+    wrapped: bool,
+}
+
+fn kiosk_palette_layout(card_w: isize, q_total: usize, cur_q_idx: usize) -> KioskPaletteLayout {
+    let pal_pad = 16isize;
+    let pal_inner_w = (card_w - pal_pad * 2).max(120);
+    let tile_gap = 8isize;
+    let base_w: isize = if q_total <= 12 { 64 } else { 48 };
+    let pal_cols = ((pal_inner_w + tile_gap) / (base_w + tile_gap)).max(1) as usize;
+    let pal_per_page = pal_cols * 2;
+    let total_pages = q_total.max(1).div_ceil(pal_per_page);
+    let cur_page = (cur_q_idx / pal_per_page).min(total_pages.saturating_sub(1));
+    let page_start = cur_page * pal_per_page;
+    let page_end = (page_start + pal_per_page).min(q_total);
+    let page_count = page_end.saturating_sub(page_start);
+    let wrapped = page_count > pal_cols;
+    let (tile_h, row_gap, tile_y_off) = if wrapped {
+        (18isize, 3isize, 37isize)
+    } else {
+        (28isize, 4isize, 41isize)
+    };
+    KioskPaletteLayout {
+        pal_pad,
+        tile_w: base_w,
+        tile_h,
+        tile_gap,
+        row_gap,
+        tile_y_off,
+        pal_cols,
+        total_pages,
+        cur_page,
+        page_start,
+        page_end,
+        page_count,
+        wrapped,
+    }
+}
+
+/// Pure pixel hit-test for Exam Vault Kiosk horizontal palette pills and `A`-`D` option cards.
 pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Option<KioskHit> {
     let cw = scr_w.min(MAX_W);
     let ww = cw as isize;
@@ -2331,6 +2374,7 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
     let rx = cx as isize;
     let ry = cy as isize;
     let hdr_h = 60isize;
+    let ctx_h = 34isize;
     let side_w = if ww >= 960 { 300isize } else { 248isize };
     let canvas_w = (ww - side_w).max(320);
     let side_x = canvas_w;
@@ -2338,12 +2382,14 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
     let act_h = 64isize;
     let act_y = wh - act_h;
     let pad_s = 20isize;
-    let inner_w = side_w - pad_s * 2;
 
     // 1. Left Question Card A-D Options
     let card_w = (canvas_w - 72).clamp(280, 960);
     let card_x = (canvas_w - card_w) / 2;
-    let card_y = body_y + 34 + 24;
+    let pal_h = 96isize;
+    let card_y = body_y + ctx_h + 10;
+    let card_h = (act_y - card_y - pal_h - 16).clamp(260, 520);
+    let pal_y = card_y + card_h + 8;
     let opt_h = 56isize;
     let opt_gap = 14isize;
     if rx >= card_x + 28 && rx < card_x + card_w - 28 {
@@ -2367,28 +2413,16 @@ pub fn kiosk_hit_test(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> Optio
         }
     }
 
-    // 3. Right Sidebar: 5-col paginated QUESTION PALETTE grid (matches Candidate Profile + compact KPI layout)
-    let pal_hdr_y = body_y + 14 + 104 + 10 + 36 + 36;
+    // 3. Horizontal Bottom Question Palette Panel (below Question Card)
     let q_total = crate::vault::active_question_count();
-    let pal_cols = 5usize;
-    let pal_per_page = pal_cols * 8;
-    let total_pages = q_total.max(1).div_ceil(pal_per_page);
-    let cur_page = (crate::vault::exam_snapshot().q_idx / pal_per_page).min(total_pages.saturating_sub(1));
-    let page_start = cur_page * pal_per_page;
-    let page_end = (page_start + pal_per_page).min(q_total);
-    let page_count = page_end.saturating_sub(page_start);
-    let use_cols = if q_total <= 4 { q_total.max(1) } else { pal_cols };
-    let tile_gap = 6isize;
-    let row_gap = 6isize;
-    let tile_h = if q_total <= 9 { 38isize } else { 30isize };
-    let tile_w = ((inner_w - tile_gap * (use_cols.saturating_sub(1) as isize)) / (use_cols as isize)).max(32);
-    for local_i in 0..page_count {
-        let col = local_i % use_cols;
-        let row = local_i / use_cols;
-        let qx = side_x + pad_s + (col as isize) * (tile_w + tile_gap);
-        let qy = pal_hdr_y + 24 + (row as isize) * (tile_h + row_gap);
-        if rx >= qx && rx < qx + tile_w && ry >= qy && ry < qy + tile_h {
-            return Some(KioskHit::Question(page_start + local_i));
+    let pl = kiosk_palette_layout(card_w, q_total, crate::vault::exam_snapshot().q_idx);
+    for local_i in 0..pl.page_count {
+        let col = local_i % pl.pal_cols;
+        let row = local_i / pl.pal_cols;
+        let qx = card_x + pl.pal_pad + (col as isize) * (pl.tile_w + pl.tile_gap);
+        let qy = pal_y + pl.tile_y_off + (row as isize) * (pl.tile_h + pl.row_gap);
+        if rx >= qx && rx < qx + pl.tile_w && ry >= qy && ry < qy + pl.tile_h {
+            return Some(KioskHit::Question(pl.page_start + local_i));
         }
     }
 
@@ -2486,24 +2520,25 @@ pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
     }
 }
 
-/// Self-test verifying Exam Vault Kiosk hit-testing for `Q1`-`Q3` pills & `A`-`D` cards.
+/// Self-test verifying Exam Vault Kiosk hit-testing for horizontal palette pills & `A`-`D` cards.
 pub fn kiosk_hit_test_self_test() -> bool {
     let cw = 1280usize;
     let sh = 720usize;
     let side_w = 300usize;
     let canvas_w = cw - side_w;
     let side_x = canvas_w;
-    let inner_w = side_w - 40;
-    let q_total = crate::vault::active_question_count();
-    let use_cols = if q_total <= 4 { q_total.max(1) } else { 5 };
-    let tile_w = (inner_w - 6 * (use_cols - 1)) / use_cols;
-    let pal_hdr_y = 60 + 14 + 104 + 10 + 36 + 36;
     let card_w = (canvas_w - 72).min(960);
     let card_x = (canvas_w - card_w) / 2;
-    let q1_x = side_x + 20 + (tile_w + 6) + 12;
-    let q1_y = pal_hdr_y + 24 + 14;
+    let card_y = 60 + 34 + 10;
+    let pal_h = 96usize;
+    let card_h = (sh - 64 - card_y - pal_h - 16).clamp(260, 520);
+    let pal_y = card_y + card_h + 8;
+    let q_total = crate::vault::active_question_count();
+    let pl = kiosk_palette_layout(card_w as isize, q_total, crate::vault::exam_snapshot().q_idx);
+    let q1_x = (card_x as isize + pl.pal_pad + (pl.tile_w + pl.tile_gap) + pl.tile_w / 2) as usize;
+    let q1_y = (pal_y as isize + pl.tile_y_off + pl.tile_h / 2) as usize;
     let ans2_x = card_x + 120;
-    let ans2_y = 60 + 34 + 24 + 114 + 70 + 20;
+    let ans2_y = card_y + 114 + 70 + 20;
     let prev_x = 60;
     let next_x = canvas_w - 100;
     let sub_x = side_x + 150;
