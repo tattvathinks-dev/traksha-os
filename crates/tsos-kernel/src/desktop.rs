@@ -600,7 +600,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.27.0";
+    let status_right = "x86_64  |  v34.27.1";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -1923,7 +1923,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
     // 4. Floating Bottom Dock (6 real interactive apps matching wm.rs::dock_hit_test)
     if !is_kiosk {
-    let dock_w = 340usize.min(cw.saturating_sub(32));
+    let dock_w = 468usize.min(cw.saturating_sub(32));
     let dock_h = 72usize;
     let dock_x = (cw.saturating_sub(dock_w)) / 2;
     let dock_y = h.saturating_sub(dock_h + 18);

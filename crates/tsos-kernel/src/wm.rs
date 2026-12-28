@@ -258,7 +258,7 @@ pub fn move_cursor(dx: isize, dy: isize, max_w: usize, max_h: usize) -> (usize, 
 
 /// Returns which dock app icon sits under (x, y) for the centered 340x72 bottom dock.
 pub fn dock_hit_test(x: usize, y: usize, cw: usize, h: usize) -> Option<AppId> {
-    let dock_w = 340usize.min(cw.saturating_sub(32));
+    let dock_w = 468usize.min(cw.saturating_sub(32));
     let dock_h = 72usize;
     let dock_x = (cw.saturating_sub(dock_w)) / 2;
     let dock_y = h.saturating_sub(dock_h + 18);
@@ -288,7 +288,7 @@ pub fn click_count() -> u32 {
 pub fn pointer_self_test() -> bool {
     let (ox, oy) = cursor_pos();
     // Test centered dock hit-test at 1280x720 (dock_x=470..810, dock_y=630..702)
-    let dock_w = 340usize;
+    let dock_w = 468usize;
     let dock_x = (1280 - dock_w) / 2;
     let step = (dock_w / APP_COUNT).max(1);
     let hit0 = dock_hit_test(dock_x + step * 0 + step / 2, 660, 1280, 720) == Some(AppId::Files);
