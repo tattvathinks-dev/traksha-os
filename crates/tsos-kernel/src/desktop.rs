@@ -606,7 +606,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.25.0";
+    let status_right = "x86_64  |  v34.26.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -1171,8 +1171,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             ];
             for (ki, (val, lbl, col)) in kpis.iter().enumerate() {
                 let kx = card_x + pl.pal_pad + (ki as isize) * (kpi_w + kpi_gap);
-                fill_round_rect_aa(&mut srf, kx, kpi_y, kpi_w, kpi_h, 5, 0xCB_D5_E1, 255);
-                fill_round_rect_aa(&mut srf, kx + 1, kpi_y + 1, kpi_w - 2, kpi_h - 2, 4, 0xF8_FA_FC, 255);
+                let (pbdr, pbg) = if ki == 1 && rev_cnt > 0 { (0xD9_77_06, 0xFF_F7_ED) } else { (0xCB_D5_E1, 0xF8_FA_FC) };
+                fill_round_rect_aa(&mut srf, kx, kpi_y, kpi_w, kpi_h, 5, pbdr, 255);
+                fill_round_rect_aa(&mut srf, kx + 1, kpi_y + 1, kpi_w - 2, kpi_h - 2, 4, pbg, 255);
                 let mut vbuf = [0u8; 20];
                 let mut vp = 0usize;
                 fmt_dec(*val, &mut vbuf, &mut vp);
@@ -2306,6 +2307,7 @@ pub enum KioskHit {
     Answer(u8),
     Prev,
     Next,
+    NextReview,
     Submit,
 }
 
@@ -2508,6 +2510,10 @@ pub fn kiosk_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool 
         }
         Some(KioskHit::Next) => {
             let _ = crate::vault::move_question(1);
+            true
+        }
+        Some(KioskHit::NextReview) => {
+            let _ = crate::vault::jump_next_review();
             true
         }
         Some(KioskHit::Submit) => {

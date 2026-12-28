@@ -556,6 +556,26 @@ pub fn clear_answer() -> bool {
     true
 }
 
+
+/// Jumps directly to the next question marked for review (wraps around across
+/// all `active_question_count()` questions up to `MAX_EXAM_QUESTIONS` = 256).
+/// Returns `Some(new_idx)` if a reviewed question exists, or `None` otherwise.
+pub fn jump_next_review() -> Option<usize> {
+    let n = active_question_count();
+    if n == 0 {
+        return None;
+    }
+    let cur = exam_snapshot().q_idx % n;
+    for step in 1..=n {
+        let cand = (cur + step) % n;
+        if EXAM_REV[cand].load(Ordering::Acquire) {
+            let delta = cand as isize - cur as isize;
+            return Some(move_question(delta));
+        }
+    }
+    None
+}
+
 pub fn move_question(delta: isize) -> usize {
     let n = active_question_count() as isize;
     let cur = (EXAM_Q_INDEX.load(Ordering::Relaxed) as isize) % n;
