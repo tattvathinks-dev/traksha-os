@@ -707,6 +707,8 @@ pub fn get_candidate_id(out: &mut [u8; CAND_ID_CAP]) -> usize {
 
 pub const CAND_NAME_CAP: usize = 28;
 pub const CAND_SEAT_CAP: usize = 8;
+pub const DEFAULT_INSTITUTE_CODE: &str = "DEMO-INST";
+pub const DEFAULT_CENTER_CODE: &str = "CTR-01";
 static CAND_NAME_BUF: [core::sync::atomic::AtomicU8; CAND_NAME_CAP] = [ZERO_BYTE; CAND_NAME_CAP];
 static CAND_NAME_LEN: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
 static CAND_SEAT_BUF: [core::sync::atomic::AtomicU8; CAND_SEAT_CAP] = [ZERO_BYTE; CAND_SEAT_CAP];
