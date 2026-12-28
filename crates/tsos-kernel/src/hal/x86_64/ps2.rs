@@ -2,6 +2,7 @@ use core::arch::asm;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 static SHIFT_HELD: AtomicBool = AtomicBool::new(false);
+static CAPS_LOCK: AtomicBool = AtomicBool::new(false);
 
 #[inline]
 unsafe fn inb(port: u16) -> u8 {
@@ -162,10 +163,22 @@ pub fn try_read_byte() -> Option<u8> {
             SHIFT_HELD.store(false, Ordering::Relaxed);
             None
         }
+        0x3A => {
+            let prev = CAPS_LOCK.load(Ordering::Relaxed);
+            CAPS_LOCK.store(!prev, Ordering::Relaxed);
+            None
+        }
         s if (s & 0x80) != 0 => None,
         s => {
             let shift = SHIFT_HELD.load(Ordering::Relaxed);
-            let out = scancode_to_ascii(s, shift);
+            let caps = CAPS_LOCK.load(Ordering::Relaxed);
+            let out = scancode_to_ascii(s, shift).map(|ch| {
+                if caps && ch.is_ascii_alphabetic() {
+                    ch ^ 0x20
+                } else {
+                    ch
+                }
+            });
             if let Some(ch) = out {
                 let mods = if shift { 0x02 } else { 0 };
                 let _ = crate::input::push_key(s, ch, true, mods, crate::input::InputSource::Ps2);

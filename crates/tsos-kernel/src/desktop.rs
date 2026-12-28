@@ -293,7 +293,11 @@ pub fn checkin_handle_key(b: u8) -> u8 {
                 1 => {
                     let is_alpha = (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z');
                     if is_alpha {
-                        push_atomic_field(&CHECKIN_NAME, &CHECKIN_NAME_LEN, b)
+                        let cur_n = CHECKIN_NAME_LEN.load(AOrd::Acquire);
+                        let prev_sp = cur_n == 0 || CHECKIN_NAME[cur_n - 1].load(AOrd::Relaxed) == b' ';
+                        // Preserve typed A-Z verbatim; auto-capitalize word-initial a-z (Title Case).
+                        let ch = if prev_sp && b >= b'a' && b <= b'z' { b - 32 } else { b };
+                        push_atomic_field(&CHECKIN_NAME, &CHECKIN_NAME_LEN, ch)
                     } else if b == b' ' {
                         let cur_n = CHECKIN_NAME_LEN.load(AOrd::Acquire);
                         let prev_sp = cur_n == 0 || CHECKIN_NAME[cur_n - 1].load(AOrd::Relaxed) == b' ';
@@ -1206,7 +1210,18 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             fill_circle_aa(&mut srf, prof_x + 14, prof_y + 12, 3, 0x14_C3_B8, 255);
             font::draw_text(&mut srf, prof_x + 24, prof_y + 5, "CANDIDATE PROFILE", 0x14_C3_B8);
 
-            let max_prof_vw = (inner_w - 64).max(40) as usize;
+            let prof_lbl_x = prof_x + 10;
+            let mut max_prof_lbl_w = 0isize;
+            for pk in ["Name", "Roll", "Seat", "Inst"] {
+                let kw = font::measure_text(pk) as isize;
+                if kw > max_prof_lbl_w {
+                    max_prof_lbl_w = kw;
+                }
+            }
+            // Guarantee >= 16px clear gap after longest label ("Name" = 48px -> value at +74px)
+            let prof_val_off = 10 + max_prof_lbl_w + 16;
+            let prof_val_x = prof_x + prof_val_off;
+            let max_prof_vw = (inner_w - prof_val_off - 8).max(40) as usize;
             fn trim_fit(raw: &str, max_w: usize) -> &str {
                 let mut end = raw.len();
                 while end > 0 && (!raw.is_char_boundary(end) || font::measure_text(&raw[..end]) > max_w) {
@@ -1222,8 +1237,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             ];
             for (pri, (pk, pv)) in prof_rows.iter().enumerate() {
                 let py = prof_y + 29 + (pri as isize) * 18;
-                font::draw_text(&mut srf, prof_x + 10, py, pk, 0x64_74_8B);
-                font::draw_text(&mut srf, prof_x + 52, py, pv, 0x0F_17_2A);
+                font::draw_text(&mut srf, prof_lbl_x, py, pk, 0x64_74_8B);
+                font::draw_text(&mut srf, prof_val_x, py, pv, 0x0F_17_2A);
             }
 
             // Compact single-row ANS / REV / LEFT strip right below Candidate Profile Card

@@ -724,7 +724,9 @@ pub fn set_candidate_name(raw: &str) -> usize {
         }
         let is_alpha = (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z');
         if is_alpha {
-            CAND_NAME_BUF[n].store(b, Ordering::Relaxed);
+            // Preserve typed A-Z verbatim; capitalize word-initial a-z for clean Title Case display.
+            let ch = if prev_space && b >= b'a' && b <= b'z' { b - 32 } else { b };
+            CAND_NAME_BUF[n].store(ch, Ordering::Relaxed);
             n += 1;
             prev_space = false;
         } else if b == b' ' && !prev_space {
