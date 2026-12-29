@@ -102,6 +102,15 @@ static mut CURSOR_SAVE_X: usize = 0;
 static mut CURSOR_SAVE_Y: usize = 0;
 static mut CURSOR_SAVED: bool = false;
 
+pub unsafe fn cursor_save_from_buf(src: &[u32], cx: usize, cy: usize) {
+    let save = &mut *core::ptr::addr_of_mut!(CURSOR_SAVE_BUF);
+    let n = save.len().min(src.len());
+    save[..n].copy_from_slice(&src[..n]);
+    CURSOR_SAVE_X = cx;
+    CURSOR_SAVE_Y = cy;
+    CURSOR_SAVED = true;
+}
+
 pub unsafe fn cursor_reset_saved() {
     CURSOR_SAVED = false;
 }
@@ -681,7 +690,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.28.2";
+    let status_right = "x86_64  |  v34.28.3";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -2111,7 +2120,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             cur_buf[py * 20 + px] = fb.add((cur_y + py) * stride + (cur_x + px)).read_volatile();
         }
     }
-    cursor_reset_saved();
+    cursor_save_from_buf(cur_buf, cur_x, cur_y);
     let mut cs = Surface::new(20, 24, cur_buf);
     draw_cursor(&mut cs, 0, 0);
     for py in 0..24 {
