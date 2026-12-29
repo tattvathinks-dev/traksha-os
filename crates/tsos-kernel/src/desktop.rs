@@ -626,26 +626,72 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let stride = pitch_bytes / 4;
     let cw = w.min(MAX_W);
 
-    // 1. Calm twilight vertical gradient backdrop (skipped during flicker-free Kiosk redraw)
+    // 1. Flagship Traksha Teal Aurora desktop wallpaper (pure integer math, skipped on fast redraw)
     let skip_bg = (KIOSK_SKIP_BACKDROP.load(AOrd::Acquire) && crate::vault::is_kiosk_active()) || APP_SKIP_BACKDROP.load(AOrd::Acquire);
     if !skip_bg {
-    for y in 0..h {
-        let t = y as u32;
-        let hm = (h.max(1)) as u32;
-        let r = 10 + (t * 14) / hm;
-        let g = 16 + (t * 22) / hm;
-        let b = 30 + (t * 36) / hm;
-        let base = (r << 16) | (g << 8) | b;
-        // Subtle soft warm horizon glow near lower-middle
-        let dist = if y > h * 55 / 100 { y - h * 55 / 100 } else { h * 55 / 100 - y };
-        let glow = if dist < h / 3 { ((h / 3 - dist) * 18 / (h / 3).max(1)) as u8 } else { 0 };
-        let col = if glow > 0 { alpha_blend(base, 0x38_5A_94, glow) } else { base };
-        let row = y * stride;
-        for x in 0..cw {
-            fb.add(row + x).write_volatile(col);
+        let wi = w.max(1) as isize;
+        let hi = h.max(1) as isize;
+        let a1x = (wi * 24) / 100;
+        let a1y = (hi * 74) / 100;
+        let a2x = (wi * 78) / 100;
+        let a2y = (hi * 24) / 100;
+        let r1 = (wi * 52) / 100;
+        let r2 = (wi * 46) / 100;
+        let r1_sq = (r1 * r1).max(1);
+        let r2_sq = (r2 * r2).max(1);
+        let row_step = 4usize;
+        for y in 0..h {
+            let yi = y as isize;
+            let base_r = 8u32 + ((y as u32) * 8) / (h.max(1) as u32);
+            let base_g = 14u32 + ((y as u32) * 18) / (h.max(1) as u32);
+            let base_b = 26u32 + ((y as u32) * 28) / (h.max(1) as u32);
+            let dy1 = yi - a1y;
+            let dy1_sq = dy1 * dy1;
+            let dy2 = yi - a2y;
+            let dy2_sq = dy2 * dy2;
+            let grid_y = (y % 48) == 0;
+            let row_ptr = fb.add(y * stride);
+            let mut x = 0usize;
+            while x < w {
+                let xi = x as isize;
+                // Traksha Teal (#14C3B8) soft lower-left aurora
+                let dx1 = xi - a1x;
+                let d1 = dx1 * dx1 + dy1_sq;
+                let g1 = if d1 < r1_sq {
+                    let t = (r1_sq - d1) / ((r1_sq / 64).max(1));
+                    ((t * t) / 100).min(46) as u32
+                } else {
+                    0
+                };
+                // Sapphire Cyan (#38BDF8) soft upper-right aurora
+                let dx2 = xi - a2x;
+                let d2 = dx2 * dx2 + dy2_sq;
+                let g2 = if d2 < r2_sq {
+                    let t = (r2_sq - d2) / ((r2_sq / 64).max(1));
+                    ((t * t) / 110).min(38) as u32
+                } else {
+                    0
+                };
+                let mut r = base_r + (g1 * 20) / 100 + (g2 * 28) / 100;
+                let mut g = base_g + (g1 * 185) / 100 + (g2 * 120) / 100;
+                let mut b = base_b + (g1 * 175) / 100 + (g2 * 210) / 100;
+                let run = row_step.min(w - x);
+                let base_col = (r.min(255) << 16) | (g.min(255) << 8) | b.min(255);
+                for k in 0..run {
+                    let gx = x + k;
+                    let col = if grid_y && (gx % 48) == 0 {
+                        let dr = (r + 12).min(255);
+                        let dg = (g + 26).min(255);
+                        let db = (b + 28).min(255);
+                        (dr << 16) | (dg << 8) | db
+                    } else {
+                        base_col
+                    };
+                    row_ptr.add(gx).write_volatile(col);
+                }
+                x += run;
+            }
         }
-    }
-
     }
 
     // 2. Top Translucent Status Bar (34px)
@@ -690,7 +736,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.28.3";
+    let status_right = "x86_64  |  v34.29.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
