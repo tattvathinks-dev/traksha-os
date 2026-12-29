@@ -77,6 +77,9 @@ pub fn active_app() -> AppId {
 pub fn focus(app: AppId) {
     let prev = active_app();
     ACTIVE_APP.store(app as u8, Ordering::Release);
+    OPEN_MASK.fetch_or(1 << (app as u8), Ordering::Release);
+    let z = Z_COUNTER.fetch_add(1, Ordering::Relaxed);
+    WIN_Z[app.index()].store(z, Ordering::Relaxed);
     FOCUS_SEQ.fetch_add(1, Ordering::Relaxed);
     if prev != app {
         SWITCH_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -778,4 +781,160 @@ pub fn wm_z_order_self_test() -> bool {
     wm_is_valid_z_order(0)
         && wm_is_valid_z_order(255)
         && !wm_is_valid_z_order(256)
+}
+
+
+// --- v34.30.0 Multi-Window State (Desktop/Admin only; Exam Vault stays single fullscreen) ---
+static OPEN_MASK: AtomicU8 = AtomicU8::new(1 << (AppId::System as u8));
+static MAXIMIZED_MASK: AtomicU8 = AtomicU8::new(0);
+static Z_COUNTER: AtomicU32 = AtomicU32::new(2);
+static WIN_Z: [AtomicU32; APP_COUNT] = [
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(1),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(0),
+];
+static WIN_X: [AtomicU32; APP_COUNT] = [
+    AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
+    AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
+];
+static WIN_Y: [AtomicU32; APP_COUNT] = [
+    AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
+    AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0),
+];
+static WIN_W: [AtomicU32; APP_COUNT] = [
+    AtomicU32::new(680), AtomicU32::new(720), AtomicU32::new(660),
+    AtomicU32::new(640), AtomicU32::new(380), AtomicU32::new(560),
+];
+static WIN_H: [AtomicU32; APP_COUNT] = [
+    AtomicU32::new(360), AtomicU32::new(390), AtomicU32::new(340),
+    AtomicU32::new(330), AtomicU32::new(360), AtomicU32::new(360),
+];
+
+pub fn is_open(app: AppId) -> bool {
+    (OPEN_MASK.load(Ordering::Relaxed) & (1 << (app as u8))) != 0
+}
+
+pub fn open_count() -> usize {
+    OPEN_MASK.load(Ordering::Relaxed).count_ones() as usize
+}
+
+pub fn open_app(app: AppId) {
+    OPEN_MASK.fetch_or(1 << (app as u8), Ordering::Release);
+    focus(app);
+}
+
+pub fn close_app(app: AppId) {
+    let bit = 1u8 << (app as u8);
+    let mask = OPEN_MASK.fetch_and(!bit, Ordering::Release) & !bit;
+    WIN_Z[app.index()].store(0, Ordering::Relaxed);
+    if active_app() == app && mask != 0 {
+        let mut best_app = AppId::System;
+        let mut best_z = 0u32;
+        for i in 0..APP_COUNT {
+            let candidate = AppId::from_u8(i as u8);
+            if (mask & (1 << (i as u8))) != 0 {
+                let z = WIN_Z[i].load(Ordering::Relaxed);
+                if z >= best_z {
+                    best_z = z;
+                    best_app = candidate;
+                }
+            }
+        }
+        ACTIVE_APP.store(best_app as u8, Ordering::Release);
+    }
+}
+
+pub fn is_maximized(app: AppId) -> bool {
+    (MAXIMIZED_MASK.load(Ordering::Relaxed) & (1 << (app as u8))) != 0
+}
+
+pub fn toggle_maximize(app: AppId) -> bool {
+    let bit = 1u8 << (app as u8);
+    let prev = MAXIMIZED_MASK.fetch_xor(bit, Ordering::Release);
+    (prev & bit) == 0
+}
+
+pub fn window_bounds(app: AppId) -> (usize, usize, usize, usize) {
+    let idx = app.index();
+    (
+        WIN_X[idx].load(Ordering::Relaxed) as usize,
+        WIN_Y[idx].load(Ordering::Relaxed) as usize,
+        WIN_W[idx].load(Ordering::Relaxed) as usize,
+        WIN_H[idx].load(Ordering::Relaxed) as usize,
+    )
+}
+
+pub fn move_window(app: AppId, x: usize, y: usize, scr_w: usize, scr_h: usize) {
+    let idx = app.index();
+    let w = WIN_W[idx].load(Ordering::Relaxed) as usize;
+    let h = WIN_H[idx].load(Ordering::Relaxed) as usize;
+    let cx = x.min(scr_w.saturating_sub(w.min(scr_w)));
+    let cy = y.clamp(36, scr_h.saturating_sub(h.min(scr_h)).max(36));
+    WIN_X[idx].store(cx as u32, Ordering::Relaxed);
+    WIN_Y[idx].store(cy as u32, Ordering::Relaxed);
+}
+
+pub fn resize_window(app: AppId, w: usize, h: usize, scr_w: usize, scr_h: usize) {
+    let idx = app.index();
+    let nw = w.clamp(320, scr_w.saturating_sub(24).max(320));
+    let nh = h.clamp(220, scr_h.saturating_sub(120).max(220));
+    WIN_W[idx].store(nw as u32, Ordering::Relaxed);
+    WIN_H[idx].store(nh as u32, Ordering::Relaxed);
+}
+
+/// Returns currently open apps sorted back-to-front by Z-order.
+pub fn open_apps_sorted_z(out: &mut [AppId; APP_COUNT]) -> usize {
+    let mask = OPEN_MASK.load(Ordering::Acquire);
+    let mut n = 0usize;
+    for i in 0..APP_COUNT {
+        if (mask & (1 << (i as u8))) != 0 {
+            out[n] = AppId::from_u8(i as u8);
+            n += 1;
+        }
+    }
+    // Simple insertion sort (max 6 items, zero alloc)
+    for i in 1..n {
+        let key = out[i];
+        let key_z = WIN_Z[key.index()].load(Ordering::Relaxed);
+        let mut j = i;
+        while j > 0 && WIN_Z[out[j - 1].index()].load(Ordering::Relaxed) > key_z {
+            out[j] = out[j - 1];
+            j -= 1;
+        }
+        out[j] = key;
+    }
+    n
+}
+
+pub fn multi_window_self_test() -> bool {
+    let orig_mask = OPEN_MASK.load(Ordering::Relaxed);
+    let orig_active = ACTIVE_APP.load(Ordering::Relaxed);
+    let orig_max = MAXIMIZED_MASK.load(Ordering::Relaxed);
+    open_app(AppId::Files);
+    open_app(AppId::Calc);
+    let ok_multi = is_open(AppId::Files) && is_open(AppId::Calc) && open_count() >= 2;
+    let mut z_order = [AppId::Files; APP_COUNT];
+    let n = open_apps_sorted_z(&mut z_order);
+    let ok_z = n >= 2 && z_order[n - 1] == AppId::Calc;
+    move_window(AppId::Calc, 120, 90, 1280, 720);
+    resize_window(AppId::Calc, 200, 100, 1280, 720); // clamps to 320x220
+    let (bx, by, bw, bh) = window_bounds(AppId::Calc);
+    let ok_geom = bx == 120 && by == 90 && bw == 320 && bh == 220;
+    let m1 = toggle_maximize(AppId::Calc);
+    let m2 = toggle_maximize(AppId::Calc);
+    let ok_max = m1 && !m2;
+    close_app(AppId::Calc);
+    let ok_close = !is_open(AppId::Calc);
+    // Restore original state cleanly
+    OPEN_MASK.store(orig_mask, Ordering::Relaxed);
+    ACTIVE_APP.store(orig_active, Ordering::Relaxed);
+    MAXIMIZED_MASK.store(orig_max, Ordering::Relaxed);
+    WIN_X[AppId::Calc.index()].store(0, Ordering::Relaxed);
+    WIN_Y[AppId::Calc.index()].store(0, Ordering::Relaxed);
+    WIN_W[AppId::Calc.index()].store(380, Ordering::Relaxed);
+    WIN_H[AppId::Calc.index()].store(360, Ordering::Relaxed);
+    ok_multi && ok_z && ok_geom && ok_max && ok_close
 }
