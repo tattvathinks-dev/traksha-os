@@ -706,7 +706,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         font::draw_text(&mut bar, 148, 8, "Exam Mode", 0x34_D3_99);
     } else {
         let menu_items = ["Files", "Terminal", "System", "Settings", "Calc", "Notes"];
-        let active_name = menu_items[crate::wm::active_app().index().min(menu_items.len() - 1)];
+        let active_name = if crate::wm::window_visible() { menu_items[crate::wm::active_app().index().min(menu_items.len() - 1)] } else { "Desktop" };
         let anw = font::measure_text(active_name) as isize;
         fill_round_rect_aa(&mut bar, 148, 5, anw + 24, 24, 7, 0x14_C3_B8, 200);
         fill_round_rect_aa(&mut bar, 149, 6, anw + 22, 22, 6, 0x0F_17_2A, 235);
@@ -729,7 +729,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.29.1";
+    let status_right = "x86_64  |  v34.29.2";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -770,8 +770,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     bar.dirty.include(0, 0, cw, BAR_H);
     bar.present_dirty(fb, w, h, stride);
 
-    // 3. Focused Active Foreground Window
+    if !skip_bg && !crate::vault::is_kiosk_active() {
+        draw_left_desktop_icons(fb, stride, w, h);
+    }
+    // 3. Focused Active Foreground Window (hidden at boot for clean OS desktop)
     let is_kiosk = crate::vault::is_kiosk_active();
+    if is_kiosk || crate::wm::window_visible() {
     let win_w = if is_kiosk {
         cw
     } else {
@@ -2050,6 +2054,8 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         sy += sh;
     }
 
+    }
+
     // 4. Floating Bottom Dock (6 real interactive apps matching wm.rs::dock_hit_test)
     if !is_kiosk {
     let dock_w = 468usize.min(cw.saturating_sub(32));
@@ -2874,6 +2880,62 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
 }
 
 /// Single source of truth for the active desktop window geometry (wx, wy, ww, wh).
+
+static mut DESK_ICON_BUF: [u32; 78 * 76] = [0; 78 * 76];
+
+fn desktop_left_icon_hit(cx: usize, cy: usize) -> Option<crate::wm::AppId> {
+    if cx < 22 || cx >= 100 || cy < 52 {
+        return None;
+    }
+    let rel = cy - 52;
+    let idx = rel / 82;
+    let in_slot = rel % 82;
+    if idx < crate::wm::APP_COUNT && in_slot < 74 {
+        return Some(crate::wm::AppId::from_u8(idx as u8));
+    }
+    None
+}
+
+unsafe fn draw_left_desktop_icons(fb: *mut u32, stride: usize, w: usize, h: usize) {
+    if crate::vault::is_kiosk_active() { return; }
+    const COLORS: [u32; 6] = [0x0D_94_88, 0x05_96_69, 0xD9_77_06, 0x47_55_69, 0x7C_3A_ED, 0xE1_1D_48];
+    const LABELS: [&str; 6] = ["Files", "Term", "Sys", "Set", "Calc", "Notes"];
+    let active = crate::wm::active_app();
+    let vis = crate::wm::window_visible();
+    let buf = &mut *core::ptr::addr_of_mut!(DESK_ICON_BUF);
+    let iw = 78usize;
+    let ih = 76usize;
+    for i in 0..crate::wm::APP_COUNT {
+        let gx0 = 22usize;
+        let gy0 = 52usize + i * 82;
+        if gy0 + ih >= h.saturating_sub(24) || gx0 + iw >= w { continue; }
+        for py in 0..ih {
+            let row = fb.add((gy0 + py) * stride);
+            for px in 0..iw {
+                buf[py * iw + px] = row.add(gx0 + px).read_volatile();
+            }
+        }
+        let mut srf = Surface::new(iw, ih, buf);
+        let is_act = vis && active.index() == i;
+        if is_act {
+            fill_round_rect_aa(&mut srf, 2, 2, 74, 72, 12, 0x14_C3_B8, 70);
+        }
+        fill_round_rect_aa(&mut srf, 17, 6, 44, 44, 11, COLORS[i], 235);
+        fill_round_rect_aa(&mut srf, 22, 11, 34, 34, 8, 0x0F_17_2A, 90);
+        let badge = match i { 0 => "F", 1 => ">_", 2 => "S", 3 => "*", 4 => "+", _ => "N" };
+        let bw = font::measure_text(badge) as isize;
+        font::draw_text(&mut srf, 39 - bw / 2, 20, badge, 0xF8_FA_FC);
+        let lw = font::measure_text(LABELS[i]) as isize;
+        font::draw_text(&mut srf, 39 - lw / 2, 54, LABELS[i], 0xF8_FA_FC);
+        for py in 0..ih {
+            let row = fb.add((gy0 + py) * stride);
+            for px in 0..iw {
+                row.add(gx0 + px).write_volatile(srf.buf[py * iw + px]);
+            }
+        }
+    }
+}
+
 pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
     let is_kiosk = crate::vault::is_kiosk_active();
     let win_w = if is_kiosk {
@@ -2908,8 +2970,23 @@ pub fn titlebar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bo
     if crate::vault::is_kiosk_active() {
         return false;
     }
+    if let Some(app) = desktop_left_icon_hit(cx, cy) {
+        let (wx0, wy0, ww0, wh0) = desktop_win_rect(scr_w, scr_h);
+        let in_win = crate::wm::window_visible() && cx >= wx0 && cx < wx0 + ww0 && cy >= wy0 && cy < wy0 + wh0;
+        if !in_win {
+            crate::wm::focus(app);
+            return true;
+        }
+    }
+    if !crate::wm::window_visible() {
+        return false;
+    }
     let (wx, wy, ww, _wh) = desktop_win_rect(scr_w, scr_h);
     if cx >= wx && cx < wx + ww && cy >= wy && cy < wy + 34 {
+        if cx >= wx + 10 && cx <= wx + 28 {
+            crate::wm::hide_window();
+            return true;
+        }
         let _ = crate::wm::cycle_win_snap();
         return true;
     }
@@ -2918,7 +2995,7 @@ pub fn titlebar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bo
 
 /// Clickable Calculator keypad hit-testing (uses exact desktop_win_rect geometry).
 pub fn calc_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
-    if crate::wm::active_app() != crate::wm::AppId::Calc {
+    if !crate::wm::window_visible() || crate::wm::active_app() != crate::wm::AppId::Calc {
         return false;
     }
     let (wx_u, wy_u, ww_u, _wh_u) = desktop_win_rect(scr_w, scr_h);
@@ -2952,7 +3029,7 @@ pub fn calc_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
 
 /// Clickable Notes toolbar hit-testing (uses exact desktop_win_rect geometry).
 pub fn notes_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
-    if crate::wm::active_app() != crate::wm::AppId::Notes {
+    if !crate::wm::window_visible() || crate::wm::active_app() != crate::wm::AppId::Notes {
         return false;
     }
     let (wx_u, wy_u, ww_u, _wh_u) = desktop_win_rect(scr_w, scr_h);

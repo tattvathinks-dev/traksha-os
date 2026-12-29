@@ -2,7 +2,7 @@
 //! Clean-room Multi-Window Manager & Focus State (Phase 8 — Traksha OS / TSOS).
 //! Developed by Tattvashila Labs — clean-room `#![no_std]` Rust.
 
-use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 pub const APP_COUNT: usize = 6;
 
@@ -58,6 +58,17 @@ pub struct WindowRect {
 static ACTIVE_APP: AtomicU8 = AtomicU8::new(AppId::System as u8);
 static FOCUS_SEQ: AtomicU8 = AtomicU8::new(1);
 static SWITCH_COUNT: AtomicU32 = AtomicU32::new(0);
+
+static DESKTOP_SHOW_WINDOW: AtomicBool = AtomicBool::new(false);
+
+pub fn window_visible() -> bool {
+    DESKTOP_SHOW_WINDOW.load(Ordering::Acquire)
+}
+
+pub fn hide_window() {
+    DESKTOP_SHOW_WINDOW.store(false, Ordering::Release);
+}
+
 static WIN_SNAP: AtomicU8 = AtomicU8::new(1); // 0=Left, 1=Center, 2=Right
 
 pub fn win_snap() -> u8 {
@@ -77,6 +88,7 @@ pub fn active_app() -> AppId {
 pub fn focus(app: AppId) {
     let prev = active_app();
     ACTIVE_APP.store(app as u8, Ordering::Release);
+    DESKTOP_SHOW_WINDOW.store(true, Ordering::Release);
     FOCUS_SEQ.fetch_add(1, Ordering::Relaxed);
     if prev != app {
         SWITCH_COUNT.fetch_add(1, Ordering::Relaxed);
