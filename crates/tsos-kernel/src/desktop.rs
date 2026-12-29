@@ -729,7 +729,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.29.2";
+    let status_right = "x86_64  |  v34.29.3";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -2056,104 +2056,11 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
     }
 
-    // 4. Floating Bottom Dock (6 real interactive apps matching wm.rs::dock_hit_test)
+    // 4. Original Traksha OS Bottom Taskbar (Desktop-only; Exam Vault untouched)
     if !is_kiosk {
-    let dock_w = 468usize.min(cw.saturating_sub(32));
-    let dock_h = 72usize;
-    let dock_x = (cw.saturating_sub(dock_w)) / 2;
-    let dock_y = h.saturating_sub(dock_h + 18);
-    let dock_buf = &mut *core::ptr::addr_of_mut!(DOCK_BUF);
-    let dw = dock_w.min(468);
-    for py in 0..dock_h {
-        let gy = dock_y + py;
-        for px in 0..dw {
-            let gx = dock_x + px;
-            dock_buf[py * dw + px] = fb.add(gy * stride + gx).read_volatile();
-        }
+        draw_traksha_taskbar(fb, stride, cw, h, crate::wm::net_online());
     }
-    let mut dk = Surface::new(dw, dock_h, &mut dock_buf[..dw * dock_h]);
-    fill_round_rect_aa(&mut dk, 0, 0, dw as isize, dock_h as isize, 18, 0x0F_17_2A, 195);
-    fill_round_rect_aa(&mut dk, 18, 1, dw as isize - 36, 1, 0, 0xFF_FF_FF, 30);
-    let labels = ["Files", "Term", "Sys", "Set", "Calc", "Notes"];
-    let colors = [
-        0x14_C3_B8u32,
-        0x34_D3_99u32,
-        0xF5_9E_0Bu32,
-        0x94_A3_B8u32,
-        0xA7_8B_FAu32,
-        0xFB_71_85u32,
-    ];
-    let step = (dw / crate::wm::APP_COUNT).max(1);
-    crate::wm::init_cursor_if_unset(cw / 2 + 140, h / 2 + 25, cw, h);
-    let (hx, hy) = crate::wm::cursor_pos();
-    for i in 0..crate::wm::APP_COUNT {
-        let ix = (i * step + (step.saturating_sub(30)) / 2) as isize;
-        let is_act = i == crate::wm::active_app().index();
-        let is_hov = crate::wm::dock_hit_test(hx, hy, cw, h).map(|a| a.index()) == Some(i);
-        if is_act {
-            fill_round_rect_aa(&mut dk, ix - 4, 6, 38, 38, 11, colors[i], 68);
-        } else if is_hov {
-            fill_round_rect_aa(&mut dk, ix - 3, 7, 36, 36, 10, 0xFF_FF_FF, 38);
-        }
-        fill_round_rect_aa(&mut dk, ix, 10, 30, 30, 8, colors[i], if is_act { 242 } else { 145 });
-        match i {
-            // Files: crisp Folder glyph
-            0 => {
-                fill_round_rect_aa(&mut dk, ix + 6, 17, 8, 4, 2, 0x0F_17_2A, 200);
-                fill_round_rect_aa(&mut dk, ix + 6, 20, 18, 12, 2, 0x0F_17_2A, 215);
-                fill_round_rect_aa(&mut dk, ix + 8, 22, 14, 2, 1, 0xE0_F2_FE, 190);
-            }
-            // Terminal: dark screen + >_ prompt bars
-            1 => {
-                fill_round_rect_aa(&mut dk, ix + 5, 16, 20, 18, 3, 0x02_06_17, 225);
-                fill_round_rect_aa(&mut dk, ix + 9, 21, 5, 2, 1, 0x34_D3_99, 255);
-                fill_round_rect_aa(&mut dk, ix + 11, 24, 5, 2, 1, 0x34_D3_99, 255);
-                fill_round_rect_aa(&mut dk, ix + 15, 28, 6, 2, 1, 0xE2_E8_F0, 255);
-            }
-            // System: 3 ascending telemetry pulse bars
-            2 => {
-                fill_round_rect_aa(&mut dk, ix + 7, 26, 4, 6, 1, 0x0F_17_2A, 220);
-                fill_round_rect_aa(&mut dk, ix + 13, 21, 4, 11, 1, 0x0F_17_2A, 230);
-                fill_round_rect_aa(&mut dk, ix + 19, 17, 4, 15, 1, 0x0F_17_2A, 240);
-            }
-            // Settings: dual slider toggles
-            3 => {
-                fill_round_rect_aa(&mut dk, ix + 6, 20, 18, 2, 1, 0x0F_17_2A, 215);
-                fill_circle_aa(&mut dk, ix + 19, 21, 3, 0xF8_FA_FC, 255);
-                fill_round_rect_aa(&mut dk, ix + 6, 28, 18, 2, 1, 0x0F_17_2A, 215);
-                fill_circle_aa(&mut dk, ix + 11, 29, 3, 0xF8_FA_FC, 255);
-            }
-            // Calc: mini OLED display + 2x2 keypad dots
-            4 => {
-                fill_round_rect_aa(&mut dk, ix + 6, 14, 18, 22, 3, 0x0F_17_2A, 225);
-                fill_round_rect_aa(&mut dk, ix + 8, 17, 14, 5, 1, 0xE0_E7_FF, 220);
-                fill_round_rect_aa(&mut dk, ix + 9, 25, 4, 3, 1, 0xC4_B5_FD, 240);
-                fill_round_rect_aa(&mut dk, ix + 17, 25, 4, 3, 1, 0xFB_BF_24, 240);
-                fill_round_rect_aa(&mut dk, ix + 9, 30, 4, 3, 1, 0xC4_B5_FD, 240);
-                fill_round_rect_aa(&mut dk, ix + 17, 30, 4, 3, 1, 0x34_D3_99, 240);
-            }
-            // Notes: clean document sheet with ruled lines
-            _ => {
-                fill_round_rect_aa(&mut dk, ix + 7, 14, 16, 22, 3, 0x0F_17_2A, 220);
-                fill_round_rect_aa(&mut dk, ix + 10, 19, 10, 2, 1, 0xFE_CD_D3, 240);
-                fill_round_rect_aa(&mut dk, ix + 10, 24, 10, 2, 1, 0xFE_CD_D3, 215);
-                fill_round_rect_aa(&mut dk, ix + 10, 29, 7, 2, 1, 0xFB_71_85, 240);
-            }
-        }
-        let lw = font::measure_text(labels[i]) as isize;
-        font::draw_text(&mut dk, (i * step) as isize + (step as isize - lw) / 2, 42, labels[i], 0xCB_D5_E1);
-        if is_act {
-            fill_circle_aa(&mut dk, (i * step + step / 2) as isize, 66, 2, 0xF5_9E_0B, 255);
-        }
-    }
-    for py in 0..dock_h {
-        let gy = dock_y + py;
-        for px in 0..dw {
-            let gx = dock_x + px;
-            fb.add(gy * stride + gx).write_volatile(dk.buf[py * dw + px]);
-        }
-    }
-    }
+
 
     // 5. Crisp Software Arrow Cursor
     let (raw_cx, raw_cy) = crate::wm::cursor_pos();
@@ -2936,6 +2843,225 @@ unsafe fn draw_left_desktop_icons(fb: *mut u32, stride: usize, w: usize, h: usiz
     }
 }
 
+
+static mut TB_CLUSTER_BUF: [u32; 340 * 44] = [0u32; 340 * 44];
+
+#[inline(always)]
+unsafe fn outw_port(port: u16, val: u16) {
+    #[cfg(target_arch = "x86_64")]
+    core::arch::asm!("out dx, ax", in("dx") port, in("ax") val, options(nomem, nostack, preserves_flags));
+}
+
+#[inline(always)]
+unsafe fn outb_port(port: u16, val: u8) {
+    #[cfg(target_arch = "x86_64")]
+    core::arch::asm!("out dx, al", in("dx") port, in("al") val, options(nomem, nostack, preserves_flags));
+}
+
+pub fn system_shutdown() -> ! {
+    unsafe {
+        // QEMU / Bochs modern ACPI power-off
+        outw_port(0x604, 0x2000);
+        // VirtualBox ACPI power-off
+        outw_port(0x4004, 0x3400);
+        // Older Bochs / QEMU fallback
+        outw_port(0xB004, 0x0000);
+        loop {
+            #[cfg(target_arch = "x86_64")]
+            core::arch::asm!("cli; hlt", options(nomem, nostack));
+        }
+    }
+}
+
+pub fn system_reboot() -> ! {
+    unsafe {
+        // PS/2 8042 keyboard controller reset pulse
+        outb_port(0x64, 0xFE);
+        loop {
+            #[cfg(target_arch = "x86_64")]
+            core::arch::asm!("cli; hlt", options(nomem, nostack));
+        }
+    }
+}
+
+fn tb_blit_cluster(
+    fb: *mut u32,
+    stride: usize,
+    scr_w: usize,
+    scr_h: usize,
+    bx: usize,
+    by: usize,
+    bw: usize,
+    bh: usize,
+    draw_fn: impl FnOnce(&mut Surface),
+) {
+    let cw = bw.min(340);
+    let ch = bh.min(44);
+    if bx + cw > scr_w || by + ch > scr_h {
+        return;
+    }
+    unsafe {
+        let buf = &mut *core::ptr::addr_of_mut!(TB_CLUSTER_BUF);
+        for py in 0..ch {
+            let row = fb.add((by + py) * stride);
+            for px in 0..cw {
+                buf[py * cw + px] = row.add(bx + px).read_volatile();
+            }
+        }
+        let mut srf = Surface::new(cw, ch, &mut buf[..cw * ch]);
+        draw_fn(&mut srf);
+        for py in 0..ch {
+            let row = fb.add((by + py) * stride);
+            for px in 0..cw {
+                row.add(bx + px).write_volatile(srf.buf[py * cw + px]);
+            }
+        }
+    }
+}
+
+unsafe fn draw_traksha_taskbar(fb: *mut u32, stride: usize, cw: usize, h: usize, lan_ok: bool) {
+    if crate::vault::is_kiosk_active() || h < 120 || cw < 640 {
+        return;
+    }
+    let tb_h = 52usize;
+    let tb_y = h.saturating_sub(tb_h);
+
+    // Translucent dark-slate full-width taskbar band + Traksha Teal top hairline
+    for py in 0..tb_h {
+        let gy = tb_y + py;
+        let row = fb.add(gy * stride);
+        if py == 0 {
+            for px in 0..cw {
+                row.add(px).write_volatile(0x14_C3_B8);
+            }
+            continue;
+        }
+        for px in 0..cw {
+            let bg = row.add(px).read_volatile();
+            let br = (bg >> 16) & 0xFF;
+            let bgc = (bg >> 8) & 0xFF;
+            let bb = bg & 0xFF;
+            let nr = (br * 28 + 0x0B * 227) >> 8;
+            let ng = (bgc * 28 + 0x13 * 227) >> 8;
+            let nb = (bb * 28 + 0x24 * 227) >> 8;
+            row.add(px).write_volatile((nr << 16) | (ng << 8) | nb);
+        }
+    }
+
+    let cy = tb_y + 4;
+
+    // LEFT CLUSTER: TS Hub + Search + Settings
+    tb_blit_cluster(fb, stride, cw, h, 14, cy, 224, 44, |s| {
+        fill_round_rect_aa(s, 0, 5, 44, 34, 9, 0x14_C3_B8, 240);
+        font::draw_text(s, 13, 14, "TS", 0x06_20_24);
+
+        fill_round_rect_aa(s, 52, 5, 92, 34, 9, 0x1E_29_3B, 225);
+        fill_round_rect_aa(s, 53, 6, 90, 1, 0, 0x38_BD_F8, 60);
+        font::draw_text(s, 68, 14, "Search", 0xCB_D5_E1);
+
+        fill_round_rect_aa(s, 152, 5, 64, 34, 9, 0x1E_29_3B, 225);
+        font::draw_text(s, 170, 14, "Set", 0xE2_E8_F0);
+    });
+
+    // CENTER CLUSTER: Running App Only
+    let cen_w = 216usize;
+    let cen_x = cw.saturating_sub(cen_w) / 2;
+    let vis = crate::wm::window_visible();
+    let app_name = match crate::wm::active_app() {
+        crate::wm::AppId::Files => "Files",
+        crate::wm::AppId::Terminal => "Terminal",
+        crate::wm::AppId::System => "System",
+        crate::wm::AppId::Settings => "Settings",
+        crate::wm::AppId::Calc => "Calc",
+        crate::wm::AppId::Notes => "Notes",
+    };
+    tb_blit_cluster(fb, stride, cw, h, cen_x, cy, cen_w, 44, |s| {
+        if vis {
+            fill_round_rect_aa(s, 8, 5, 200, 34, 10, 0x0F_2E_34, 240);
+            fill_round_rect_aa(s, 8, 5, 200, 1, 0, 0x14_C3_B8, 180);
+            fill_circle_aa(s, 26, 22, 4, 0x14_C3_B8, 255);
+            let nw = font::measure_text(app_name) as isize;
+            font::draw_text(s, 114 - nw / 2, 14, app_name, 0xF8_FA_FC);
+            fill_round_rect_aa(s, 72, 36, 72, 2, 1, 0x14_C3_B8, 255);
+        } else {
+            fill_round_rect_aa(s, 48, 9, 120, 26, 8, 0x1E_29_3B, 140);
+            let txt = "Ready";
+            let tw = font::measure_text(txt) as isize;
+            font::draw_text(s, 108 - tw / 2, 14, txt, 0x94_A3_B8);
+        }
+    });
+
+    // RIGHT CLUSTER: LAN + WiFi + BT + RST + PWR
+    let r_w = 326usize;
+    let r_x = cw.saturating_sub(r_w + 14);
+    tb_blit_cluster(fb, stride, cw, h, r_x, cy, r_w, 44, |s| {
+        // LAN (live)
+        fill_round_rect_aa(s, 0, 6, 56, 32, 8, if lan_ok { 0x06_5F_46 } else { 0x33_41_55 }, 235);
+        font::draw_text(s, 13, 14, "LAN", if lan_ok { 0xA7_F3_D0 } else { 0xCB_D5_E1 });
+
+        // WiFi (driver pending)
+        fill_round_rect_aa(s, 62, 6, 58, 32, 8, 0x1E_29_3B, 220);
+        font::draw_text(s, 73, 14, "WiFi", 0x94_A3_B8);
+
+        // Bluetooth (driver pending)
+        fill_round_rect_aa(s, 126, 6, 44, 32, 8, 0x1E_29_3B, 220);
+        font::draw_text(s, 138, 14, "BT", 0x94_A3_B8);
+
+        // Restart (real)
+        fill_round_rect_aa(s, 180, 6, 64, 32, 8, 0xB4_53_09, 240);
+        font::draw_text(s, 196, 14, "RST", 0xFE_F3_C7);
+
+        // Shutdown (real)
+        fill_round_rect_aa(s, 250, 6, 70, 32, 8, 0xBE_12_3C, 240);
+        font::draw_text(s, 269, 14, "PWR", 0xFF_E4_E6);
+    });
+}
+
+fn taskbar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
+    if crate::vault::is_kiosk_active() || scr_h < 120 || scr_w < 640 {
+        return false;
+    }
+    let tb_y = scr_h.saturating_sub(52);
+    if cy < tb_y {
+        return false;
+    }
+    // Left cluster
+    if cx >= 14 && cx < 58 {
+        crate::wm::focus(crate::wm::AppId::System);
+        return true;
+    }
+    if cx >= 66 && cx < 158 {
+        crate::wm::focus(crate::wm::AppId::Files);
+        return true;
+    }
+    if cx >= 166 && cx < 230 {
+        crate::wm::focus(crate::wm::AppId::Settings);
+        return true;
+    }
+    // Center running app pill -> hide back to clean desktop
+    let cen_w = 216usize;
+    let cen_x = scr_w.saturating_sub(cen_w) / 2;
+    if crate::wm::window_visible() && cx >= cen_x + 8 && cx < cen_x + 208 {
+        crate::wm::hide_window();
+        return true;
+    }
+    // Right cluster
+    let r_w = 326usize;
+    let r_x = scr_w.saturating_sub(r_w + 14);
+    if cx >= r_x && cx < r_x + 170 {
+        // LAN / WiFi / BT -> open Settings
+        crate::wm::focus(crate::wm::AppId::Settings);
+        return true;
+    }
+    if cx >= r_x + 180 && cx < r_x + 244 {
+        system_reboot();
+    }
+    if cx >= r_x + 250 && cx < r_x + 320 {
+        system_shutdown();
+    }
+    true
+}
+
 pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
     let is_kiosk = crate::vault::is_kiosk_active();
     let win_w = if is_kiosk {
@@ -2969,6 +3095,9 @@ pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
 pub fn titlebar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
     if crate::vault::is_kiosk_active() {
         return false;
+    }
+    if taskbar_click_at(scr_w, scr_h, cx, cy) {
+        return true;
     }
     if let Some(app) = desktop_left_icon_hit(cx, cy) {
         let (wx0, wy0, ww0, wh0) = desktop_win_rect(scr_w, scr_h);
