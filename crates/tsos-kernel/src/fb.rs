@@ -382,6 +382,17 @@ impl FbConsole {
         unsafe { crate::desktop::render_checkin_modal(self.base as *mut u32, self.width, self.height, self.pitch) }
     }
 
+    pub fn update_cursor_fast(&mut self) {
+        let w = self.width();
+        let h = self.height();
+        let stride = self.pitch / 4;
+        let fb_base = self.base;
+        if fb_base.is_null() || w == 0 || h == 0 { return; }
+        unsafe {
+            crate::desktop::cursor_move_fast(fb_base as *mut u32, w, h, stride);
+        }
+    }
+
     pub fn redraw_kiosk_fast(&mut self) -> bool {
         if !LAST_DASH_VALID.load(core::sync::atomic::Ordering::Acquire) {
             return false;

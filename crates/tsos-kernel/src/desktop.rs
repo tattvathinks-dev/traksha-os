@@ -96,6 +96,86 @@ fn fill_circle_aa(surf: &mut Surface<'_>, cx: isize, cy: isize, r: isize, color:
     fill_round_rect_aa(surf, cx - r, cy - r, r * 2, r * 2, r, color, alpha);
 }
 
+
+static mut CURSOR_SAVE_BUF: [u32; 20 * 24] = [0; 20 * 24];
+static mut CURSOR_SAVE_X: usize = 0;
+static mut CURSOR_SAVE_Y: usize = 0;
+static mut CURSOR_SAVED: bool = false;
+
+pub unsafe fn cursor_reset_saved() {
+    CURSOR_SAVED = false;
+}
+
+pub unsafe fn cursor_save_bg(fb_base: *mut u32, w: usize, h: usize, stride: usize) {
+    let (raw_cx, raw_cy) = crate::wm::cursor_pos();
+    let cx = raw_cx.min(w.saturating_sub(20));
+    let cy = raw_cy.min(h.saturating_sub(24));
+    let save = &mut *core::ptr::addr_of_mut!(CURSOR_SAVE_BUF);
+    for py in 0..24 {
+        let gy = cy + py;
+        if gy >= h { continue; }
+        for px in 0..20 {
+            let gx = cx + px;
+            if gx >= w { continue; }
+            save[py * 20 + px] = fb_base.add(gy * stride + gx).read_volatile();
+        }
+    }
+    CURSOR_SAVE_X = cx;
+    CURSOR_SAVE_Y = cy;
+    CURSOR_SAVED = true;
+}
+
+pub unsafe fn cursor_move_fast(fb_base: *mut u32, w: usize, h: usize, stride: usize) {
+    let (raw_cx, raw_cy) = crate::wm::cursor_pos();
+    let nx = raw_cx.min(w.saturating_sub(20));
+    let ny = raw_cy.min(h.saturating_sub(24));
+    if CURSOR_SAVED && CURSOR_SAVE_X == nx && CURSOR_SAVE_Y == ny {
+        return;
+    }
+    if CURSOR_SAVED {
+        let ox = CURSOR_SAVE_X;
+        let oy = CURSOR_SAVE_Y;
+        let save = &*core::ptr::addr_of!(CURSOR_SAVE_BUF);
+        for py in 0..24 {
+            let gy = oy + py;
+            if gy >= h { continue; }
+            for px in 0..20 {
+                let gx = ox + px;
+                if gx >= w { continue; }
+                fb_base.add(gy * stride + gx).write_volatile(save[py * 20 + px]);
+            }
+        }
+    }
+    let save = &mut *core::ptr::addr_of_mut!(CURSOR_SAVE_BUF);
+    let cur_buf = &mut *core::ptr::addr_of_mut!(CUR_BUF);
+    for py in 0..24 {
+        let gy = ny + py;
+        if gy >= h { continue; }
+        for px in 0..20 {
+            let gx = nx + px;
+            if gx >= w { continue; }
+            let px_val = fb_base.add(gy * stride + gx).read_volatile();
+            save[py * 20 + px] = px_val;
+            cur_buf[py * 20 + px] = px_val;
+        }
+    }
+    cursor_save_bg(fb_base, w, h, stride);
+    let mut cs = Surface::new(20, 24, cur_buf);
+    draw_cursor(&mut cs, 0, 0);
+    for py in 0..24 {
+        let gy = ny + py;
+        if gy >= h { continue; }
+        for px in 0..20 {
+            let gx = nx + px;
+            if gx >= w { continue; }
+            fb_base.add(gy * stride + gx).write_volatile(cs.buf[py * 20 + px]);
+        }
+    }
+    CURSOR_SAVE_X = nx;
+    CURSOR_SAVE_Y = ny;
+    CURSOR_SAVED = true;
+}
+
 fn draw_cursor(surf: &mut Surface<'_>, x: isize, y: isize) {
     // Clean minimal arrow cursor (12x18)
     const SHAPE: [&str; 16] = [
@@ -507,6 +587,7 @@ pub unsafe fn render_checkin_modal(fb_base: *mut u32, w: usize, h: usize, pitch:
                 cur_buf[py * 20 + px] = fb_base.add((cur_y + py) * stride + (cur_x + px)).read_volatile();
             }
         }
+        cursor_save_bg(fb_base, w, h, stride);
         let mut cs = Surface::new(20, 24, cur_buf);
         draw_cursor(&mut cs, 0, 0);
         for py in 0..24 {
@@ -600,7 +681,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.28.1";
+    let status_right = "x86_64  |  v34.28.2";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -2030,6 +2111,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             cur_buf[py * 20 + px] = fb.add((cur_y + py) * stride + (cur_x + px)).read_volatile();
         }
     }
+    cursor_reset_saved();
     let mut cs = Surface::new(20, 24, cur_buf);
     draw_cursor(&mut cs, 0, 0);
     for py in 0..24 {
