@@ -687,6 +687,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         }
     }
 
+    if !skip_bg && !crate::vault::is_kiosk_active() {
+        draw_bg_open_windows(fb, stride, w, h);
+    }
     // 2. Top Translucent Status Bar (34px)
     const BAR_H: usize = 34;
     let bar_buf = &mut *core::ptr::addr_of_mut!(BAND_BUF);
@@ -729,7 +732,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.31.0";
+    let status_right = "x86_64  |  v34.32.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -2874,6 +2877,83 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
 }
 
 /// Single source of truth for the active desktop window geometry (wx, wy, ww, wh).
+
+static mut BG_WIN_HDR: [u32; 260 * 30] = [0; 260 * 30];
+
+unsafe fn draw_rect_fb(fb: *mut u32, stride: usize, w: usize, h: usize, x: isize, y: isize, rw: isize, rh: isize, col: u32) {
+    let x0 = x.max(0) as usize;
+    let y0 = y.max(0) as usize;
+    let x1 = (x + rw).max(0).min(w as isize) as usize;
+    let y1 = (y + rh).max(0).min(h as isize) as usize;
+    for py in y0..y1 {
+        let row = fb.add(py * stride);
+        for px in x0..x1 {
+            row.add(px).write_volatile(col);
+        }
+    }
+}
+
+/// Computes cascaded (x, y, w, h) rect for a background open window behind the active window.
+fn bg_win_rect(cw: usize, h: usize, depth_from_back: usize, total_bg: usize) -> (isize, isize, isize, isize) {
+    let (awx, awy, aww, awh) = desktop_win_rect(cw, h);
+    let step = (total_bg.saturating_sub(depth_from_back)) as isize;
+    let dx = step * 36;
+    let dy = step * 32;
+    let bx = (awx as isize - dx).max(16);
+    let by = (awy as isize - dy).max(42);
+    (bx, by, aww as isize, awh as isize)
+}
+
+unsafe fn draw_bg_open_windows(fb: *mut u32, stride: usize, w: usize, h: usize) {
+    if crate::vault::is_kiosk_active() { return; }
+    let active = crate::wm::active_app();
+    let mut list = [crate::wm::AppId::System; crate::wm::APP_COUNT];
+    let n = crate::wm::open_apps_sorted_z(&mut list);
+    let mut bg = [crate::wm::AppId::System; crate::wm::APP_COUNT];
+    let mut bn = 0usize;
+    for i in 0..n {
+        if list[i] != active {
+            bg[bn] = list[i];
+            bn += 1;
+        }
+    }
+    if bn == 0 { return; }
+    let hdr = &mut *core::ptr::addr_of_mut!(BG_WIN_HDR);
+    for idx in 0..bn {
+        let app = bg[idx];
+        let (bx, by, bw, bh) = bg_win_rect(w, h, idx, bn);
+        // Dimmed glass card + Traksha Teal top rim
+        draw_rect_fb(fb, stride, w, h, bx, by, bw, bh, 0x0F_17_2A);
+        draw_rect_fb(fb, stride, w, h, bx, by, bw, 1, 0x14_C3_B8);
+        draw_rect_fb(fb, stride, w, h, bx, by, 1, bh, 0x1E_29_3B);
+        draw_rect_fb(fb, stride, w, h, bx + bw - 1, by, 1, bh, 0x1E_29_3B);
+        draw_rect_fb(fb, stride, w, h, bx, by + bh - 1, bw, 1, 0x1E_29_3B);
+        draw_rect_fb(fb, stride, w, h, bx + 1, by + 1, bw - 2, 30, 0x16_20_33);
+        let tw = (bw as usize).min(260);
+        let th = 30usize;
+        for py in 0..th {
+            for px in 0..tw {
+                hdr[py * 260 + px] = 0x16_20_33;
+            }
+        }
+        let mut hs = Surface::new(260, th, hdr);
+        fill_circle_aa(&mut hs, 16, 15, 4, 0x47_55_69, 255);
+        fill_circle_aa(&mut hs, 30, 15, 4, 0x47_55_69, 255);
+        fill_circle_aa(&mut hs, 44, 15, 4, 0x47_55_69, 255);
+        font::draw_text(&mut hs, 58, 7, app.title(), 0x94_A3_B8);
+        for py in 0..th {
+            let gy = by + 1 + py as isize;
+            if gy < 0 || gy >= h as isize { continue; }
+            let row = fb.add((gy as usize) * stride);
+            for px in 0..tw.min(bw.saturating_sub(2) as usize) {
+                let gx = bx + 1 + px as isize;
+                if gx < 0 || gx >= w as isize { continue; }
+                row.add(gx as usize).write_volatile(hs.buf[py * 260 + px]);
+            }
+        }
+    }
+}
+
 pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
     let is_kiosk = crate::vault::is_kiosk_active();
     if is_kiosk {
@@ -2935,6 +3015,25 @@ pub fn titlebar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bo
         }
         let _ = crate::wm::cycle_win_snap();
         return true;
+    }
+    let active = crate::wm::active_app();
+    let (_wx0, _wy0, ww0, wh0) = desktop_win_rect(scr_w, scr_h);
+    if cx >= wx && cx < wx + ww0 && cy >= wy && cy < wy + wh0 {
+        return false;
+    }
+    let mut list = [crate::wm::AppId::System; crate::wm::APP_COUNT];
+    let n = crate::wm::open_apps_sorted_z(&mut list);
+    let mut bg = [crate::wm::AppId::System; crate::wm::APP_COUNT];
+    let mut bn = 0usize;
+    for i in 0..n {
+        if list[i] != active { bg[bn] = list[i]; bn += 1; }
+    }
+    for idx in (0..bn).rev() {
+        let (bx, by, bw, bh) = bg_win_rect(scr_w, scr_h, idx, bn);
+        if (cx as isize) >= bx && (cx as isize) < bx + bw && (cy as isize) >= by && (cy as isize) < by + bh {
+            crate::wm::focus(bg[idx]);
+            return true;
+        }
     }
     false
 }
