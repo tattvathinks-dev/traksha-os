@@ -729,7 +729,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.29.3";
+    let status_right = "x86_64  |  v34.29.4";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -2056,6 +2056,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
     }
 
+    if !is_kiosk && crate::wm::window_visible() {
+        draw_window_controls(fb, stride, cw, h);
+    }
     // 4. Original Traksha OS Bottom Taskbar (Desktop-only; Exam Vault untouched)
     if !is_kiosk {
         draw_traksha_taskbar(fb, stride, cw, h, crate::wm::net_online());
@@ -3062,32 +3065,65 @@ fn taskbar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
     true
 }
 
+
+static mut WIN_CTRL_BUF: [u32; 72 * 26] = [0u32; 72 * 26];
+
+unsafe fn draw_window_controls(fb: *mut u32, stride: usize, cw: usize, h: usize) {
+    if crate::vault::is_kiosk_active() || !crate::wm::window_visible() {
+        return;
+    }
+    let (wx, wy, ww, _wh) = desktop_win_rect(cw, h);
+    if ww < 120 { return; }
+    let bw = 68usize;
+    let bh = 24usize;
+    let bx = (wx + ww).saturating_sub(bw + 8);
+    let by = wy + 5;
+    if bx + bw > cw || by + bh > h { return; }
+    let buf = &mut *core::ptr::addr_of_mut!(WIN_CTRL_BUF);
+    for py in 0..bh {
+        let row = fb.add((by + py) * stride);
+        for px in 0..bw {
+            buf[py * bw + px] = row.add(bx + px).read_volatile();
+        }
+    }
+    let mut s = Surface::new(bw, bh, &mut buf[..bw * bh]);
+    let is_max = crate::wm::is_maximized();
+    // [□] Maximize / Restore button
+    fill_round_rect_aa(&mut s, 0, 1, 30, 22, 6, if is_max { 0x0F_76_6E } else { 0x33_41_55 }, 240);
+    // hollow square icon
+    fill_round_rect_aa(&mut s, 10, 7, 10, 10, 1, 0xE2_E8_F0, 255);
+    fill_round_rect_aa(&mut s, 12, 9, 6, 6, 0, if is_max { 0x0F_76_6E } else { 0x33_41_55 }, 255);
+
+    // [X] Close button (Crimson)
+    fill_round_rect_aa(&mut s, 36, 1, 30, 22, 6, 0xBE_12_3C, 245);
+    font::draw_text(&mut s, 47, 4, "X", 0xFF_F1_F2);
+
+    for py in 0..bh {
+        let row = fb.add((by + py) * stride);
+        for px in 0..bw {
+            row.add(bx + px).write_volatile(s.buf[py * bw + px]);
+        }
+    }
+}
+
 pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
     let is_kiosk = crate::vault::is_kiosk_active();
-    let win_w = if is_kiosk {
-        cw
-    } else {
-        720usize.min(cw.saturating_sub(48))
+    if is_kiosk {
+        return (0, 0, cw, h);
+    }
+    if crate::wm::is_maximized() {
+        let top_h = 34usize;
+        let tb_h = 52usize;
+        return (0, top_h, cw, h.saturating_sub(top_h + tb_h));
+    }
+    let win_w = 720usize.min(cw.saturating_sub(48));
+    let win_h = 360usize.min(h.saturating_sub(160));
+    let win_x = match crate::wm::win_snap() {
+        0 => 24,
+        2 => cw.saturating_sub(win_w + 24),
+        _ => (cw.saturating_sub(win_w)) / 2,
     };
-    let win_h = if is_kiosk {
-        h
-    } else {
-        360usize.min(h.saturating_sub(160))
-    };
-    let win_x = if is_kiosk {
-        0
-    } else {
-        match crate::wm::win_snap() {
-            0 => 24,
-            2 => cw.saturating_sub(win_w + 24),
-            _ => (cw.saturating_sub(win_w)) / 2,
-        }
-    };
-    let win_y = if is_kiosk {
-        0
-    } else {
-        ((h.saturating_sub(win_h)) / 2).saturating_sub(12)
-    };
+    let win_y = ((h.saturating_sub(win_h)) / 2).saturating_sub(12);
     (win_x, win_y, win_w, win_h)
 }
 
@@ -3112,8 +3148,14 @@ pub fn titlebar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bo
     }
     let (wx, wy, ww, _wh) = desktop_win_rect(scr_w, scr_h);
     if cx >= wx && cx < wx + ww && cy >= wy && cy < wy + 34 {
-        if cx >= wx + 10 && cx <= wx + 28 {
+        // Left red dot OR top-right [X] Close button
+        if (cx >= wx + 10 && cx <= wx + 28) || (cx >= (wx + ww).saturating_sub(40) && cx <= (wx + ww).saturating_sub(6)) {
             crate::wm::hide_window();
+            return true;
+        }
+        // Top-right [□] Maximize / Fullscreen toggle button
+        if cx >= (wx + ww).saturating_sub(76) && cx < (wx + ww).saturating_sub(40) {
+            let _ = crate::wm::toggle_maximize();
             return true;
         }
         let _ = crate::wm::cycle_win_snap();

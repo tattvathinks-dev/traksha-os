@@ -65,6 +65,19 @@ pub fn window_visible() -> bool {
     DESKTOP_SHOW_WINDOW.load(Ordering::Acquire)
 }
 
+
+static WIN_MAXIMIZED: AtomicBool = AtomicBool::new(false);
+
+pub fn is_maximized() -> bool {
+    WIN_MAXIMIZED.load(Ordering::Acquire)
+}
+
+pub fn toggle_maximize() -> bool {
+    let cur = WIN_MAXIMIZED.load(Ordering::Acquire);
+    WIN_MAXIMIZED.store(!cur, Ordering::Release);
+    !cur
+}
+
 pub fn hide_window() {
     DESKTOP_SHOW_WINDOW.store(false, Ordering::Release);
 }
