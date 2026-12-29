@@ -729,7 +729,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.29.6";
+    let status_right = "x86_64  |  v34.29.7";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -770,26 +770,17 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     bar.dirty.include(0, 0, cw, BAR_H);
     bar.present_dirty(fb, w, h, stride);
 
-    if !skip_bg && !crate::vault::is_kiosk_active() {
+    if !skip_bg && !crate::vault::is_kiosk_active() && !(crate::wm::window_visible() && crate::wm::is_maximized()) {
         draw_left_desktop_icons(fb, stride, w, h);
     }
     // 3. Focused Active Foreground Window (hidden at boot for clean OS desktop)
     let is_kiosk = crate::vault::is_kiosk_active();
     if is_kiosk || crate::wm::window_visible() {
-    let win_w = if is_kiosk {
-        cw
-    } else {
-        720usize.min(cw.saturating_sub(48))
-    };
-    let win_h = if is_kiosk {
-        h
-    } else {
-        360usize.min(h.saturating_sub(160))
-    };
-    let (win_x, win_y, _, _) = desktop_win_rect(cw, h);
+    let (win_x, win_y, win_w, win_h) = desktop_win_rect(cw, h);
+    let is_max = !is_kiosk && crate::wm::is_maximized();
 
-    // Band buffer with margin for soft drop shadow
-    let pad = if is_kiosk { 0usize } else { 20usize };
+    // Band buffer with margin for soft drop shadow (0 margin in kiosk or maximized fullscreen)
+    let pad = if is_kiosk || is_max { 0usize } else { 20usize };
     let bw = (win_w + pad * 2).min(cw);
     let bh = (win_h + pad * 2).min(h);
     let bx = win_x.saturating_sub(pad);

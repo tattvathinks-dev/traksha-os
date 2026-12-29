@@ -80,6 +80,7 @@ pub fn toggle_maximize() -> bool {
 
 pub fn hide_window() {
     DESKTOP_SHOW_WINDOW.store(false, Ordering::Release);
+    WIN_MAXIMIZED.store(false, Ordering::Release);
 }
 
 static WIN_SNAP: AtomicU8 = AtomicU8::new(1); // 0=Left, 1=Center, 2=Right
