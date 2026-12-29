@@ -729,7 +729,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.29.5";
+    let status_right = "x86_64  |  v34.29.6";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -3015,16 +3015,16 @@ fn taskbar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
     if cy < tb_y {
         return false;
     }
-    // Left cluster
-    if cx >= 14 && cx < 58 {
+    // Left cluster (zero-gap edge-to-edge hitboxes)
+    if cx < 62 {
         crate::wm::focus(crate::wm::AppId::System);
         return true;
     }
-    if cx >= 66 && cx < 158 {
+    if cx < 162 {
         crate::wm::focus(crate::wm::AppId::Files);
         return true;
     }
-    if cx >= 166 && cx < 230 {
+    if cx < 238 {
         crate::wm::focus(crate::wm::AppId::Settings);
         return true;
     }
