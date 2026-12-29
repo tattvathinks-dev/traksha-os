@@ -729,7 +729,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.30.0";
+    let status_right = "x86_64  |  v34.31.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -2876,18 +2876,24 @@ pub unsafe fn render_kiosk_header(fb_base: *mut u32, w: usize, h: usize, pitch: 
 /// Single source of truth for the active desktop window geometry (wx, wy, ww, wh).
 pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
     let is_kiosk = crate::vault::is_kiosk_active();
-    let win_w = if is_kiosk {
-        cw
+    if is_kiosk {
+        return (0, 0, cw, h);
+    }
+    let app = crate::wm::active_app();
+    let is_max = crate::wm::is_maximized(app);
+    // Keep maximized window within safe desktop band (leaves top bar & 468px dock clear)
+    let win_w = if is_max {
+        cw.saturating_sub(48).min(1080)
     } else {
         720usize.min(cw.saturating_sub(48))
     };
-    let win_h = if is_kiosk {
-        h
+    let win_h = if is_max {
+        h.saturating_sub(152).min(520)
     } else {
         360usize.min(h.saturating_sub(160))
     };
-    let win_x = if is_kiosk {
-        0
+    let win_x = if is_max {
+        (cw.saturating_sub(win_w)) / 2
     } else {
         match crate::wm::win_snap() {
             0 => 24,
@@ -2895,21 +2901,38 @@ pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
             _ => (cw.saturating_sub(win_w)) / 2,
         }
     };
-    let win_y = if is_kiosk {
-        0
+    let win_y = if is_max {
+        44usize.min(h.saturating_sub(win_h))
     } else {
         ((h.saturating_sub(win_h)) / 2).saturating_sub(12)
     };
     (win_x, win_y, win_w, win_h)
 }
 
-/// Clicking the window titlebar cycles snap position: Left -> Center -> Right.
+/// Titlebar traffic lights: Red=Close, Amber=Snap(L/C/R), Green=Maximize/Restore; bar=Snap.
 pub fn titlebar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bool {
     if crate::vault::is_kiosk_active() {
         return false;
     }
     let (wx, wy, ww, _wh) = desktop_win_rect(scr_w, scr_h);
     if cx >= wx && cx < wx + ww && cy >= wy && cy < wy + 34 {
+        let app = crate::wm::active_app();
+        if cx >= wx + 10 && cx <= wx + 28 {
+            if crate::wm::open_count() > 1 {
+                crate::wm::close_app(app);
+            } else {
+                let _ = crate::wm::cycle_win_snap();
+            }
+            return true;
+        }
+        if cx > wx + 28 && cx <= wx + 46 {
+            let _ = crate::wm::cycle_win_snap();
+            return true;
+        }
+        if cx > wx + 46 && cx <= wx + 66 {
+            let _ = crate::wm::toggle_maximize(app);
+            return true;
+        }
         let _ = crate::wm::cycle_win_snap();
         return true;
     }
