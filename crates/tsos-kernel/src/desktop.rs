@@ -729,7 +729,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.29.4";
+    let status_right = "x86_64  |  v34.29.5";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -2056,11 +2056,12 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
 
     }
 
-    if !is_kiosk && crate::wm::window_visible() {
-        draw_window_controls(fb, stride, cw, h);
-    }
+
     // 4. Original Traksha OS Bottom Taskbar (Desktop-only; Exam Vault untouched)
     if !is_kiosk {
+        if crate::wm::window_visible() {
+            draw_window_controls(fb, stride, cw, h);
+        }
         draw_traksha_taskbar(fb, stride, cw, h, crate::wm::net_online());
     }
 
@@ -2905,11 +2906,8 @@ fn tb_blit_cluster(
     }
     unsafe {
         let buf = &mut *core::ptr::addr_of_mut!(TB_CLUSTER_BUF);
-        for py in 0..ch {
-            let row = fb.add((by + py) * stride);
-            for px in 0..cw {
-                buf[py * cw + px] = row.add(bx + px).read_volatile();
-            }
+        for i in 0..(cw * ch) {
+            buf[i] = 0x0B_13_24;
         }
         let mut srf = Surface::new(cw, ch, &mut buf[..cw * ch]);
         draw_fn(&mut srf);
@@ -2929,25 +2927,14 @@ unsafe fn draw_traksha_taskbar(fb: *mut u32, stride: usize, cw: usize, h: usize,
     let tb_h = 52usize;
     let tb_y = h.saturating_sub(tb_h);
 
-    // Translucent dark-slate full-width taskbar band + Traksha Teal top hairline
+    // Fast flicker-free solid dark-slate taskbar band + Traksha Teal top hairline
+    let tb_bg = 0x0B_13_24u32;
     for py in 0..tb_h {
         let gy = tb_y + py;
         let row = fb.add(gy * stride);
-        if py == 0 {
-            for px in 0..cw {
-                row.add(px).write_volatile(0x14_C3_B8);
-            }
-            continue;
-        }
+        let col = if py == 0 { 0x14_C3_B8 } else { tb_bg };
         for px in 0..cw {
-            let bg = row.add(px).read_volatile();
-            let br = (bg >> 16) & 0xFF;
-            let bgc = (bg >> 8) & 0xFF;
-            let bb = bg & 0xFF;
-            let nr = (br * 28 + 0x0B * 227) >> 8;
-            let ng = (bgc * 28 + 0x13 * 227) >> 8;
-            let nb = (bb * 28 + 0x24 * 227) >> 8;
-            row.add(px).write_volatile((nr << 16) | (ng << 8) | nb);
+            row.add(px).write_volatile(col);
         }
     }
 
@@ -3096,7 +3083,7 @@ unsafe fn draw_window_controls(fb: *mut u32, stride: usize, cw: usize, h: usize)
 
     // [X] Close button (Crimson)
     fill_round_rect_aa(&mut s, 36, 1, 30, 22, 6, 0xBE_12_3C, 245);
-    font::draw_text(&mut s, 47, 4, "X", 0xFF_F1_F2);
+    font::draw_text(&mut s, 47, 5, "X", 0xFF_FF_FF);
 
     for py in 0..bh {
         let row = fb.add((by + py) * stride);
