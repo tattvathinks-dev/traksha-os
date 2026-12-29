@@ -732,7 +732,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.33.0";
+    let status_right = "x86_64  |  v34.33.1";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -823,6 +823,17 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             fill_round_rect_aa(&mut srf, lx + 16, ly + 1, win_w as isize - 32, 1, 0, 0xFF_FF_FF, 38);
             fill_round_rect_aa(&mut srf, lx + 1, ly + 38, win_w as isize - 2, 1, 0, 0xFF_FF_FF, 18);
             fill_round_rect_aa(&mut srf, lx + 1, ly + win_h as isize - 38, win_w as isize - 2, 1, 0, 0xFF_FF_FF, 14);
+            // Visible Traksha Teal bottom-right corner resize grip (3 diagonal ticks)
+            for k in 0..3isize {
+                let off = 6 + k * 5;
+                for t in 0..(4 + k * 4) {
+                    let gx = lx + win_w as isize - off + t;
+                    let gy = ly + win_h as isize - 6 - t;
+                    if gx >= 0 && gx < sw as isize && gy >= 0 && gy < sh as isize {
+                        srf.fill_rect_alpha(gx as usize, gy as usize, 2, 2, 0x14_C3_B8, 220);
+                    }
+                }
+            }
             // Title
             let title_str = active.title();
             let t_w = font::measure_text(title_str) as isize;
@@ -2883,15 +2894,16 @@ unsafe fn draw_rect_fb(fb: *mut u32, stride: usize, w: usize, h: usize, x: isize
     }
 }
 
-/// Computes cascaded (x, y, w, h) rect for a background open window behind the active window.
+/// Computes fixed, stable cascaded (x, y, w, h) for background windows (independent of active window resize/snap).
 fn bg_win_rect(cw: usize, h: usize, depth_from_back: usize, total_bg: usize) -> (isize, isize, isize, isize) {
-    let (awx, awy, aww, awh) = desktop_win_rect(cw, h);
+    let base_w = 680usize.min(cw.saturating_sub(80)) as isize;
+    let base_h = 340usize.min(h.saturating_sub(180)) as isize;
+    let center_x = ((cw as isize) - base_w) / 2;
+    let center_y = ((h as isize) - base_h) / 2 - 12;
     let step = (total_bg.saturating_sub(depth_from_back)) as isize;
-    let dx = step * 36;
-    let dy = step * 32;
-    let bx = (awx as isize - dx).max(16);
-    let by = (awy as isize - dy).max(42);
-    (bx, by, aww as isize, awh as isize)
+    let bx = (center_x - step * 30).max(16);
+    let by = (center_y - step * 26).max(42);
+    (bx, by, base_w, base_h)
 }
 
 unsafe fn draw_bg_open_windows(fb: *mut u32, stride: usize, w: usize, h: usize) {
