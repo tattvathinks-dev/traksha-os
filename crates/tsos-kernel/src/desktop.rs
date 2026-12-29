@@ -20,7 +20,7 @@ static KIOSK_HDR_WW: AtomicUsize = AtomicUsize::new(0);
 const MAX_W: usize = 2560;
 const BAND_MAX_H: usize = 72;
 static mut BAND_BUF: [u32; MAX_W * 34] = [0u32; MAX_W * 34];
-static mut DOCK_BUF: [u32; 380 * 80] = [0u32; 380 * 80];
+static mut DOCK_BUF: [u32; 468 * 80] = [0u32; 468 * 80];
 static mut CUR_BUF: [u32; 20 * 24] = [0u32; 20 * 24];
 
 #[inline]
@@ -600,7 +600,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.27.1";
+    let status_right = "x86_64  |  v34.28.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -1928,7 +1928,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let dock_x = (cw.saturating_sub(dock_w)) / 2;
     let dock_y = h.saturating_sub(dock_h + 18);
     let dock_buf = &mut *core::ptr::addr_of_mut!(DOCK_BUF);
-    let dw = dock_w.min(380);
+    let dw = dock_w.min(468);
     for py in 0..dock_h {
         let gy = dock_y + py;
         for px in 0..dw {
