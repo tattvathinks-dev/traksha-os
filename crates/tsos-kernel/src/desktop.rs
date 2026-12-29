@@ -732,7 +732,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.32.0";
+    let status_right = "x86_64  |  v34.33.0";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
@@ -773,19 +773,9 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     bar.dirty.include(0, 0, cw, BAR_H);
     bar.present_dirty(fb, w, h, stride);
 
-    // 3. Focused Active Foreground Window
+    // 3. Focused Active Foreground Window (uses live desktop_win_rect geometry!)
     let is_kiosk = crate::vault::is_kiosk_active();
-    let win_w = if is_kiosk {
-        cw
-    } else {
-        720usize.min(cw.saturating_sub(48))
-    };
-    let win_h = if is_kiosk {
-        h
-    } else {
-        360usize.min(h.saturating_sub(160))
-    };
-    let (win_x, win_y, _, _) = desktop_win_rect(cw, h);
+    let (win_x, win_y, win_w, win_h) = desktop_win_rect(cw, h);
 
     // Band buffer with margin for soft drop shadow
     let pad = if is_kiosk { 0usize } else { 20usize };
@@ -2962,15 +2952,16 @@ pub fn desktop_win_rect(cw: usize, h: usize) -> (usize, usize, usize, usize) {
     let app = crate::wm::active_app();
     let is_max = crate::wm::is_maximized(app);
     // Keep maximized window within safe desktop band (leaves top bar & 468px dock clear)
+    let (_, _, raw_w, raw_h) = crate::wm::window_bounds(app);
     let win_w = if is_max {
         cw.saturating_sub(48).min(1080)
     } else {
-        720usize.min(cw.saturating_sub(48))
+        raw_w.clamp(420, cw.saturating_sub(48).min(1080).max(420))
     };
     let win_h = if is_max {
         h.saturating_sub(152).min(520)
     } else {
-        360usize.min(h.saturating_sub(160))
+        raw_h.clamp(280, h.saturating_sub(152).min(520).max(280))
     };
     let win_x = if is_max {
         (cw.saturating_sub(win_w)) / 2
@@ -3018,6 +3009,21 @@ pub fn titlebar_click_at(scr_w: usize, scr_h: usize, cx: usize, cy: usize) -> bo
     }
     let active = crate::wm::active_app();
     let (_wx0, _wy0, ww0, wh0) = desktop_win_rect(scr_w, scr_h);
+    // Bottom-right corner resize grip (36x36): cycle real window size
+    if cx + 36 >= wx + ww0 && cx < wx + ww0 && cy + 36 >= wy + wh0 && cy < wy + wh0 {
+        let (_, _, cur_w, _) = crate::wm::window_bounds(active);
+        let (nw, nh) = if cur_w < 640 {
+            (720, 360)
+        } else if cur_w < 840 {
+            (920, 440)
+        } else if cur_w < 1040 {
+            (1080, 500)
+        } else {
+            (540, 320)
+        };
+        crate::wm::resize_window(active, nw, nh, scr_w, scr_h);
+        return true;
+    }
     if cx >= wx && cx < wx + ww0 && cy >= wy && cy < wy + wh0 {
         return false;
     }
