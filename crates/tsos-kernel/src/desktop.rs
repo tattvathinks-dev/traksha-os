@@ -626,7 +626,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     let stride = pitch_bytes / 4;
     let cw = w.min(MAX_W);
 
-    // 1. Flagship Traksha Teal Aurora desktop wallpaper (pure integer math, skipped on fast redraw)
+    // 1. Flagship Traksha Teal Aurora desktop wallpaper (row-buffered blit, zero extra BSS)
     let skip_bg = (KIOSK_SKIP_BACKDROP.load(AOrd::Acquire) && crate::vault::is_kiosk_active()) || APP_SKIP_BACKDROP.load(AOrd::Acquire);
     if !skip_bg {
         let wi = w.max(1) as isize;
@@ -639,7 +639,10 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
         let r2 = (wi * 46) / 100;
         let r1_sq = (r1 * r1).max(1);
         let r2_sq = (r2 * r2).max(1);
-        let row_step = 4usize;
+        let r1_div = (r1_sq / 64).max(1);
+        let r2_div = (r2_sq / 64).max(1);
+        let mut line = [0u32; MAX_W];
+        let copy_w = w.min(MAX_W);
         for y in 0..h {
             let yi = y as isize;
             let base_r = 8u32 + ((y as u32) * 8) / (h.max(1) as u32);
@@ -650,47 +653,37 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
             let dy2 = yi - a2y;
             let dy2_sq = dy2 * dy2;
             let grid_y = (y % 48) == 0;
-            let row_ptr = fb.add(y * stride);
             let mut x = 0usize;
-            while x < w {
+            while x < copy_w {
                 let xi = x as isize;
-                // Traksha Teal (#14C3B8) soft lower-left aurora
                 let dx1 = xi - a1x;
                 let d1 = dx1 * dx1 + dy1_sq;
                 let g1 = if d1 < r1_sq {
-                    let t = (r1_sq - d1) / ((r1_sq / 64).max(1));
+                    let t = (r1_sq - d1) / r1_div;
                     ((t * t) / 100).min(46) as u32
-                } else {
-                    0
-                };
-                // Sapphire Cyan (#38BDF8) soft upper-right aurora
+                } else { 0 };
                 let dx2 = xi - a2x;
                 let d2 = dx2 * dx2 + dy2_sq;
                 let g2 = if d2 < r2_sq {
-                    let t = (r2_sq - d2) / ((r2_sq / 64).max(1));
+                    let t = (r2_sq - d2) / r2_div;
                     ((t * t) / 110).min(38) as u32
-                } else {
-                    0
-                };
-                let mut r = base_r + (g1 * 20) / 100 + (g2 * 28) / 100;
-                let mut g = base_g + (g1 * 185) / 100 + (g2 * 120) / 100;
-                let mut b = base_b + (g1 * 175) / 100 + (g2 * 210) / 100;
-                let run = row_step.min(w - x);
-                let base_col = (r.min(255) << 16) | (g.min(255) << 8) | b.min(255);
+                } else { 0 };
+                let r = (base_r + (g1 * 20) / 100 + (g2 * 28) / 100).min(255);
+                let g = (base_g + (g1 * 185) / 100 + (g2 * 120) / 100).min(255);
+                let b = (base_b + (g1 * 175) / 100 + (g2 * 210) / 100).min(255);
+                let base_col = (r << 16) | (g << 8) | b;
+                let run = 8usize.min(copy_w - x);
                 for k in 0..run {
                     let gx = x + k;
-                    let col = if grid_y && (gx % 48) == 0 {
-                        let dr = (r + 12).min(255);
-                        let dg = (g + 26).min(255);
-                        let db = (b + 28).min(255);
-                        (dr << 16) | (dg << 8) | db
+                    line[gx] = if grid_y && (gx % 48) == 0 {
+                        ((r + 12).min(255) << 16) | ((g + 26).min(255) << 8) | (b + 28).min(255)
                     } else {
                         base_col
                     };
-                    row_ptr.add(gx).write_volatile(col);
                 }
                 x += run;
             }
+            core::ptr::copy_nonoverlapping(line.as_ptr(), fb.add(y * stride), copy_w);
         }
     }
 
@@ -736,7 +729,7 @@ pub unsafe fn render(fb: *mut u32, w: usize, h: usize, pitch_bytes: usize, s: &D
     clk_buf[8] = b'T';
     let clk_str = core::str::from_utf8(&clk_buf).unwrap_or("00:00 IST");
     let clkw = font::measure_text(clk_str) as isize;
-    let status_right = "x86_64  |  v34.29.0";
+    let status_right = "x86_64  |  v34.29.1";
     let rw = font::measure_text(status_right) as isize;
     let nv_txt = if s.nvme_id_ok { "NVMe OK" } else { "NVMe --" };
     let nw = font::measure_text(nv_txt) as isize;
